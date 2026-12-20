@@ -123,16 +123,24 @@ function rng(seed) { let s = (seed * 2654435761) >>> 0 || 1; return () => ((s = 
    ===================================================================== */
 const MODEL_DIR = "models/";
 // Real-world cars (models/cars-brand): personal use only, the makes are trademarks.
-const CAR_FILES = { ferrari: "cars-brand/ferrari-458.glb" };
-const REAL_CARS = new Set(["ferrari", "executive-sedan", "sport-sedan", "luxury-limousine", "boxy-off-roader", "luxury-suv", "rear-engine-sports-coupe",
+const CAR_FILES = { ferrari: "cars-brand/ferrari-458.glb",
+  mamba: "cars-premium/mid-engine-supercar.glb", apex: "cars-premium/concept-car.glb", valkyrie: "cars-premium/electric-luxury-fastback.glb",
+  phoenix: "cars-premium/v12-grand-tourer.glb", titan: "cars-premium/flagship-luxury-saloon.glb" };
+const PREMIUM_CARS = new Set(["mamba", "valkyrie", "phoenix", "titan"]);   // these files also hold lighter copies and collision shapes the game doesn't use
+const REAL_CARS = new Set(["mamba", "apex", "valkyrie", "phoenix", "titan", "ferrari", "executive-sedan", "sport-sedan", "luxury-limousine", "boxy-off-roader", "luxury-suv", "rear-engine-sports-coupe",
   "grand-tourer", "muscle-coupe", "hot-hatchback", "retro-city-car", "electric-fastback", "mid-engine-supercar"]);
 const VEHICLE_LENGTH = { "electric-delivery-van": 5.6, "compact-cargo-van": 4.4, "compact-pickup-truck": 4.2, "white-garbage-truck": 8.2, "vintage-school-bus": 10.5 };
 const CARS = [
-  { id: "f458", model: "ferrari", name: "Mamba", note: "Fast & lethal · V8", max: 84, acc: 20, turn: 1.65, ao: "cars-brand/ferrari_ao.png" },
-  { id: "super", model: "mid-engine-supercar", name: "Venom", note: "Sleek & sharp · fastest", max: 86, acc: 21, turn: 1.6 },
-  { id: "gt", model: "grand-tourer", name: "Cobra", note: "Classic & bold", max: 80, acc: 18, turn: 1.5 },
   { id: "rear", model: "rear-engine-sports-coupe", name: "Viper", note: "Agile & quick", max: 78, acc: 19, turn: 1.8 },
+  { id: "super", model: "mid-engine-supercar", name: "Venom", note: "Sleek & sharp", max: 86, acc: 21, turn: 1.6 },
+  { id: "gt", model: "grand-tourer", name: "Cobra", note: "Classic & bold", max: 80, acc: 18, turn: 1.5 },
   { id: "v8", model: "muscle-coupe", name: "Python", note: "Heavy & muscular", max: 76, acc: 19, turn: 1.4 },
+  { id: "mamba", model: "mamba", name: "Mamba", note: "Fast, lethal & black", max: 88, acc: 22, turn: 1.65, color: "#15171b" },
+  { id: "apex", model: "apex", name: "Apex", note: "Top performer · fastest", max: 92, acc: 23, turn: 1.7 },
+  { id: "valkyrie", model: "valkyrie", name: "Valkyrie", note: "Elegant & aerodynamic", max: 88, acc: 22, turn: 1.75 },
+  { id: "phoenix", model: "phoenix", name: "Phoenix", note: "Bright & fiery · V12", max: 85, acc: 20, turn: 1.55 },
+  { id: "orion", model: "sport-sedan", name: "Orion", note: "Silver cruiser", max: 80, acc: 18, turn: 1.45, color: "#c6cacf" },
+  { id: "titan", model: "titan", name: "Titan", note: "Largest & heaviest", max: 74, acc: 16, turn: 1.3 },
 ];
 const carName = (model) => CARS.find((c) => c.model === model && !c.user)?.name;
 const CAR_COLORS = [null, "#a3161c", "#1e3f8a", "#e9e6df", "#15171b", "#2c5a3c", "#c99a2e", "#8d9399"];   // null = the car's own colour
@@ -316,7 +324,13 @@ async function loadModels(onProgress) {
   const keep = (into, n) => (gltf) => {
     if (n.startsWith("my:")) { into[n] = prepareUserCar(gltf.scene, n); return; }
     const m = gltf.scene;
-    m.traverse((o) => { if (o.isMesh) for (const mat of [].concat(o.material)) if (mat.name === "Plate" && mat.map) mat.map = renamedPlates(mat.map); });
+    if (PREMIUM_CARS.has(n)) {
+      const extra = [];
+      m.traverse((o) => { if (/_LOD\d$|^COL_/.test(o.name)) extra.push(o); });
+      for (const o of extra) o.parent?.remove(o);
+    }
+    if (n === "apex") prepareConcept(m);
+    m.traverse((o) => { if (o.isMesh) for (const mat of [].concat(o.material)) if (mat.name === "Plate" && mat.map) mat.map = renamedPlates(mat.map, PREMIUM_CARS.has(n) ? "premium" : "real"); });
     if (!REAL_CARS.has(n)) fit(m, n);
     if (n === "ferrari") ferrariFinish(m);
     m.traverse((o) => { if (o.isMesh) { lightUp(o.material); for (const k of ["map", "normalMap", "roughnessMap"]) if (o.material[k]) o.material[k].anisotropy = 16; } });
@@ -352,6 +366,45 @@ async function loadModels(onProgress) {
   ]);
 }
 
+/** The concept car (Apex): its paint and lamps have their own names, and its origin is below the wheels. */
+function prepareConcept(m) {
+  const area = new Map();
+  m.traverse((o) => {
+    if (!o.isMesh) return;
+    for (const mat of [].concat(o.material)) {
+      const nm = mat.name || "";
+      if (nm === "License" && mat.map?.image) {                    // its plate carries the Khronos name: write ours instead
+        const im = mat.map.image, cv = document.createElement("canvas");
+        cv.width = im.width; cv.height = im.height;
+        const g = cv.getContext("2d");
+        g.fillStyle = "#f2f2ee"; g.fillRect(0, 0, cv.width, cv.height);
+        g.strokeStyle = "#222"; g.lineWidth = cv.height * 0.04; g.strokeRect(cv.height * 0.04, cv.height * 0.04, cv.width - cv.height * 0.08, cv.height * 0.92);
+        let fs = cv.height * 0.6; g.font = `700 ${fs}px "Arial Narrow", Arial, sans-serif`;
+        while (g.measureText("APEX 7701").width > cv.width * 0.84) { fs -= 1; g.font = `700 ${fs}px "Arial Narrow", Arial, sans-serif`; }
+        g.fillStyle = "#111"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("APEX 7701", cv.width / 2, cv.height * 0.54);
+        const t = new THREE.CanvasTexture(cv);
+        for (const k of ["flipY", "colorSpace", "wrapS", "wrapT", "channel"]) t[k] = mat.map[k];
+        t.anisotropy = 16; mat.map = t;
+      }
+      if (nm === "Headlight") mat.name = "LED";
+      else if (nm === "Signallight") mat.name = "Turn_Signal_LED";
+      else if (nm === "Brakelight") mat.name = "LED_Red";
+      else if (/^Paint 1/.test(nm)) area.set(mat, (area.get(mat) || 0) + (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count));
+    }
+  });
+  const paint = [...area].sort((x, y) => y[1] - x[1])[0]?.[0];
+  if (paint) paint.name = "Paint_Body";
+  m.traverse((o) => {                                           // whole wheels (tyre, rim, brake) turn and steer together
+    const w = /^Wheel(Front|Rear)([LR])$/.exec(o.name);
+    if (w) o.name = "Wheel_" + (w[1] === "Front" ? "F" : "R") + w[2];
+  });
+  const W = new THREE.Group().add(m);
+  W.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(W), c = box.getCenter(new THREE.Vector3());
+  let ground = Infinity;                                        // stand it on its tyres, not on its underside
+  m.traverse((o) => { if (o.isMesh && /^Tire/.test([].concat(o.material)[0]?.name || "")) ground = Math.min(ground, new THREE.Box3().setFromObject(o).min.y); });
+  m.position.set(-c.x, -(Number.isFinite(ground) ? ground : box.min.y), -c.z);
+}
 /** A car you added: lay it lengthways, stand it on the ground at 4.6 m long, and find its paint and tail lamps by name. */
 function prepareUserCar(m, n) {
   const W = new THREE.Group().add(m), box = new THREE.Box3(), size = new THREE.Vector3(), c = new THREE.Vector3();
@@ -508,16 +561,20 @@ function removeMambaBadges(m) {
 }
 /** The number plates, with the plates of our four cars redrawn to carry their names. The picture holds 16 plates,
     2 across and 8 down; the rest belong to models the game doesn't drive. */
-let plateTex = null;
-function renamedPlates(old) {
-  if (plateTex) return plateTex;
+const PLATE_TEXT = {
+  real: [[0, 2, "VIPER 604", "#111"], [0, 5, "VENOM 4587", "#111"], [1, 2, "COBRA 558", "#14306e"], [1, 5, "PYTHON 840", "#14306e"], [1, 0, "ORION 2861", "#111"]],
+  premium: [[0, 1, "MAMBA 7701", "#111"], [1, 1, "VALKYRIE 49", "#14306e"], [1, 0, "PHOENIX 1248", "#111"], [0, 0, "TITAN 5310", "#16224d"]],
+};
+const plateTex = {};
+function renamedPlates(old, set = "real") {
+  if (plateTex[set]) return plateTex[set];
   const img = old.image;
   if (!img?.width) return old;
   const W = img.width, H = img.height, cw = W / 2, ch = H / 8;
   const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
   const g = cv.getContext("2d");
   g.drawImage(img, 0, 0);
-  for (const [col, row, text, ink] of [[0, 2, "VIPER 604", "#111"], [0, 5, "VENOM 4587", "#111"], [1, 2, "COBRA 558", "#14306e"], [1, 5, "PYTHON 840", "#14306e"]]) {
+  for (const [col, row, text, ink] of PLATE_TEXT[set]) {
     const x = col * cw, y = row * ch, px = g.getImageData(x + cw * 0.05, y + ch * 0.5, 1, 1).data;
     g.fillStyle = `rgb(${px[0]},${px[1]},${px[2]})`;
     g.fillRect(x + cw * 0.035, y + ch * 0.13, cw * 0.93, ch * 0.74);
@@ -526,10 +583,10 @@ function renamedPlates(old) {
     g.fillStyle = ink; g.textAlign = "center"; g.textBaseline = "middle";
     g.fillText(text, x + cw / 2, y + ch * 0.54);
   }
-  plateTex = new THREE.CanvasTexture(cv);
-  for (const k of ["flipY", "colorSpace", "wrapS", "wrapT", "channel"]) plateTex[k] = old[k];
-  plateTex.anisotropy = 16;
-  return plateTex;
+  const t = plateTex[set] = new THREE.CanvasTexture(cv);
+  for (const k of ["flipY", "colorSpace", "wrapS", "wrapT", "channel"]) t[k] = old[k];
+  t.anisotropy = 16;
+  return t;
 }
 
 /** Each car's own emblem, shaped onto its tail and its nose like a real badge. */
@@ -645,7 +702,8 @@ function lightUp(mat) {
 function paintCar(g, hex) {
   const paint = g.userData.paint;
   if (!paint) return;
-  paint.userData.base = (hex ? new THREE.Color(hex) : paint.userData.factory.clone());
+  const own = g.userData.spec?.color;
+  paint.userData.base = (hex ? new THREE.Color(hex) : own ? new THREE.Color(own) : paint.userData.factory.clone());
   if (paint.userData.clearcoat === undefined) paint.userData.clearcoat = paint.clearcoat || 0;
   applyDirt(g);
 }

@@ -42,7 +42,7 @@ The page needs the internet once to load the Three.js engine from a CDN.
 - Rocky mountain ranges with forests climbing their slopes, waterfalls falling into rivers, village fountains
 - **Free Ride** — every car and colour, no goals; **Journey** — find viewpoints and rare skies (rainbows, northern lights, shooting stars), answer postcard requests, read letters from a fictional cartographer, earn Miles, ranks and a daily route, and unlock cars and colours. No timers, no penalties
 - Crashes in both modes: trees, rocks, houses and lamps are solid. A hard hit wrecks the car, a head-on with oncoming traffic wrecks both, a bump into slower traffic only dents. Traffic never drives into you or each other. **K** repairs and carries on in the same place
-- Five cars — **Venom, Viper, Cobra, Mamba, Python** — each with its own emblem and number plate (Mamba is the local-only Ferrari-based model; see below)
+- Ten cars — **Viper, Venom, Cobra, Python, Mamba, Apex, Valkyrie, Phoenix, Orion, Titan** — each with its own emblem (drawn in code) and number plate. In Journey the Viper is free and the rest are earned with Miles
 - Supercars with working wheels, steering wheel, mirrors, instrument display, 7-speed gearbox, lights, indicators and horn
 - Dusk, late dusk and night; five resolution settings; low graphics memory mode for laptops and phones
 
@@ -51,10 +51,10 @@ The page needs the internet once to load the Three.js engine from a CDN.
 Only the files the normal version needs are here. Not included:
 
 - **The full-detail models** (about 2.4 GB) and 4K textures — too big for GitHub. The "Full-detail version" link only appears when they are present.
-- **The Ferrari 458 model** — its licence could not be confirmed, so it is kept out. The game starts with the other four cars when it is missing (that car is the Mamba).
+- **The Ferrari 458 model** — its original page is gone and its licence could not be confirmed, so it is not used or published.
 
 You can add your own cars: see `Roam Free Ride/models/my-cars/README.txt`.
 
 ## Credits
 
-3D models: Poly Haven (CC0), "Realistic Cars" by vinish.dev (CC BY 4.0), the Khronos glTF sample fox (CC0 / CC BY 4.0). Full list and licences in `Roam Free Ride/models/CREDITS.txt`. The car emblems are original artwork drawn in code (`badges.js`).
+3D models: Poly Haven (CC0), "Realistic Cars" and "Premium Vehicles" by vinish.dev (CC BY 4.0), the "Free Concept Car 004" by Unity Fan (public domain, via the Khronos glTF Sample Assets), the Khronos glTF sample fox (CC0 / CC BY 4.0). Full list and licences in `Roam Free Ride/models/CREDITS.txt`. The car emblems are original artwork drawn in code (`badges.js`).

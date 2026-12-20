@@ -27,6 +27,7 @@
 !/Roam Free Ride/models/animals/
 !/Roam Free Ride/models/my-cars/
 !/Roam Free Ride/models/cars-real/
+!/Roam Free Ride/models/cars-premium/
 !/Roam Free Ride/models/polyhaven/
 
 # your own added cars stay on your computer; only the instructions are shared
@@ -41,6 +42,7 @@
 !/Roam Free Ride/models/cars-real/grand-tourer.glb
 !/Roam Free Ride/models/cars-real/rear-engine-sports-coupe.glb
 !/Roam Free Ride/models/cars-real/muscle-coupe.glb
+!/Roam Free Ride/models/cars-real/sport-sedan.glb
 !/Roam Free Ride/models/cars-real/lite/
 /Roam Free Ride/models/cars-real/lite/*
 !/Roam Free Ride/models/cars-real/lite/mid-engine-supercar.glb

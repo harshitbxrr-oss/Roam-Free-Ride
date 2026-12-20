@@ -1,6 +1,6 @@
 # Roam Free Ride
 
-An endless, calm driving game in the browser (Three.js). Drive a supercar through ten landscapes — pine forest, lakeside, a hill village, a coast road, a desert canyon, a snowy pass, autumn woods, highland moor, savanna and an island causeway — in changing weather, from dusk into night. No finish line: just drive.
+An endless, calm driving game in the browser (Three.js) with two ways to ride: **Free Ride** (no goals, just drive) and **Journey** (a gentle, pressure-free travel mode). Drive a supercar through ten landscapes — pine forest, lakeside, a hill village, a coast road, a desert canyon, a snowy pass, autumn woods, highland moor, savanna and an island causeway — in changing weather, from dusk into night. No finish line: just drive.
 
 ## Play
 
@@ -10,7 +10,7 @@ You need [Node.js](https://nodejs.org). In this folder:
 node serve.js
 ```
 
-Then open **http://127.0.0.1:8765** in Chrome, Edge or Firefox and press **Play Roam Free Ride**.
+Then open **http://127.0.0.1:8765** in Chrome, Edge or Firefox, press **Play Roam Free Ride**, and choose **Free Ride** or **Journey** once the game has loaded. You can switch any time in Settings.
 
 To play on a phone or tablet on the same Wi-Fi, start it with `node serve.js --lan` and open the address it prints. Touch screens get an on-screen steering wheel and pedals; game controllers work too.
 
@@ -31,6 +31,8 @@ The page needs the internet once to load the Three.js engine from a CDN.
 | O | Photo mode (Enter saves a picture) |
 | H · N · M · P | Hide the dashboard · music · sound · camera effects |
 | R | Back on the road |
+| K | Repair a wrecked or dented car, right where you are (touch: FIX; controller: d-pad left) |
+| J | Journey mode: open the Atlas (touch: ATLAS; controller: d-pad right) |
 | Esc | Menu: car, colour, landscape, weather, time of day, resolution and more |
 
 ## Features
@@ -38,6 +40,9 @@ The page needs the internet once to load the Three.js engine from a CDN.
 - Ten landscapes with their own land, light, water, trees, flowers and wildlife (foxes), blending into one another — drive them all in turn or pick one
 - Six weathers (clear, cloudy, rain, thunderstorm, snowfall, fog), random or per landscape, with wet roads, less grip, spray, settling snow, wind and lightning
 - Rocky mountain ranges with forests climbing their slopes, waterfalls falling into rivers, village fountains
+- **Free Ride** — every car and colour, no goals; **Journey** — find viewpoints and rare skies (rainbows, northern lights, shooting stars), answer postcard requests, read letters from a fictional cartographer, earn Miles, ranks and a daily route, and unlock cars and colours. No timers, no penalties
+- Crashes in both modes: trees, rocks, houses and lamps are solid. A hard hit wrecks the car, a head-on with oncoming traffic wrecks both, a bump into slower traffic only dents. Traffic never drives into you or each other. **K** repairs and carries on in the same place
+- Five cars — **Venom, Viper, Cobra, Mamba, Python** — each with its own emblem and number plate (Mamba is the local-only Ferrari-based model; see below)
 - Supercars with working wheels, steering wheel, mirrors, instrument display, 7-speed gearbox, lights, indicators and horn
 - Dusk, late dusk and night; five resolution settings; low graphics memory mode for laptops and phones
 
@@ -46,10 +51,10 @@ The page needs the internet once to load the Three.js engine from a CDN.
 Only the files the normal version needs are here. Not included:
 
 - **The full-detail models** (about 2.4 GB) and 4K textures — too big for GitHub. The "Full-detail version" link only appears when they are present.
-- **The Ferrari 458 model** — its licence could not be confirmed, so it is kept out. The game starts with the other cars when it is missing.
+- **The Ferrari 458 model** — its licence could not be confirmed, so it is kept out. The game starts with the other four cars when it is missing (that car is the Mamba).
 
 You can add your own cars: see `Roam Free Ride/models/my-cars/README.txt`.
 
 ## Credits
 
-3D models: Poly Haven (CC0), "Realistic Cars" by vinish.dev (CC BY 4.0), the Khronos glTF sample fox (CC0 / CC BY 4.0). Full list and licences in `Roam Free Ride/models/CREDITS.txt`.
+3D models: Poly Haven (CC0), "Realistic Cars" by vinish.dev (CC BY 4.0), the Khronos glTF sample fox (CC0 / CC BY 4.0). Full list and licences in `Roam Free Ride/models/CREDITS.txt`. The car emblems are original artwork drawn in code (`badges.js`).

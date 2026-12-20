@@ -8,6 +8,8 @@ import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import * as SkeletonUtils from "three/addons/utils/SkeletonUtils.js";
 import { SimplifyModifier } from "three/addons/modifiers/SimplifyModifier.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { DecalGeometry } from "three/addons/geometries/DecalGeometry.js";
+import { drawBadge, badgeURL } from "./badges.js";
 import { createJourney } from "./journey.js";
 let journey = null;                       // Roam Journey (the goal-giving mode); null until the drive starts
 
@@ -126,12 +128,13 @@ const REAL_CARS = new Set(["ferrari", "executive-sedan", "sport-sedan", "luxury-
   "grand-tourer", "muscle-coupe", "hot-hatchback", "retro-city-car", "electric-fastback", "mid-engine-supercar"]);
 const VEHICLE_LENGTH = { "electric-delivery-van": 5.6, "compact-cargo-van": 4.4, "compact-pickup-truck": 4.2, "white-garbage-truck": 8.2, "vintage-school-bus": 10.5 };
 const CARS = [
-  { id: "f458", model: "ferrari", name: "Ferrari 458 Italia", note: "Real V8 supercar", max: 84, acc: 20, turn: 1.65, ao: "cars-brand/ferrari_ao.png" },
-  { id: "super", model: "mid-engine-supercar", name: "Mid-Engine Supercar", note: "Fastest", max: 86, acc: 21, turn: 1.6 },
-  { id: "gt", model: "grand-tourer", name: "Grand Tourer", note: "Long-legged", max: 80, acc: 18, turn: 1.5 },
-  { id: "rear", model: "rear-engine-sports-coupe", name: "Rear-Engine Coupé", note: "Precise & light", max: 78, acc: 19, turn: 1.8 },
-  { id: "v8", model: "muscle-coupe", name: "Muscle Coupe", note: "V8 shove", max: 76, acc: 19, turn: 1.4 },
+  { id: "f458", model: "ferrari", name: "Mamba", note: "Fast & lethal · V8", max: 84, acc: 20, turn: 1.65, ao: "cars-brand/ferrari_ao.png" },
+  { id: "super", model: "mid-engine-supercar", name: "Venom", note: "Sleek & sharp · fastest", max: 86, acc: 21, turn: 1.6 },
+  { id: "gt", model: "grand-tourer", name: "Cobra", note: "Classic & bold", max: 80, acc: 18, turn: 1.5 },
+  { id: "rear", model: "rear-engine-sports-coupe", name: "Viper", note: "Agile & quick", max: 78, acc: 19, turn: 1.8 },
+  { id: "v8", model: "muscle-coupe", name: "Python", note: "Heavy & muscular", max: 76, acc: 19, turn: 1.4 },
 ];
+const carName = (model) => CARS.find((c) => c.model === model && !c.user)?.name;
 const CAR_COLORS = [null, "#a3161c", "#1e3f8a", "#e9e6df", "#15171b", "#2c5a3c", "#c99a2e", "#8d9399"];   // null = the car's own colour
 const TRAFFIC_MODELS = ["mid-engine-supercar", "grand-tourer", "rear-engine-sports-coupe", "muscle-coupe", "grand-tourer", "mid-engine-supercar",
   "rear-engine-sports-coupe", "muscle-coupe", "mid-engine-supercar", "grand-tourer", "rear-engine-sports-coupe", "muscle-coupe"];
@@ -313,6 +316,7 @@ async function loadModels(onProgress) {
   const keep = (into, n) => (gltf) => {
     if (n.startsWith("my:")) { into[n] = prepareUserCar(gltf.scene, n); return; }
     const m = gltf.scene;
+    m.traverse((o) => { if (o.isMesh) for (const mat of [].concat(o.material)) if (mat.name === "Plate" && mat.map) mat.map = renamedPlates(mat.map); });
     if (!REAL_CARS.has(n)) fit(m, n);
     if (n === "ferrari") ferrariFinish(m);
     m.traverse((o) => { if (o.isMesh) { lightUp(o.material); for (const k of ["map", "normalMap", "roughnessMap"]) if (o.material[k]) o.material[k].anisotropy = 16; } });
@@ -449,7 +453,164 @@ const FERRARI_PARTS = {
   Projector_Glass: () => new THREE.MeshPhysicalMaterial({ name: "Projector_Glass", color: "#d8dde3", metalness: 0.6, roughness: 0.03, clearcoat: 1 }),
   Turn_Signal_LED: () => new THREE.MeshPhysicalMaterial({ name: "Turn_Signal_LED", color: "#7a4a10", metalness: 0, roughness: 0.06, clearcoat: 1 }),
 };
+/* The badges on the Mamba's model, in its chrome part's own measurements (x runs nose to tail, z is up):
+   the horse on the tail, the lettering above it, the emblem on the nose, and the script on each side. */
+const MAMBA_BADGES = [
+  { at: [2.155, 0, 0.157], r: 0.12 },
+  { min: [1.85, -0.16, 0.23], max: [1.95, 0.16, 0.30] },
+  { at: [-2.231, 0, -0.394], r: 0.12 },
+  { min: [0.80, 0.88, -0.34], max: [0.97, 0.96, -0.28], bothSides: true },
+];
+/** Cuts small separate shapes out of a part where they match one of the places above. */
+function cutBadges(mesh, places) {
+  const g = mesh.geometry, pos = g.attributes.position, idx = g.index?.array;
+  if (!idx) return;
+  const weld = new Map(), id = new Int32Array(pos.count);
+  for (let i = 0; i < pos.count; i++) {
+    const k = Math.round(pos.getX(i) * 2000) + "," + Math.round(pos.getY(i) * 2000) + "," + Math.round(pos.getZ(i) * 2000);
+    if (!weld.has(k)) weld.set(k, weld.size);
+    id[i] = weld.get(k);
+  }
+  const up = new Int32Array(weld.size).map((_, i) => i);
+  const root = (a) => { while (up[a] !== a) a = up[a] = up[up[a]]; return a; };
+  for (let t = 0; t < idx.length; t += 3) { const a = root(id[idx[t]]); up[root(id[idx[t + 1]])] = a; up[root(id[idx[t + 2]])] = a; }
+  const box = new Map();                                        // each separate shape's extent
+  for (let t = 0; t < idx.length; t++) {
+    const r = root(id[idx[t]]), v = idx[t];
+    let b = box.get(r); if (!b) box.set(r, b = { min: [1e9, 1e9, 1e9], max: [-1e9, -1e9, -1e9] });
+    const p = [pos.getX(v), pos.getY(v), pos.getZ(v)];
+    for (let a = 0; a < 3; a++) { b.min[a] = Math.min(b.min[a], p[a]); b.max[a] = Math.max(b.max[a], p[a]); }
+  }
+  const drop = new Set();
+  for (const [r, b] of box) {
+    const ctr = b.min.map((m, a) => (m + b.max[a]) / 2), big = Math.max(...b.min.map((m, a) => b.max[a] - m));
+    if (big > 0.25) continue;                                   // only small pieces are badges
+    const hit = places.some((p) => {
+      const c = p.bothSides ? [ctr[0], Math.abs(ctr[1]), ctr[2]] : ctr;
+      return p.at ? Math.hypot(c[0] - p.at[0], c[1] - p.at[1], c[2] - p.at[2]) < p.r : c.every((x, a) => x >= p.min[a] && x <= p.max[a]);
+    });
+    if (hit) drop.add(r);
+  }
+  if (!drop.size) return;
+  const keep = [];
+  for (let t = 0; t < idx.length; t += 3) if (!drop.has(root(id[idx[t]]))) keep.push(idx[t], idx[t + 1], idx[t + 2]);
+  g.setIndex(keep);
+}
+function removeMambaBadges(m) {
+  const cap = new THREE.MeshStandardMaterial({ color: "#16171a", metalness: 0.7, roughness: 0.3 });   // plain wheel and steering centres
+  const plate = new THREE.MeshPhysicalMaterial({ color: "#0d0e10", metalness: 0.4, roughness: 0.25, clearcoat: 1, side: THREE.DoubleSide });   // one side of the model is built mirrored
+  m.traverse((o) => {
+    if (!o.isMesh) return;
+    if (o.name === "chrome") cutBadges(o, MAMBA_BADGES);
+    else if (o.name === "yellow_trim") { o.material = plate; o.userData.badgePlate = true; }   // the shields on the wings carry our emblem
+    else if (/^centre(_\d+)?$|^steering_centre$/.test(o.name)) o.material = cap;
+  });
+}
+/** The number plates, with the plates of our four cars redrawn to carry their names. The picture holds 16 plates,
+    2 across and 8 down; the rest belong to models the game doesn't drive. */
+let plateTex = null;
+function renamedPlates(old) {
+  if (plateTex) return plateTex;
+  const img = old.image;
+  if (!img?.width) return old;
+  const W = img.width, H = img.height, cw = W / 2, ch = H / 8;
+  const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+  const g = cv.getContext("2d");
+  g.drawImage(img, 0, 0);
+  for (const [col, row, text, ink] of [[0, 2, "VIPER 604", "#111"], [0, 5, "VENOM 4587", "#111"], [1, 2, "COBRA 558", "#14306e"], [1, 5, "PYTHON 840", "#14306e"]]) {
+    const x = col * cw, y = row * ch, px = g.getImageData(x + cw * 0.05, y + ch * 0.5, 1, 1).data;
+    g.fillStyle = `rgb(${px[0]},${px[1]},${px[2]})`;
+    g.fillRect(x + cw * 0.035, y + ch * 0.13, cw * 0.93, ch * 0.74);
+    let fs = ch * 0.62; g.font = `700 ${fs}px "Arial Narrow", Arial, sans-serif`;
+    while (g.measureText(text).width > cw * 0.86) { fs -= 1; g.font = `700 ${fs}px "Arial Narrow", Arial, sans-serif`; }
+    g.fillStyle = ink; g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillText(text, x + cw / 2, y + ch * 0.54);
+  }
+  plateTex = new THREE.CanvasTexture(cv);
+  for (const k of ["flipY", "colorSpace", "wrapS", "wrapT", "channel"]) plateTex[k] = old[k];
+  plateTex.anisotropy = 16;
+  return plateTex;
+}
+
+/** Each car's own emblem, shaped onto its tail and its nose like a real badge. */
+const badgeMats = {};
+function badgeMaterial(name) {
+  if (!badgeMats[name]) {
+    const t = new THREE.CanvasTexture(drawBadge(name, 512));
+    t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 16;
+    badgeMats[name] = new THREE.MeshStandardMaterial({ map: t, transparent: true, alphaTest: 0.05, metalness: 0.5, roughness: 0.3,
+      polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, depthWrite: false, side: THREE.DoubleSide });
+  }
+  return badgeMats[name];
+}
+function fitBadges(model, name) {
+  if (!name) return;
+  model.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(model), size = box.getSize(new THREE.Vector3()), mid = box.getCenter(new THREE.Vector3());
+  const targets = [];
+  model.traverse((o) => {
+    if (!o.isMesh || Array.isArray(o.material) || (o.material.transparent && o.material.opacity < 0.9)) return;
+    if (/glass|lens|lamp|led|light|tyre|tire|tread|sidewall|plate|exhaust|grille|mesh_hex|reflector|projector/i.test(o.material.name + " " + o.name)) return;
+    targets.push(o);
+  });
+  const rc = new THREE.Raycaster(), holder = new THREE.Object3D(), n = new THREE.Vector3();
+  const dir = new THREE.Vector3();
+  const firstHit = (x, y, fromZ) => {                            // the first solid thing a ray from outside meets
+    rc.set(new THREE.Vector3(x, y, fromZ), dir);
+    return rc.intersectObject(model, true).find((h) => !h.object.userData.badge && h.object.visible);
+  };
+  const place = (fromZ, dirZ, heights, size0) => {
+    dir.set(0, 0, dirZ);
+    for (const sz of [size0, size0 * 0.75, size0 * 0.55]) for (const h of heights) {
+      const hit = firstHit(mid.x, box.min.y + size.y * h, fromZ);
+      if (!hit?.face || !targets.includes(hit.object)) continue;
+      n.copy(hit.face.normal).transformDirection(hit.object.matrixWorld);
+      if (n.z * dirZ > -0.35) continue;                            // too slanted to carry a badge
+      // the whole badge must sit on clear bodywork: nothing in front of it, no edge or gap under it
+      const clear = [[1, 1], [-1, 1], [1, -1], [-1, -1], [0, 1], [0, -1], [1, 0], [-1, 0]].every(([a, b]) => {
+        const c = firstHit(mid.x + a * sz * 0.42, hit.point.y + b * sz * 0.42, fromZ);
+        return c && c.object === hit.object && Math.abs(c.distance - hit.distance) < 0.08;   // one piece of bodywork, no step
+      });
+      if (!clear) continue;
+      holder.position.copy(hit.point); holder.lookAt(hit.point.clone().add(n));
+      const geo = new DecalGeometry(hit.object, hit.point, holder.rotation, new THREE.Vector3(sz, sz, 0.4));   // deep enough to wrap a curved panel
+      if (!geo.attributes.position.count) continue;
+      geo.applyMatrix4(new THREE.Matrix4().copy(hit.object.parent.matrixWorld).invert());
+      const decal = new THREE.Mesh(geo, badgeMaterial(name));
+      decal.userData.badge = true;
+      hit.object.parent.add(decal);
+      return;
+    }
+  };
+  place(box.max.z + 1, -1, [0.66, 0.62, 0.7, 0.74, 0.78, 0.82, 0.86, 0.58, 0.52, 0.46, 0.4, 0.36, 0.33, 0.3, 0.27], 0.2);     // the tail (cars face -z, so it is at +z)
+  place(box.min.z - 1, 1, [0.42, 0.38, 0.47, 0.33, 0.52, 0.56, 0.28], 0.13);     // the nose
+  // badge plates on the wings (the Mamba's): one emblem on each side
+  const plates = [];
+  model.traverse((o) => { if (o.isMesh && o.userData.badgePlate) plates.push(o); });
+  const v = new THREE.Vector3();
+  if (plates.length) for (const side of [-1, 1]) {
+    const b = new THREE.Box3();
+    for (const o of plates) { const pos = o.geometry.attributes.position; for (let i = 0; i < pos.count; i++) { v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld); if ((v.x - mid.x) * side > size.x * 0.36) b.expandByPoint(v); } }   // only the part on this side's bodywork
+    if (b.isEmpty()) continue;
+    const c = b.getCenter(new THREE.Vector3()), sz = b.getSize(new THREE.Vector3());
+    rc.set(c.clone().add(new THREE.Vector3(side * 0.6, 0, 0)), new THREE.Vector3(-side, 0, 0));
+    const hit = rc.intersectObjects(plates, false)[0];
+    if (!hit?.face) continue;
+    const o = hit.object;
+    n.copy(hit.face.normal).transformDirection(o.matrixWorld);
+    holder.position.copy(hit.point); holder.lookAt(hit.point.clone().add(n));
+    const bs = Math.min(sz.y, sz.z) * 0.8;
+    const geo = new DecalGeometry(o, hit.point, holder.rotation, new THREE.Vector3(bs, bs, 0.1));
+    if (!geo.attributes.position.count) continue;
+    geo.applyMatrix4(new THREE.Matrix4().copy(o.parent.matrixWorld).invert());
+    const decal = new THREE.Mesh(geo, badgeMaterial(name));
+    decal.userData.badge = true;
+    o.parent.add(decal);
+  }
+}
+
 function ferrariFinish(m) {
+  removeMambaBadges(m);
   const paint = new THREE.MeshPhysicalMaterial({ name: "Body_Color", color: "#a50d12", metalness: 0.55, roughness: 0.32,
     clearcoat: 1, clearcoatRoughness: 0.02 });
   paintFinish(paint);
@@ -680,6 +841,7 @@ function blobShadow(len, wid) {
 function buildPlayerCar(spec) {
   const g = new THREE.Group(), body = new THREE.Group();
   const model = modelInstance(templates[spec.model]);
+  if (!spec.user) fitBadges(model, spec.name);
   body.add(model);
   g.add(body);
   const size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
@@ -765,7 +927,7 @@ function farCopy(model) {
   model.updateMatrixWorld(true);
   const inv = new THREE.Matrix4().copy(model.matrixWorld).invert(), rel = new THREE.Matrix4(), c = new THREE.Color(), parts = [];
   model.traverse((o) => {
-    if (!o.isMesh || Array.isArray(o.material) || o.isSkinnedMesh) return;
+    if (!o.isMesh || Array.isArray(o.material) || o.isSkinnedMesh || o.userData.badge) return;
     rel.multiplyMatrices(inv, o.matrixWorld);
     const src = o.geometry, g = new THREE.BufferGeometry();
     g.setAttribute("position", src.attributes.position.clone());
@@ -808,6 +970,7 @@ function updateTrafficDetail() {
 function buildTrafficCar(i) {
   const name = TRAFFIC_MODELS[i % TRAFFIC_MODELS.length];
   const g = new THREE.Group(), model = modelInstance(trafficTemplates[name]);
+  fitBadges(model, carName(name));
   const size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
   g.add(model, blobShadow(size.z, size.x));
   g.userData = { length: size.z, width: size.x, wheels: model.userData.wheels, wheelR: model.userData.wheelR };
@@ -3158,7 +3321,7 @@ function setPaused(p) {
 function renderCarButtons() {
   $("cars").innerHTML = CARS.map((c, i) => {
     const locked = journey?.isCarLocked(c.model);
-    return `<button type="button" class="car-btn${locked ? " locked" : ""}" data-i="${i}" aria-pressed="${i === state.carIdx}">${locked ? "🔒 " : ""}${c.name}<small>${locked ? "Unlock in the Atlas (J)" : c.note}</small></button>`;
+    return `<button type="button" class="car-btn${locked ? " locked" : ""}" data-i="${i}" aria-pressed="${i === state.carIdx}">${locked ? "🔒 " : ""}${c.user ? "" : `<img class="car-badge" src="${badgeURL(c.name)}" alt="">`}${c.name}<small>${locked ? "Unlock in the Atlas (J)" : c.note}</small></button>`;
   }).join("");
   $("colors").querySelectorAll(".swatch").forEach((sw) => sw.classList.toggle("locked", !!journey?.isColorLocked(sw.dataset.c || null)));
 }

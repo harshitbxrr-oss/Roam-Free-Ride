@@ -6,6 +6,8 @@ import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js"
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import * as SkeletonUtils from "three/addons/utils/SkeletonUtils.js";
+import { createJourney } from "./journey.js";
+let journey = null;                       // Roam Journey (the goal-giving mode); null until the drive starts
 
 /* =====================================================================
    World shape
@@ -485,13 +487,14 @@ function paintCar(g, hex) {
   applyDirt(g);
 }
 /** Dust from dirt tracks settles on the paint: duller, browner, less shine. It stays until you pick another car or colour. */
-const DIRT = new THREE.Color("#8a7458");
+const DIRT = new THREE.Color("#8a7458"), SCUFF = new THREE.Color("#3a3a3c");
 function applyDirt(g) {
   const paint = g.userData.paint, d = g.userData.dirt || 0;
   if (!paint) return;
-  paint.color.copy(paint.userData.base).lerp(DIRT, d * 0.55);
-  paint.roughness = Math.min(1, (paint.userData.rough ??= paint.roughness) + d * 0.5);
-  if ("clearcoat" in paint) paint.clearcoat = paint.userData.clearcoat * (1 - d * 0.85);
+  const dmg = g === car ? state.damage || 0 : 0;          // dents and scuffs: duller, darker paint
+  paint.color.copy(paint.userData.base).lerp(DIRT, d * 0.55).lerp(SCUFF, dmg * 0.45);
+  paint.roughness = Math.min(1, (paint.userData.rough ??= paint.roughness) + d * 0.5 + dmg * 0.5);
+  if ("clearcoat" in paint) paint.clearcoat = paint.userData.clearcoat * (1 - d * 0.85) * (1 - dmg);
 }
 
 const carMats = {};
@@ -1266,6 +1269,9 @@ function ribbon(z0, z1, a, b, lift, keep, step = 2) {
 
 function buildChunk(i) {
   const group = new THREE.Group();
+  // Solid things the car can't drive through (circles {x,z,r} and boxes {x,z,hw,hd,yaw}), and sights Journey looks for.
+  const solid = [], wonders = [];
+  group.userData.solid = solid; group.userData.wonders = wonders;
   const z0 = -i * CHUNK, z1 = -(i + 1) * CHUNK, zMid = (z0 + z1) / 2, midX = roadX(zMid);
   const r = rng(i * 31 + 7);
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), v = new THREE.Vector3(), col = new THREE.Color();
@@ -1375,6 +1381,8 @@ function buildChunk(i) {
         group.add(im);
       }
     });
+    const rr = { lamp: 0.3, hydrant: 0.3, bench: 0.6, barrier: 0.8 }[kind];
+    if (rr) for (const [x, , z] of spots) solid.push({ x, z, r: rr });
   };
   // Roadside posts in the country, a concrete barrier on the sea side of the coast road, street lamps in the village
   const posts = new THREE.InstancedMesh(geos.post, mats.post, 32), refl = new THREE.InstancedMesh(geos.refl, mats.reflector, 32);
@@ -1384,7 +1392,7 @@ function buildChunk(i) {
     const inVillage = P(z, "village") > 0.5, seaSide = (side) => P(z, side > 0 ? "seaR" : "seaL") > 0.5;
     for (const side of [-1, 1]) {
       const x = roadX(z) + side * (ROAD_W / 2 + 1.4);
-      if (inVillage) { if (Math.floor(-z / 25) % 2 === (side > 0 ? 0 : 1)) lamps.push([x, roadY(z), z, 0, 1.3]); }
+      if (inVillage) { if (Math.floor(-z / 25) % 2 === (side > 0 ? 0 : 1)) lamps.push([roadX(z) + side * (ROAD_W / 2 + 2.2), roadY(z), z, 0, 1.3]); }
       else if (!seaSide(side) && nP < 32) {
         m4.makeTranslation(roadX(z) + side * (ROAD_W / 2 + 1.2), roadY(z), z);
         posts.setMatrixAt(nP, m4); refl.setMatrixAt(nP, m4); nP++;
@@ -1419,6 +1427,7 @@ function buildChunk(i) {
     const turn = r() * Math.PI, shade = r(), pick = cardFor(z);
     q.setFromEuler(new THREE.Euler((r() - 0.5) * 0.08, turn, (r() - 0.5) * 0.08));
     perTree[pick].push([new THREE.Matrix4().compose(new THREE.Vector3(x, ground(x, z) - 0.3, z), q.clone(), new THREE.Vector3(sc * broad, sc * stretch, sc * broad)), shade]);
+    solid.push({ x, z, r: 0.3 + 0.2 * sc * broad });                // its trunk
   };
   for (let t = 0; t < nTrees; t++) {                           // woods near the road
     const z = z0 - r() * CHUNK, side = r() < 0.5 ? -1 : 1;
@@ -1465,6 +1474,8 @@ function buildChunk(i) {
       if ((!opts.wet && underwater(x, z)) || inSquare(x, z)) continue;
       const y = opts.wet ? Math.max(ground(x, z), roadY(z) - 4) : ground(x, z);
       per[pick].push([new THREE.Matrix4().compose(new THREE.Vector3(x, y - sink * sc, z), q.clone(), new THREE.Vector3(sc, sc, sc)), opts.tint ? P3(z, opts.tint) : null]);
+      const cr = colliderRadius(kind, list[pick], sc);
+      if (cr) solid.push({ x, z, r: cr });
     }
     list.forEach((piece, k) => {
       if (!per[k].length) return;
@@ -1478,16 +1489,16 @@ function buildChunk(i) {
       }
     });
   };
-  scatter("rock", n("rock"), 1.5, 70, 1.2, 3.2, 0.15, 0.4, { tint: "rockTint" });
+  scatter("rock", n("rock"), 4.5, 70, 1.2, 3.2, 0.15, 0.4, { tint: "rockTint" });
   scatter("boulder", n("boulder"), 7, 90, 1.2, 2.6, 0.2, 0.3, { tint: "rockTint" });
-  scatter("log", n("log"), 4, 40, 1, 1.4, 0.1);
+  scatter("log", n("log"), 5.5, 40, 1, 1.4, 0.1);
   scatter("bush", n("bush"), 1.5, 50, 1.6, 3, 0.05, 0, { tint: "leafTint" });
   scatter("fern", n("fern"), 1.2, 32, 1.3, 2.2, 0, 0, { tint: "leafTint" });
-  scatter("sapling", n("sapling"), 4, 40, 3.5, 6, 0, 0, { tint: "treeTint" });
+  scatter("sapling", n("sapling"), 5, 40, 3.5, 6, 0, 0, { tint: "treeTint" });
   // Full-size Poly Haven trees, cliffs and rock shelves (real-world scale)
-  scatter("conifer", n("conifer"), 6, 45, 0.85, 1.15, 0.02, 0, { tint: "treeTint" });
-  scatter("youngtree", n("youngtree"), 5, 40, 0.8, 1.2, 0.02, 0, { tint: "treeTint" });
-  scatter("broadleaf", n("broadleaf"), 6, 50, 1, 1.6, 0.02, 0, { tint: "leafTint" });
+  scatter("conifer", n("conifer"), 7, 45, 0.85, 1.15, 0.02, 0, { tint: "treeTint" });
+  scatter("youngtree", n("youngtree"), 6.5, 40, 0.8, 1.2, 0.02, 0, { tint: "treeTint" });
+  scatter("broadleaf", n("broadleaf"), 7, 50, 1, 1.6, 0.02, 0, { tint: "leafTint" });
   scatter("coastrock", n("coastrock"), 10, 80, 0.8, 1.2, 0.3, 0, { seaSide: true, wet: true });
   scatter("cliff", n("cliff"), 55, 130, 0.9, 1.3, 0.3, 0, { seaSide: true, wet: true, alongRoad: true });
   scatter("cliff", n("canyonCliff"), 24, 70, 0.8, 1.2, 0.25, 0, { alongRoad: true, tint: "rockTint" });   // canyon walls
@@ -1495,10 +1506,10 @@ function buildChunk(i) {
   scatter("shrub2", n("shrub2"), 1.5, 40, 1, 1.7, 0.03, 0, { tint: "leafTint" });
   scatter("moss", n("moss"), 2, 30, 1.2, 2.2, 0.02);
   scatter("succulent", n("succulent"), 1.5, 30, 1, 1.7);
-  scatter("stump", n("stump"), 4, 40, 1, 1.3, 0.05);
+  scatter("stump", n("stump"), 5.5, 40, 1, 1.3, 0.05);
   scatter("deserttree", n("deserttree"), 8, 60, 0.9, 1.3, 0.02, 0, { tint: "leafTint" });
   scatter("bigtree", n("bigtree"), 10, 70, 0.9, 1.25, 0.02, 0, { tint: "leafTint" });
-  scatter("palm", n("palm"), 6, 45, 1.1, 1.6, 0.02);
+  scatter("palm", n("palm"), 7, 45, 1.1, 1.6, 0.02);
   scatter("rockface", n("rockface"), 30, 95, 0.8, 1.2, 0.3, 0, { tint: "rockTint" });
 
   // Flowers in clumps along the verges and across the meadows
@@ -1556,6 +1567,8 @@ function buildChunk(i) {
       cliff.position.set((x1 + x2) / 2 + side * 3, h2 + (H + 6) / 2 - 3, z);
       cliff.castShadow = cliff.receiveShadow = true;
       group.add(cliff);
+      solid.push({ x: cliff.position.x, z, hw: depth / 2, hd: w * 1.2, yaw: 0 });
+      wonders.push({ type: "waterfall", x: cliff.position.x - side * depth / 2, y: h2 + H / 2, z, r: Math.max(w, H) / 2 });
       // the falling water, a vertical sheet down the cliff's front face, facing the road
       const faceX = (x1 + x2) / 2 + side * 3 - side * depth / 2 - side * 0.35;
       const sheet = new THREE.PlaneGeometry(w, H, 1, 1);
@@ -1608,6 +1621,7 @@ function buildChunk(i) {
     cone.computeVertexNormals();
     const peak = new THREE.Mesh(cone, mats.peak);
     peak.position.set(x, ground(x, z) + H / 2 - 25, z);
+    wonders.push({ type: "peak", x, y: peak.position.y + H * 0.2, z, r: R });
     peak.rotation.y = r() * 6;
     group.add(peak);
   }
@@ -1623,6 +1637,8 @@ function buildChunk(i) {
       f.position.set(x, ground(x, z) - 0.05, z);
       f.scale.setScalar(1.15);
       group.add(f);
+      solid.push({ x, z, r: 3.2 });
+      wonders.push({ type: "fountain", x, y: f.position.y + 1.5, z, r: 3 });
     }
   }
 
@@ -1651,6 +1667,7 @@ function buildChunk(i) {
       const low = Math.min(...corners), high = Math.max(...corners);
       if (high - low > 6) continue;                                             // too steep to build on
       m4.compose(s.set(x, low - 0.6, z), q, v.set(w, h + 0.6 + (high - low), d));
+      solid.push({ x, z, hw: w / 2, hd: d / 2, yaw: roadYaw(z) + jitter });
       if (stone) stones.setMatrixAt(nS++, m4);
       else { walls.setMatrixAt(nW, m4); walls.setColorAt(nW, col.set(plaster[pick])); nW++; }
       wins.setMatrixAt(nH, m4);
@@ -1667,12 +1684,13 @@ function buildChunk(i) {
     for (let z = z0 - 40; z > z1; z -= 70) {                     // a hydrant and a bench by the pavement every so often
       if (P(z, "village") < 0.6) continue;
       const side = r() < 0.5 ? -1 : 1, yaw = roadYaw(z) + (side > 0 ? -Math.PI / 2 : Math.PI / 2);
-      hydrants.push([roadX(z) + side * (ROAD_W / 2 + 1.6), roadY(z), z + 6, yaw, 1]);
-      benches.push([roadX(z) - side * (ROAD_W / 2 + 2.2), roadY(z), z - 10, yaw + Math.PI, 1]);
+      hydrants.push([roadX(z) + side * (ROAD_W / 2 + 2.6), roadY(z), z + 6, yaw, 1]);
+      benches.push([roadX(z) - side * (ROAD_W / 2 + 3.0), roadY(z), z - 10, yaw + Math.PI, 1]);
     }
     props("hydrant", hydrants);
     props("bench", benches);
   }
+  journey?.decorateChunk(group, i, z0, z1, solid);
   return group;
 }
 
@@ -1694,6 +1712,195 @@ function updateChunks() {
 }
 
 /* =====================================================================
+   Crashes (both modes). Trees, rocks, houses, lamps and barriers are solid. Hitting one, or an oncoming car, faster
+   than a walking pace wrecks the car (an oncoming car is wrecked too); slower, it just stops you. Running into the back
+   of a car going your way only dents your car a little. Cars behind you wait instead of running into you.
+   K repairs everything on the spot: your car, any wrecked car, the dents. (Touch: the FIX button; controller: d-pad left.)
+   ===================================================================== */
+const CRASH_SPEED = 4.5;                 // m/s (16 km/h): faster than this into something solid is a wreck
+const TREE_KINDS = new Set(["conifer", "youngtree", "broadleaf", "bigtree", "deserttree", "palm"]);
+const ROCKY_KINDS = new Set(["rock", "boulder", "coastrock", "cliff", "rockface", "stump", "log"]);
+function pieceRadius(piece) {
+  if (piece.rXZ === undefined) {
+    const b = new THREE.Box3();
+    for (const pt of piece.parts) { pt.geo.computeBoundingBox(); b.union(pt.geo.boundingBox); }
+    const sz = b.getSize(new THREE.Vector3());
+    piece.rXZ = Math.max(sz.x, sz.z) / 2;
+  }
+  return piece.rXZ;
+}
+function colliderRadius(kind, piece, sc) {
+  if (TREE_KINDS.has(kind)) return 0.35 + 0.12 * sc;          // the trunk, not the branches
+  if (kind === "sapling") return 0.25;
+  if (ROCKY_KINDS.has(kind)) return pieceRadius(piece) * sc * (kind === "log" ? 0.45 : 0.72);
+  return 0;                                                   // grass, flowers, ferns and bushes you can drive through
+}
+/** Calls hit(nx, nz, depth) for every solid thing a circle at (px, pz) overlaps; n points from the thing to the circle. */
+function solidContacts(px, pz, pr, hit) {
+  const ci = Math.floor(-pz / CHUNK);
+  for (let i = ci - 1; i <= ci + 1; i++) {
+    const g = chunks.get(i);
+    if (!g?.userData.solid) continue;
+    for (const c of g.userData.solid) {
+      if (c.journey && !journey?.enabled) continue;
+      const dx = px - c.x, dz = pz - c.z, reach = (c.r || Math.hypot(c.hw, c.hd)) + pr;
+      if (Math.abs(dx) > reach || Math.abs(dz) > reach) continue;
+      if (c.r) {
+        const d = Math.hypot(dx, dz);
+        if (d < c.r + pr) hit(d > 1e-4 ? dx / d : 1, d > 1e-4 ? dz / d : 0, c.r + pr - d);
+      } else {
+        const co = Math.cos(c.yaw), si = Math.sin(c.yaw);
+        const lx = co * dx - si * dz, lz = si * dx + co * dz;
+        const qx = Math.max(-c.hw, Math.min(c.hw, lx)), qz = Math.max(-c.hd, Math.min(c.hd, lz));
+        let ex = lx - qx, ez = lz - qz, pen;
+        const d = Math.hypot(ex, ez);
+        if (d >= pr) continue;
+        if (d > 1e-4) { ex /= d; ez /= d; pen = pr - d; }
+        else if (c.hw - Math.abs(lx) < c.hd - Math.abs(lz)) { ex = Math.sign(lx) || 1; ez = 0; pen = c.hw - Math.abs(lx) + pr; }
+        else { ex = 0; ez = Math.sign(lz) || 1; pen = c.hd - Math.abs(lz) + pr; }
+        hit(co * ex + si * ez, -si * ex + co * ez, pen);
+      }
+    }
+  }
+}
+/** The car against the scenery: three circles along its length. */
+function checkScenery() {
+  if (!car) return;
+  const L = car.userData.length, W = car.userData.width, fx = -Math.sin(state.yaw), fz = -Math.cos(state.yaw);
+  const vx = fx * state.speed, vz = fz * state.speed, pr = W * 0.46;
+  for (const off of [L / 2 - W / 2, 0, -(L / 2 - W / 2)]) {
+    let wrecked = false;
+    solidContacts(state.x + fx * off, state.z + fz * off, pr, (nx, nz, pen) => {
+      if (wrecked) return;
+      const closing = -(vx * nx + vz * nz);
+      if (closing > CRASH_SPEED && !state.wrecked) { wrecked = true; wreckPlayer(); return; }
+      state.x += nx * pen; state.z += nz * pen;                    // slide along it, or stop against it
+      if (closing > 0.5) state.speed *= 0.35;
+    });
+    if (wrecked) return;
+  }
+}
+
+const burnt = new WeakMap(), BURNT = new THREE.Color(0.035, 0.03, 0.026);
+function charred(m) {
+  let c = burnt.get(m);
+  if (!c) {
+    c = m.clone();
+    if (c.color) c.color.multiplyScalar(0.12).lerp(BURNT, 0.6);
+    if ("roughness" in c) { c.roughness = 1; c.metalness = 0.15; }
+    if (c.emissive) c.emissive.setScalar(0);
+    if ("clearcoat" in c) c.clearcoat = 0;
+    if ("envMapIntensity" in c) c.envMapIntensity = 0.15;
+    burnt.set(m, c);
+  }
+  return c;
+}
+/** A wreck: scorched paint and glass. on = false puts it all back. */
+function wreckLook(g, on) {
+  g.traverse((o) => {
+    if (!o.isMesh || o.userData.lamp) return;
+    if (on && !o.userData.whole) { o.userData.whole = o.material; o.material = Array.isArray(o.material) ? o.material.map(charred) : charred(o.material); }
+    else if (!on && o.userData.whole) { o.material = o.userData.whole; delete o.userData.whole; }
+  });
+}
+const SMOKE_DARK = new THREE.Color(0.09, 0.085, 0.08), FIRE = new THREE.Color(3.2, 1.3, 0.35), STEAM = new THREE.Color(0.8, 0.8, 0.82);
+function puff(pos, col, a, life, up, spread) {
+  if (!fx.parts?.length) return;
+  const q = fx.parts[fx.next]; fx.next = (fx.next + 1) % fx.parts.length;
+  q.life = q.max = life;
+  q.pos = pos.clone().add(new THREE.Vector3((Math.random() - 0.5) * spread, 0, (Math.random() - 0.5) * spread));
+  q.v.set((Math.random() - 0.5) * 0.8, up * (0.7 + Math.random() * 0.6), (Math.random() - 0.5) * 0.8);
+  q.col.copy(col); q.a = a;
+}
+let crashShake = 0;
+function crashBurst(pos) {
+  for (let k = 0; k < 14; k++) puff(pos, k < 6 ? FIRE : SMOKE_DARK, k < 6 ? 0.9 : 0.6, 0.6 + Math.random() * 1.2, 2.5, 1.6);
+  crashShake = 1;
+  crashSound(1);
+}
+function crashSound(k) {
+  if (!sound.ctx || sound.muted || !sound.noiseBuf) return;
+  const ctx = sound.ctx, t = ctx.currentTime;
+  for (const [f, type, len, vol] of [[600, "lowpass", 0.9, 0.55], [3500, "highpass", 0.35, 0.18]]) {
+    const src = ctx.createBufferSource(); src.buffer = sound.noiseBuf;
+    const flt = ctx.createBiquadFilter(); flt.type = type; flt.frequency.value = f;
+    const g = ctx.createGain(); g.gain.setValueAtTime(vol * k * settings.carVol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    src.connect(flt).connect(g).connect(ctx.destination); src.start(t, Math.random()); src.stop(t + len + 0.05);
+  }
+}
+function wreckPlayer() {
+  if (state.wrecked) return;
+  state.wrecked = true; state.speed *= 0.1;
+  wreckLook(car, true);
+  crashBurst(car.position.clone().add(new THREE.Vector3(0, 0.8, 0)));
+  journey?.onCrash();
+}
+function wreckTraffic(t) {
+  if (t.wrecked) return;
+  t.wrecked = true; t.speed = 0;
+  wreckLook(t.mesh, true);
+  t.mesh.children[0].rotation.set(-0.03, 0, 0.08); t.mesh.children[0].position.y = -0.1;   // slumped on a broken wheel
+  crashBurst(t.mesh.position.clone().add(new THREE.Vector3(0, 0.8, 0)));
+}
+/** Minor knocks: the paint scuffs and dulls, the car loses a little top speed, a wisp of steam from 50%. */
+function damagePlayer(k) {
+  state.damage = Math.min(0.75, (state.damage || 0) + k);
+  applyDirt(car);
+  crashSound(0.35);
+  crashShake = Math.max(crashShake, 0.35);
+}
+/** K: everything back as it was, right where it stands. */
+function repairAll() {
+  if (!state.running || state.paused || state.photo) return;
+  let fixed = false;
+  if (state.wrecked || state.damage > 0) {
+    fixed = true;
+    state.wrecked = false; state.damage = 0; state.speed = 0;
+    wreckLook(car, false); applyDirt(car);
+    const body = car.userData.body; body.rotation.set(0, 0, 0); if (car.userData.bodyY !== undefined) body.position.y = car.userData.bodyY;
+  }
+  for (const t of traffic) {
+    if (!t.wrecked) continue;
+    fixed = true;
+    t.wrecked = false; t.speed = 0;
+    wreckLook(t.mesh, false);
+    t.mesh.children[0].rotation.set(0, 0, 0); t.mesh.children[0].position.y = 0;
+    // if it still touches your car, it backs off to the nearest clear spot in its own lane
+    const dir = t.lane === 1 ? -1 : 1, clear = (t.mesh.userData.length + car.userData.length) / 2 + 2.5;
+    if (Math.abs(t.z - state.z) < clear && Math.abs(t.x - state.x) < 2.6) t.z = state.z - dir * clear;
+  }
+  if (fixed) { flashWarn("REPAIRED", 1500); repairSound(); journey?.onRepair(); }
+  else flashWarn("NOTHING TO REPAIR", 1000);
+}
+function repairSound() {
+  if (!sound.ctx || sound.muted) return;
+  const ctx = sound.ctx, t = ctx.currentTime;
+  [[520, 0], [780, 0.1], [1040, 0.2]].forEach(([f, d]) => {
+    const o = ctx.createOscillator(), g = ctx.createGain(); o.type = "triangle"; o.frequency.value = f;
+    g.gain.setValueAtTime(0.0001, t + d); g.gain.linearRampToValueAtTime(0.05 * settings.carVol, t + d + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.35);
+    o.connect(g).connect(ctx.destination); o.start(t + d); o.stop(t + d + 0.4);
+  });
+}
+let wreckPuff = 0;
+function updateWrecks(dt) {
+  wreckPuff -= dt;
+  const busy = wreckPuff <= 0;
+  if (busy) wreckPuff = 0.09;
+  if (state.wrecked && busy) {
+    const p = car.position.clone().add(new THREE.Vector3(0, 0.9, 0));
+    puff(p, SMOKE_DARK, 0.5, 2.6, 1.8, 0.9);
+    if (Math.random() < 0.35) puff(p.setY(p.y - 0.4), FIRE, 0.7, 0.5, 1.2, 0.6);
+  } else if (state.damage >= 0.5 && busy && Math.random() < 0.3) {
+    const fwd = new THREE.Vector3(-Math.sin(state.yaw), 0, -Math.cos(state.yaw)).multiplyScalar(car.userData.length * 0.38);
+    puff(car.position.clone().add(fwd).setY(car.position.y + 0.9), STEAM, 0.18, 1.4, 1.2, 0.4);
+  }
+  if (busy) for (const t of traffic) if (t.wrecked && Math.abs(t.z - state.z) < 250) {
+    puff(t.mesh.position.clone().setY(t.mesh.position.y + 0.9), SMOKE_DARK, 0.5, 2.4, 1.8, 0.9);
+  }
+  document.body.classList.toggle("needs-repair", !!(state.wrecked || state.damage > 0 || traffic.some((t) => t.wrecked)));
+}
+
+/* =====================================================================
    Traffic
    ===================================================================== */
 const traffic = [];
@@ -1706,11 +1913,42 @@ function initTraffic() {
   }
 }
 function spawnTraffic(t, z) {
+  for (let k = 0; k < 8 && traffic.some((o) => o !== t && o.lane === t.lane && Math.abs(o.z - z) < 30); k++) z -= 35;   // never on top of another car
+  if (t.wrecked) { t.wrecked = false; wreckLook(t.mesh, false); t.mesh.children[0].rotation.set(0, 0, 0); t.mesh.children[0].position.y = 0; }
   t.z = z;
-  t.speed = t.lane === 1 ? 17 + Math.random() * 8 : 20 + Math.random() * 10;
+  t.cruise = t.lane === 1 ? 17 + Math.random() * 8 : 20 + Math.random() * 10;
+  t.speed = t.cruise;
+}
+/** How much road is clear ahead of a traffic car in its own lane: to the next car, and to you if you're in its lane. */
+function laneGaps(t) {
+  const dir = t.lane === 1 ? -1 : 1, half = t.mesh.userData.length / 2;
+  let cars = Infinity, you = Infinity;
+  for (const o of traffic) {
+    if (o === t || o.lane !== t.lane) continue;
+    const ahead = (o.z - t.z) * dir;
+    if (ahead > 0) cars = Math.min(cars, ahead - half - o.mesh.userData.length / 2);
+  }
+  if (car) {
+    const laneX = roadX(state.z) + t.lane * LANE * Math.cos(roadYaw(state.z));
+    if (Math.abs(state.x - laneX) < car.userData.width / 2 + t.mesh.userData.width / 2 + 0.35) {
+      const ahead = (state.z - t.z) * dir;
+      if (ahead > -1) you = ahead - half - car.userData.length / 2;
+    }
+  }
+  return { cars, you };
 }
 function updateTraffic(dt) {
   for (const t of traffic) {
+    if (t.wrecked) t.speed = 0;
+    else {
+      // drivers brake for whatever is ahead (about 0.6 g), then wait; they pull away gently once it's clear
+      const { cars, you } = laneGaps(t), gap = Math.min(cars, you);
+      const want = gap < 3 ? 0 : Math.min(t.cruise, Math.sqrt(2 * 6 * (gap - 3)));
+      t.speed = want < t.speed ? Math.max(want, t.speed - 10 * dt) : Math.min(want, t.speed + 2.2 * dt);
+      // never into the back of anything: cars going your way stop short of you, and every car stops short of the car ahead
+      const limit = t.lane === 1 ? gap : cars;
+      if (dt > 0) t.speed = Math.max(0, Math.min(t.speed, (limit - 0.4) / dt));
+    }
     t.z += (t.lane === 1 ? -t.speed : t.speed) * dt;     // lane 1 drives our way, lane -1 comes towards us
     const rel = t.z - state.z;
     if (rel > 140) spawnTraffic(t, state.z - (520 + Math.random() * 260));
@@ -1731,19 +1969,32 @@ function checkCollisions(dt) {
     const along = -dx * sin - dz * cos, side = dx * cos - dz * sin;
     const reachL = (t.mesh.userData.length + car.userData.length) / 2 - 0.2;
     const reachW = (t.mesh.userData.width + car.userData.width) / 2 - 0.1;
-    if (Math.abs(along) < reachL && Math.abs(side) < reachW) {
-      if (bumpCooldown <= 0) { flashWarn("BUMP!", 1200); bumpCooldown = 1; }
-      state.speed *= along > 0 ? -0.25 : 0.6;               // hit from behind: bounce back; rear-ended: lose speed
-      const push = (side > 0 ? -1 : 1) * (reachW - Math.abs(side) + 0.1);
+    if (!(Math.abs(along) < reachL && Math.abs(side) < reachW)) continue;
+    // how fast the two closed on each other
+    const pvx = -sin * state.speed, pvz = -cos * state.speed, tvz = (t.lane === 1 ? -1 : 1) * t.speed, d = Math.hypot(dx, dz) || 1;
+    const closing = (pvx * dx + (pvz - tvz) * dz) / d;
+    if (t.lane === -1 && closing > CRASH_SPEED && !state.wrecked && !t.wrecked) { wreckPlayer(); wreckTraffic(t); }
+    else if (!state.wrecked && !t.wrecked && closing > 0.8 && bumpCooldown <= 0) {
+      damagePlayer(t.lane === 1 ? Math.min(0.25, 0.08 + closing / 60) : 0.1);
+      flashWarn(inputMode === "touch" ? "DENT · TAP FIX" : "DENT · K TO REPAIR", 1500); bumpCooldown = 1;
+    }
+    // separate them, the shorter way
+    const overL = reachL - Math.abs(along), overW = reachW - Math.abs(side);
+    if (overL < overW) {
+      state.x += sin * Math.sign(along) * (overL + 0.05); state.z += cos * Math.sign(along) * (overL + 0.05);
+      state.speed = along > 0 ? Math.min(state.speed, t.lane === 1 ? t.speed * 0.9 : 0) : Math.max(state.speed, 0);
+    } else {
+      const push = (side > 0 ? -1 : 1) * (overW + 0.1);
       state.x += cos * push; state.z -= sin * push;
     }
   }
+  if (!state.wrecked) checkScenery();
 }
 
 /* =====================================================================
    Driving
    ===================================================================== */
-const state = { x: 0, z: 0, y: 0, yaw: 0, speed: 0, slide: 0, steer: 0, dist: 0, time: 0, cam: "chase", paused: true, running: false, biome: -1, carIdx: 0, throttle: false, color: CAR_COLORS[0] };
+const state = { wrecked: false, damage: 0, x: 0, z: 0, y: 0, yaw: 0, speed: 0, slide: 0, steer: 0, dist: 0, time: 0, cam: "chase", paused: true, running: false, biome: -1, carIdx: 0, throttle: false, color: CAR_COLORS[0] };
 const keys = new Set();
 
 function resetToRoad(atZ = state.z) {
@@ -1817,7 +2068,18 @@ function physics(dt) {
 
   const onRoad = Math.abs(state.x - roadX(state.z)) < ROAD_W / 2 + 0.8;
   const inWater = !onRoad && ground(state.x, state.z) < roadY(state.z) - 2.9;
-  const maxSpeed = onRoad ? spec.max : inWater ? 6 : spec.offroad || 20;
+  if (state.wrecked) {                                   // a wreck: no drive, it skids to a stop
+    state.throttle = state.braking = false;
+    state.speed -= Math.sign(state.speed) * Math.min(Math.abs(state.speed), 16 * dt);
+    state.steer *= 0.9;
+    state.x += -Math.sin(state.yaw) * state.speed * dt; state.z += -Math.cos(state.yaw) * state.speed * dt;
+    state.time += dt;
+    const ty = onRoad ? roadY(state.z) : Math.max(roadY(state.z) - 3.4, ground(state.x, state.z) + 0.15);
+    state.y += (ty - state.y) * Math.min(1, dt * 12);
+    box.rpm += (IDLE * 0.4 - box.rpm) * Math.min(1, dt * 3);
+    return onRoad;
+  }
+  const maxSpeed = (onRoad ? spec.max : inWater ? 6 : spec.offroad || 20) * (1 - (state.damage || 0) * 0.2);
   state.braking = (down && state.speed > 0.5) || (hand && Math.abs(state.speed) > 0.5);
 
   const pull = gearbox(dt, up, maxSpeed);
@@ -1857,6 +2119,12 @@ function placeCar(dt) {
   car.position.set(state.x, state.y, state.z);
   car.rotation.y = state.yaw;
   const { body, wheels } = car.userData;
+  if (car.userData.bodyY === undefined) car.userData.bodyY = body.position.y;
+  if (state.wrecked) {                                   // slumped on a broken wheel
+    body.rotation.set(-0.035, state.slide, 0.085); body.position.y = car.userData.bodyY - 0.1;
+    updateLamps();
+    return;
+  }
   body.rotation.y = state.slide;
   body.rotation.z += (Math.max(-0.05, Math.min(0.05, -(state.lat || 0) * 0.0035)) - body.rotation.z) * Math.min(1, dt * 5);   // about 2° of lean per g
   const fx = state.x - Math.sin(state.yaw) * 2, fz = state.z - Math.cos(state.yaw) * 2;
@@ -1943,6 +2211,7 @@ function setPhoto(on) {
 }
 function savePhoto() {
   if (fxOn) composer.render(); else renderer.render(scene, camera);
+  if (journey?.onPhoto(renderer.domElement)) return;           // Journey: into the postcard album instead of a download
   renderer.domElement.toBlob((b) => {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(b);
@@ -2173,7 +2442,7 @@ function updateMusic() {
 /* =====================================================================
    Settings (kept between visits): time of day, speed units, picture quality, mirror, volumes
    ===================================================================== */
-const settings = Object.assign({ weather: "random", route: "all", time: "dusk", units: "kmh", quality: "ultra", mirror: true, carVol: 1, musicVol: 1, showFps: false },
+const settings = Object.assign({ mode: "free", weather: "random", route: "all", time: "dusk", units: "kmh", quality: "ultra", mirror: true, carVol: 1, musicVol: 1, showFps: false },
   JSON.parse(localStorage.getItem("rfr-settings") || "{}"));
 // Older saved choices -> the 5 resolutions (Sharpest was the full device resolution)
 if (!localStorage.getItem("rfr-res5")) settings.quality = { auto: "ultra", high: "ultra", balanced: "medium", fast: "low" }[settings.quality] ?? settings.quality;
@@ -2628,7 +2897,7 @@ function updateSound() {
   const freq = 30 + rev * 150;                            // the engine note follows the rev counter
   for (const o of sound.osc) o.frequency.setTargetAtTime(freq, t, cut ? 0.02 : 0.05);
   sound.filter.frequency.setTargetAtTime(350 + rev * 1900 + (state.throttle ? 500 : 0), t, 0.08);
-  const vol = sound.muted || state.paused || state.photo ? 0 : cut ? 0.02 : 0.03 + rev * 0.02 + (state.throttle ? 0.025 : 0);
+  const vol = sound.muted || state.paused || state.photo || state.wrecked ? 0 : cut ? 0.02 : 0.03 + rev * 0.02 + (state.throttle ? 0.025 : 0);
   sound.gain.gain.setTargetAtTime(vol * settings.carVol, t, 0.1);
   const quiet = sound.muted || state.paused || state.photo, k = Math.min(1, sp / 70);
   const onRoad = Math.abs(state.x - roadX(state.z)) < ROAD_W / 2 + 0.8;
@@ -2674,6 +2943,12 @@ function updateHud(onRoad) {
   const bumping = performance.now() < warnUntil;
   if (!bumping) $("hudWarn").textContent = "OFF ROAD";
   $("hudWarn").hidden = !bumping && onRoad;
+  if (state.wrecked) {
+    $("hudWarn").textContent = inputMode === "touch" ? "WRECKED · TAP FIX" : inputMode === "pad" ? "WRECKED · D-PAD LEFT TO REPAIR" : "WRECKED · PRESS K TO REPAIR";
+    $("hudWarn").hidden = false;
+  }
+  $("hudDamage").hidden = !(state.damage > 0) || state.wrecked;
+  if (state.damage > 0) $("hudDamage").textContent = `DAMAGE ${Math.round(state.damage * 100)}% · ${inputMode === "touch" ? "FIX" : "K"} TO REPAIR`;
   const b = biomeIndex(state.z);
   if (b !== state.biome) {
     state.biome = b;
@@ -2699,6 +2974,7 @@ function initSettingsUI() {
       if (key === "route") setRoute(settings.route);
       if (key === "quality" && state.running) applyQuality();
       if (key === "showFps") $("hudFps").hidden = !settings.showFps;
+      if (key === "mode" && state.running) applyMode();
     });
   }
   $("hudFps").hidden = !settings.showFps;
@@ -2730,6 +3006,17 @@ function openWelcomeSettings(open) {
   menu.hidden = !open;
   if (open) $("resumeBtn").focus(); else $("settingsBtn").focus();
 }
+/** Pause without the menu (Journey's atlas and letters). */
+function pauseQuiet(p) { state.paused = p; keys.clear(); updateSound(); }
+/** Free Ride or Journey: the same drive; Journey adds its goals on top. Can be switched any time in Settings. */
+function applyMode() {
+  const on = settings.mode === "journey";
+  journey?.setEnabled(on);
+  document.body.classList.toggle("journey", on);
+  if (on && journey && car && journey.isCarLocked(CARS[state.carIdx].model)) setCar(journey.starterIndex());
+  if (on && journey?.isColorLocked(state.color)) setCarColor(null);
+  renderCarButtons();
+}
 function setPaused(p) {
   document.body.classList.remove("pre-game");
   $("menuTitle").textContent = "Paused";
@@ -2744,13 +3031,17 @@ function setPaused(p) {
 }
 
 function renderCarButtons() {
-  $("cars").innerHTML = CARS.map((c, i) =>
-    `<button type="button" class="car-btn" data-i="${i}" aria-pressed="${i === state.carIdx}">${c.name}<small>${c.note}</small></button>`).join("");
+  $("cars").innerHTML = CARS.map((c, i) => {
+    const locked = journey?.isCarLocked(c.model);
+    return `<button type="button" class="car-btn${locked ? " locked" : ""}" data-i="${i}" aria-pressed="${i === state.carIdx}">${locked ? "🔒 " : ""}${c.name}<small>${locked ? "Unlock in the Atlas (J)" : c.note}</small></button>`;
+  }).join("");
+  $("colors").querySelectorAll(".swatch").forEach((sw) => sw.classList.toggle("locked", !!journey?.isColorLocked(sw.dataset.c || null)));
 }
 renderCarButtons();
 $("cars").addEventListener("click", (e) => {
   const b = e.target.closest("[data-i]"); if (!b) return;
   const i = Number(b.dataset.i);
+  if (journey?.isCarLocked(CARS[i].model)) { setPaused(false); return journey.open("garage"); }
   if (state.running) return setCar(i);
   state.carIdx = i;                                    // chosen on the welcome screen: used when the drive starts
   $("cars").querySelectorAll(".car-btn").forEach((x, k) => x.setAttribute("aria-pressed", String(k === i)));
@@ -2758,11 +3049,16 @@ $("cars").addEventListener("click", (e) => {
 $("colors").innerHTML = CAR_COLORS.map((c, i) => c
   ? `<button type="button" class="swatch" style="background:${c}" data-c="${c}" aria-label="Car colour ${i}" aria-pressed="false"></button>`
   : `<button type="button" class="swatch swatch-own" data-c="" aria-label="The car's own colour" title="Own colour" aria-pressed="true"></button>`).join("");
+function setCarColor(hex) {
+  state.color = hex;
+  if (car) paintCar(car, state.color);
+  $("colors").querySelectorAll(".swatch").forEach((sw) => sw.setAttribute("aria-pressed", String((sw.dataset.c || null) === hex)));
+}
 $("colors").addEventListener("click", (e) => {
   const b = e.target.closest("[data-c]"); if (!b) return;
-  state.color = b.dataset.c || null;
-  if (car) paintCar(car, state.color);
-  $("colors").querySelectorAll(".swatch").forEach((s) => s.setAttribute("aria-pressed", String(s === b)));
+  const hex = b.dataset.c || null;
+  if (journey?.isColorLocked(hex)) { setPaused(false); return journey.open("garage"); }
+  setCarColor(hex);
 });
 $("resumeBtn").addEventListener("click", () => { if (state.running) setPaused(false); else openWelcomeSettings(false); });
 $("settingsBtn").addEventListener("click", () => openWelcomeSettings(true));
@@ -2788,6 +3084,7 @@ addEventListener("keydown", (e) => {
   }
   if (e.code === "Escape") { setPaused(!state.paused); return; }
   if (state.paused) return;
+  if (e.code === "KeyK") { repairAll(); return; }
   if (GAME_KEYS.includes(e.code)) { keys.add(e.code); e.preventDefault(); }
   if (e.repeat) return;
   if (e.code === "KeyC") setCamera(CAM_MODES[(CAM_MODES.indexOf(state.cam) + (e.shiftKey ? CAM_MODES.length - 1 : 1)) % CAM_MODES.length]);
@@ -2816,7 +3113,7 @@ addEventListener("keyup", (e) => keys.delete(e.code));
    right stick press horn, Start menu. */
 const pad = { steer: 0, gas: 0, brake: 0, on: false, prev: [] };
 const wheel = { steer: 0, held: false, angle: 0 };     // the on-screen steering wheel (touch screens)
-const PAD_TAPS = { 1: "KeyR", 2: "KeyL", 3: "KeyC", 4: "Comma", 5: "Period", 9: "Escape", 12: "KeyX", 13: "KeyZ", 8: "KeyH" };
+const PAD_TAPS = { 14: "KeyK", 15: "KeyJ", 1: "KeyR", 2: "KeyL", 3: "KeyC", 4: "Comma", 5: "Period", 9: "Escape", 12: "KeyX", 13: "KeyZ", 8: "KeyH" };
 const PAD_HOLDS = { 0: "Space", 11: "KeyG" };
 function pollPad() {
   const gp = [...(navigator.getGamepads?.() || [])].find((g) => g && g.connected && g.mapping === "standard") ||
@@ -2921,6 +3218,7 @@ function frame(t) {
     updateChunks();
     placeCar(dt);
     placeCamera(dt, false);
+    updateWrecks(dt);
     updateTyreEffects(dt, onRoad);
     if (!onRoad && Math.abs(state.speed) > 3 && (car.userData.dirt || 0) < 1) {
       car.userData.dirt = Math.min(1, (car.userData.dirt || 0) + dt * Math.abs(state.speed) / 900);
@@ -2949,6 +3247,11 @@ function frame(t) {
   clouds.material.uniforms.uTime.value = t / 1000;
   updateBirds(t / 1000);
   if (!state.paused && !state.photo) updateFoxes(dt);
+  if (crashShake > 0.01) {                                  // the jolt of a crash
+    camera.position.x += (Math.random() - 0.5) * crashShake * 0.25; camera.position.y += (Math.random() - 0.5) * crashShake * 0.2;
+    crashShake *= Math.exp(-dt * 5);
+  }
+  journey?.update(dt, t / 1000);
   updateWeather(Math.min(0.05, dt));
   updateCarMirrors();
   if (fxOn) {
@@ -2976,13 +3279,20 @@ function start() {
   initFoxes();
   initStars();
   initWeather();
+  journey = createJourney({
+    THREE, scene, state, settings, BIOMES, CARS, CAR_COLORS, wx, foxes, chunks, SUN_DIR, CHUNK, ROAD_W, LANE, BIOME_LEN, BIOME_OFFSET,
+    biomeIndex, roadX, roadY, roadYaw, ground, getRoute: () => ROUTE, getCamera: () => camera, getCar: () => car, getAudio: () => sound.ctx,
+    setCar, setColor: setCarColor, renderCarButtons, pauseQuiet,
+  });
+  journey.setEnabled(settings.mode === "journey");            // before the first stretches of road are built
   initMirror();
   initReflections();
   applyQuality();
   applyTime();
   initTouchControls();
   setRoute(settings.route);
-  const chosen = CARS[state.carIdx] ? state.carIdx : 0;     // picked on the welcome screen (already loaded by then)
+  let chosen = CARS[state.carIdx] ? state.carIdx : 0;       // picked on the welcome screen (already loaded by then)
+  if (settings.mode === "journey" && journey.isCarLocked(CARS[chosen].model)) chosen = journey.starterIndex();
   setCar(templates[CARS[chosen].model] ? chosen : 0);
   if (state.carIdx !== chosen) setCar(chosen);
   const note = sessionStorage.getItem("rfr-recovered");
@@ -2996,6 +3306,7 @@ function start() {
   $("poster").hidden = true;
   menu.hidden = true;
   document.body.classList.remove("pre-game");
+  applyMode();
   $("hud").hidden = false;
   state.running = true;
   state.paused = false;
@@ -3003,7 +3314,7 @@ function start() {
 }
 
 // Testing aid: open the page with #debug to reach the game state from the browser console.
-if (location.hash === "#debug") window.__rfr = { wx, WEATHERS, setRoute, setCar, settings, applyTime, applyQuality, mirror, drawCluster, box, lamps, updateHud, updateLamps, signal, fx, updateTyreEffects, physics, keys, state, pieces, resetToRoad, placeCar, placeCamera, updateChunks, updateTraffic, biomeIndex, traffic, chunks,
+if (location.hash === "#debug") window.__rfr = { get journey() { return journey; }, repairAll, wreckPlayer, foxes, roadX, roadY, roadYaw, LANE, CARS, wx, WEATHERS, setRoute, setCar, settings, applyTime, applyQuality, mirror, drawCluster, box, lamps, updateHud, updateLamps, signal, fx, updateTyreEffects, physics, keys, state, pieces, resetToRoad, placeCar, placeCamera, updateChunks, updateTraffic, biomeIndex, traffic, chunks,
   get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; } };
 
 initSettingsUI();
@@ -3030,7 +3341,33 @@ loadModels((done, total) => showProgress((done / total) * 95))
     $("loadText").textContent = "Couldn't load the 3D models. Check your connection and reload.";
     $("loadMsg").textContent = "Couldn't load the 3D models. Check your connection and reload.";
   });
+let modeChosen = false;
+function showModePick() {
+  $("loadText").textContent = "Ready";
+  const pick = $("modePick");
+  pick.hidden = false;
+  $("loader").classList.add("picking");
+  pick.querySelectorAll("[data-mode]").forEach((b) => b.classList.toggle("last", b.dataset.mode === (settings.mode || "free")));
+  pick.querySelector(`[data-mode="${settings.mode || "free"}"]`)?.focus();
+}
+$("modePick").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-mode]"); if (!b || modeChosen) return;
+  settings.mode = b.dataset.mode; saveSettings();
+  const sel = document.querySelector('[data-setting="mode"]'); if (sel) sel.value = settings.mode;
+  modeChosen = true;
+  $("modePick").hidden = true; $("loader").classList.remove("picking");
+  $("loadText").textContent = "Starting the engine…";
+  shownAt = performance.now() - 1200;
+  finishLoading();
+});
 function finishLoading() {
+  if (!modeChosen) return showModePick();
+  if (settings.mode === "journey") {                   // Journey starts in a car from its garage
+    let owned = [];
+    try { owned = JSON.parse(localStorage.getItem("rfr-journey") || "{}").cars || []; } catch {}
+    const m = CARS[state.carIdx]?.model, starter = CARS.findIndex((c) => c.model === "rear-engine-sports-coupe");
+    if (starter >= 0 && m !== "rear-engine-sports-coupe" && !owned.includes(m)) state.carIdx = starter;
+  }
   const want = CARS[state.carIdx];                     // a car picked on the welcome screen: fetch it before the drive starts
   if (want && !templates[want.model] && !finishLoading.fetching) {
     finishLoading.fetching = true;

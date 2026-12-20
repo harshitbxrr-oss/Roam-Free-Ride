@@ -66,6 +66,20 @@
       <div class="load-track"><div class="load-fill" id="loadFill"></div></div>
       <div class="load-tip" id="loadTip"></div>
     </div>
+    <div class="mode-pick" id="modePick" hidden>
+      <h2>How do you want to ride?</h2>
+      <div class="mode-cards">
+        <button type="button" class="mode-card" data-mode="free">
+          <small>THE OPEN ROAD</small><b>Free Ride</b>
+          <span>Every car and colour. No goals, no counting — just you, the road and the sky.</span>
+        </button>
+        <button type="button" class="mode-card" data-mode="journey">
+          <small>THE LOST ATLAS</small><b>Journey</b>
+          <span>Finish a cartographer's atlas: find viewpoints and rare skies, answer postcard requests, earn Miles, unlock cars. Never any pressure.</span>
+        </button>
+      </div>
+      <p class="mode-note">You can switch any time in Settings.</p>
+    </div>
   </div>
   <div class="mirror-frame" id="mirrorFrame" hidden aria-hidden="true"></div>
   <div class="hud" id="hud" hidden>
@@ -77,12 +91,13 @@
       <div>DISTANCE <strong id="hudDist">0.00</strong> km</div>
       <div>TIME <strong id="hudTime">0:00</strong></div>
       <div class="hud-car" id="hudCar"></div>
+      <div class="hud-damage" id="hudDamage" hidden></div>
     </div>
     <div class="hud-banner" id="banner" hidden></div>
     <div class="hud-warn" id="hudWarn" hidden>OFF ROAD</div>
     <div class="hud-fps" id="hudFps" hidden></div>
     <div class="hud-hint pad-only">Start menu · Y camera · X lights · LB RB indicators · B road · right stick look · d-pad shift (manual)</div>
-    <div class="hud-hint keys-only">Esc menu · C camera · T gears · L lights · , . / indicators · G horn · O photo · H hide · R road</div>
+    <div class="hud-hint keys-only">Esc menu · C camera · T gears · L lights · , . / indicators · G horn · O photo · H hide · R road · K repair</div>
     <div class="touch-pad" aria-label="Touch controls">
       <div class="tp-left">
         <div class="tp tp-wheel" id="touchWheel" role="slider" aria-label="Steering wheel: turn it with your finger" aria-valuemin="-1" aria-valuemax="1">
@@ -121,12 +136,19 @@
         <button type="button" class="tp" data-tap="KeyC" aria-label="Change camera">CAM</button>
         <button type="button" class="tp" data-tap="KeyL" aria-label="Headlights">LIGHT</button>
         <button type="button" class="tp" data-tap="KeyR" aria-label="Back on the road">ROAD</button>
+        <button type="button" class="tp tp-fix" data-tap="KeyK" aria-label="Repair">FIX</button>
+        <button type="button" class="tp tp-journey" data-tap="KeyJ" aria-label="Open the Atlas">ATLAS</button>
+        <button type="button" class="tp" data-tap="KeyO" aria-label="Photo mode">PHOTO</button>
       </div>
       <div class="tp-right">
         <button type="button" class="tp tp-mid" data-hold="Space" aria-label="Handbrake">HAND<br>BRAKE</button>
         <button type="button" class="tp tp-big tp-brake" data-hold="KeyS" aria-label="Brake and reverse">BRAKE</button>
         <button type="button" class="tp tp-big tp-gas" data-hold="KeyW" aria-label="Accelerate">GAS</button>
       </div>
+    </div>
+    <div class="tp-photo" aria-label="Photo controls">
+      <button type="button" class="tp tp-big tp-shutter" data-tap="Enter" aria-label="Take the picture">SNAP</button>
+      <button type="button" class="tp" data-tap="KeyO" aria-label="Leave photo mode">DONE</button>
     </div>
     <div class="rotate-hint" aria-live="polite">Turn your phone sideways for the best view</div>
     <div class="hud-dash">
@@ -171,6 +193,11 @@
       <section class="menu-col">
       <h3>Settings</h3>
       <div class="settings">
+        <label class="wide">Mode
+          <select data-setting="mode">
+            <option value="free">Free Ride — the open road</option>
+            <option value="journey">Journey — the lost atlas</option>
+          </select></label>
         <label class="wide">Landscape
           <select data-setting="route">
             <option value="all">All 10, one after another</option>
@@ -218,6 +245,8 @@
         <span><kbd>CAM</kbd></span><span>Change camera</span>
         <span><kbd>LIGHT</kbd></span><span>Headlights on / off</span>
         <span><kbd>ROAD</kbd></span><span>Put the car back on the road</span>
+        <span><kbd>FIX</kbd></span><span>Repair a wreck or dents (shows when needed)</span>
+        <span><kbd>PHOTO</kbd></span><span>Photo mode — SNAP takes the picture</span>
         <span><kbd>Drag</kbd></span><span>Drag on the picture to look around</span>
       </div>
       <div class="menu-keys pad-only">
@@ -249,6 +278,8 @@
         <span><kbd>,</kbd><kbd>.</kbd><kbd>/</kbd></span><span>Indicate left / right, hazard lights</span>
         <span><kbd>G</kbd></span><span>Horn</span>
         <span><kbd>R</kbd></span><span>Put the car back on the road</span>
+        <span><kbd>K</kbd></span><span>Repair: fixes a wreck or dents, right where you are</span>
+        <span><kbd>J</kbd></span><span>Journey: open the Atlas</span>
         <span><kbd>M</kbd></span><span>All sound on / off</span>
         <span><kbd>N</kbd></span><span>Music on / off</span>
         <span><kbd>H</kbd></span><span>Hide the dashboard text</span>

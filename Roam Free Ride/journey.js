@@ -66,6 +66,9 @@ export function createJourney(api) {
   const { THREE, state, settings, BIOMES } = api;
   const N = BIOMES.length;
   const landName = (b) => BIOMES[b].name;
+  // names a control the way the player sees it: a key on a keyboard, a button on a touch screen
+  const TOUCH_NAMES = { O: "PHOTO", J: "ATLAS", Enter: "SNAP", B: "drag the view" };
+  const btn = (k) => (document.documentElement.classList.contains("input-touch") && TOUCH_NAMES[k]) || k;
 
   /* ---------- saved progress ---------- */
   const fresh = () => ({ v: 1, miles: 0, earned: 0, totalKm: 0, km: {}, found: {}, letters: [], postcards: [], requests: [],
@@ -103,7 +106,7 @@ export function createJourney(api) {
     [["rain", "Autumn rain", "Drive the woods in the rain", (c) => c.weather === "rain" || c.weather === "storm"], ["fox", "Ember", "A fox follows this road at dusk", (c) => c.fox]],
     [["mist", "Lost in the mist", "Drive the moor in fog", (c) => c.weather === "fog"], ["storm", "Storm over the moor", "Drive the moor in a thunderstorm", (c) => c.weather === "storm"]],
     [["gold", "Golden hour", "1 km of savanna at dusk under a clear sky", (c, s) => s.gold >= 1000], ["fox", "Plains fox", "Foxes hunt in the long grass", (c) => c.fox]],
-    [["rainbow", "Rainbow over the sea", "When rain clears in daylight, look back, away from the sun (B)", (c) => c.rainbow], ["night", "Causeway by night", "1 km of the causeway at night", (c, s) => s.causewayNight >= 1000]],
+    [["rainbow", "Rainbow over the sea", "When rain clears in daylight, look back, away from the sun", (c) => c.rainbow], ["night", "Causeway by night", "1 km of the causeway at night", (c, s) => s.causewayNight >= 1000]],
   ];
   const ENTRIES = [];
   for (let b = 0; b < N; b++) {
@@ -181,7 +184,7 @@ export function createJourney(api) {
     const r = rankOf(save.earned);
     if (r > save.rank) {
       save.rank = r; save.miles += 300; save.earned += 300;
-      toast("New rank", RANKS[r][1], "+300 Miles · see the Atlas (J) for what you can unlock");
+      toast("New rank", RANKS[r][1], "+300 Miles · see the Atlas (" + btn("J") + ") for what you can unlock");
     }
     if (!quiet) refreshHud();
   }
@@ -540,7 +543,7 @@ export function createJourney(api) {
     const b = api.biomeIndex(state.z);
     const here = ENTRIES.filter((e) => e.land === b && !save.found[e.id]);
     if (here.length) goals.push(`${landName(b)}: ${here[0].hint}`);
-    for (const id of save.requests) { const r = reqById[id]; if (r && r.land === b) goals.push(`Postcard: ${reqText(r)} (O)`); }
+    for (const id of save.requests) { const r = reqById[id]; if (r && r.land === b) goals.push(`Postcard: ${reqText(r)} (${btn("O")})`); }
     const d = dailyRoute(); if (!save.daily[d.key]?.done) goals.push(`Today: ${landName(d.land)} in ${WNAME[d.weather]} at ${TNAME[d.time]}`);
     goalCycle = (goalCycle + 1) % (goals.length * 24 || 1);
     document.getElementById("jrGoal").textContent = goals.length ? goals[Math.floor(goalCycle / 24) % goals.length] : "";
@@ -552,7 +555,7 @@ export function createJourney(api) {
     const req = REQUESTS.find((r) => r.land === i);
     letterBox.innerHTML = `<div class="jr-paper"><small>A letter from Elin Marr · ${i < 10 ? landName(i) : "the last page"}</small>
       <h3>${title}</h3><p>${text}</p><p class="jr-sign">— E.</p>
-      ${req && i < 10 ? `<p class="jr-ps">P.S. Could you send me a postcard of ${req.text}? Use photo mode (O), then Enter.</p>` : ""}
+      ${req && i < 10 ? `<p class="jr-ps">P.S. Could you send me a postcard of ${req.text}? Use photo mode (${btn("O")}), then ${btn("Enter")}.</p>` : ""}
       <button type="button" class="btn btn-primary">Back to the road</button></div>`;
     letterBox.hidden = false;
     api.pauseQuiet(true);
@@ -606,7 +609,7 @@ export function createJourney(api) {
       toast("Postcard sent", best.r.title, `${"★".repeat(best.stars)}${"☆".repeat(3 - best.stars)} · +${m} Miles`);
       addMiles(m);
     } else {
-      toast("Postcard saved", landName(b), "In your album (J) · +25 Miles");
+      toast("Postcard saved", landName(b), "In your album (" + btn("J") + ") · +25 Miles");
       addMiles(25);
     }
     touch(); saveCards(); persist(Infinity);
@@ -646,7 +649,7 @@ export function createJourney(api) {
           <i class="jr-bar"><em style="width:${Math.min(100, rec.dist / 20)}%"></em></i><p>Gold stamps so far: <b>${save.stamps}</b></p></section>
         <section class="jr-card"><small>Postcard requests</small><ul class="jr-reqs">${save.requests.map((id) => reqById[id]).filter(Boolean)
           .map((r) => `<li><b>${r.title}</b><span>${reqText(r)}</span></li>`).join("") || "<li>None right now — keep exploring.</li>"}</ul>
-          <p class="jr-tip">Take them in photo mode (O), turn the view with the mouse or a finger, then press Enter (or the shutter). Better framing earns more stamps.</p></section>`;
+          <p class="jr-tip">Take them in photo mode (${btn("O")}), turn the view with the mouse or a finger, then press ${btn("Enter")}. Better framing earns more stamps.</p></section>`;
     } else if (tab === "letters") {
       body = `<div class="jr-letters">` + [...Array(11).keys()].map((i) => save.letters.includes(i)
         ? `<button type="button" class="jr-l" data-letter="${i}"><b>${LETTERS[i][0]}</b><span>${i < 10 ? landName(i) : "The last page"}</span></button>`

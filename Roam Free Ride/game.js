@@ -6,6 +6,8 @@ import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js"
 import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import * as SkeletonUtils from "three/addons/utils/SkeletonUtils.js";
+import { SimplifyModifier } from "three/addons/modifiers/SimplifyModifier.js";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { createJourney } from "./journey.js";
 let journey = null;                       // Roam Journey (the goal-giving mode); null until the drive starts
 
@@ -756,6 +758,52 @@ function buildPlayerCar(spec) {
   return g;
 }
 
+/** A one-piece copy of a model for when it is far away: the same shape, each part keeping its own colour, drawn in one go
+    instead of ~90. Beyond 80 m the textures it lacks (badges, tread, dials) are smaller than a pixel. */
+const farCarMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, metalness: 0.35 });
+function farCopy(model) {
+  model.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(model.matrixWorld).invert(), rel = new THREE.Matrix4(), c = new THREE.Color(), parts = [];
+  model.traverse((o) => {
+    if (!o.isMesh || Array.isArray(o.material) || o.isSkinnedMesh) return;
+    rel.multiplyMatrices(inv, o.matrixWorld);
+    const src = o.geometry, g = new THREE.BufferGeometry();
+    g.setAttribute("position", src.attributes.position.clone());
+    if (src.attributes.normal) g.setAttribute("normal", src.attributes.normal.clone());
+    g.setIndex(src.index ? src.index.clone() : [...Array(src.attributes.position.count).keys()]);
+    g.applyMatrix4(rel);
+    if (rel.determinant() < 0) { const ix = g.index.array; for (let i = 0; i < ix.length; i += 3) { const t = ix[i]; ix[i] = ix[i + 2]; ix[i + 2] = t; } }
+    const m = o.material;
+    c.copy(m.color || c.set(1, 1, 1));
+    if (m.transparent && m.opacity < 0.8) c.multiplyScalar(0.12);              // glass reads as dark from far off
+    if (m.emissive && m.emissiveIntensity > 0.5) c.add(m.emissive);
+    const n = g.attributes.position.count, col = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) c.toArray(col, i * 3);
+    g.setAttribute("color", new THREE.BufferAttribute(col, 3));
+    if (!g.attributes.normal) g.computeVertexNormals();
+    parts.push(g);
+  });
+  const joined = parts.length ? mergeGeometries(parts, false) : null;
+  if (!joined) return null;
+  const mesh = new THREE.Mesh(joined, farCarMat);
+  mesh.castShadow = mesh.receiveShadow = true;
+  mesh.visible = false;
+  return mesh;
+}
+/** Near cars in full detail, far ones as their one-piece copy (switching at about 80 m, with a little slack so it never flickers). */
+function updateTrafficDetail() {
+  for (const t of traffic) {
+    const ud = t.mesh.userData;
+    if (!ud.far) continue;
+    const d = Math.hypot(t.x - camera.position.x, t.z - camera.position.z);
+    const far = ud.isFar ? d > 75 : d > 85;
+    if (far === ud.isFar) continue;
+    ud.isFar = far;
+    ud.far.visible = far;
+    for (const o of ud.detail) o.visible = !far;
+  }
+}
+
 /** A traffic vehicle: everyday cars, vans, trucks and a bus. */
 function buildTrafficCar(i) {
   const name = TRAFFIC_MODELS[i % TRAFFIC_MODELS.length];
@@ -763,6 +811,8 @@ function buildTrafficCar(i) {
   const size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
   g.add(model, blobShadow(size.z, size.x));
   g.userData = { length: size.z, width: size.x, wheels: model.userData.wheels, wheelR: model.userData.wheelR };
+  const far = farCopy(model);
+  if (far) { g.userData.detail = [...model.children]; g.userData.far = far; g.userData.isFar = false; model.add(far); }
   return g;
 }
 
@@ -1372,18 +1422,27 @@ function buildChunk(i) {
     if (!list || !spots.length) return;
     const per = list.map(() => []);
     spots.forEach((sp, j) => per[j % list.length].push(sp));
+    const run = kind === "barrier" ? 16 : 1e9;                     // a barrier row comes in 25 m sections
     list.forEach((piece, k) => {
-      if (!per[k].length) return;
-      for (const part of piece.parts) {
-        const im = new THREE.InstancedMesh(part.geo, part.mat, per[k].length);
-        per[k].forEach(([x, y, z, yaw, sc], j) => {
-          q.setFromAxisAngle(v.set(0, 1, 0), yaw);
-          im.setMatrixAt(j, m4.compose(s.set(x, y, z), q, v.set(sc, sc, sc)));
-        });
-        im.computeBoundingSphere();
-        im.castShadow = part.mat !== GLOW;
-        im.receiveShadow = true;
-        group.add(im);
+      for (let a = 0; a < per[k].length; a += run) {
+        const spotsHere = per[k].slice(a, a + run);
+        for (const part of piece.parts) {
+          const im = new THREE.InstancedMesh(part.geo, part.mat, spotsHere.length);
+          spotsHere.forEach(([x, y, z, yaw, sc], j) => {
+            q.setFromAxisAngle(v.set(0, 1, 0), yaw);
+            im.setMatrixAt(j, m4.compose(s.set(x, y, z), q, v.set(sc, sc, sc)));
+          });
+          im.computeBoundingSphere();
+          im.castShadow = part.mat !== GLOW;
+          im.receiveShadow = true;
+          if (kind === "barrier") {
+            part.far ||= farShape(part.geo);
+            im.userData.lod = { near: part.geo, far: part.far, c: im.boundingSphere.center.clone() };
+            im.userData.keep = true;                                  // both shapes are shared by every section
+            lodMeshes.add(im);
+          }
+          group.add(im);
+        }
       }
     });
     const rr = { lamp: 0.3, hydrant: 0.3, bench: 0.6 }[kind];          // barriers are a rail, handled on their own
@@ -1905,6 +1964,34 @@ function repairSound() {
   });
 }
 let wreckPuff = 0;
+/* Far-away copies of detailed props use a simpler shape: beyond 80 m a barrier is a few pixels tall and looks the same. */
+const lodMeshes = new Set();
+const LOD_FAR = 80;
+function farShape(geo) {
+  try {
+    const plain = new THREE.BufferGeometry();                     // a plain copy: the simplifier can't read packed (interleaved) data
+    for (const k of ["position", "normal", "uv"]) {
+      const at = geo.attributes[k];
+      if (!at) continue;
+      const out = new Float32Array(at.count * at.itemSize);
+      for (let i = 0; i < at.count; i++) for (let c = 0; c < at.itemSize; c++) out[i * at.itemSize + c] = at.getComponent(i, c);
+      plain.setAttribute(k, new THREE.BufferAttribute(out, at.itemSize));
+    }
+    if (geo.index) plain.setIndex(Array.from(geo.index.array));
+    const g = new SimplifyModifier().modify(plain, Math.floor(geo.attributes.position.count * 0.8));
+    g.computeVertexNormals();
+    return g.attributes.position.count > 8 ? g : geo;
+  } catch { return geo; }
+}
+function updateLods() {
+  const cx = camera.position.x, cz = camera.position.z;
+  for (const o of lodMeshes) {
+    if (!o.parent?.parent) { lodMeshes.delete(o); continue; }       // its stretch of road is gone
+    const L = o.userData.lod, far = Math.hypot(L.c.x - cx, L.c.z - cz) > LOD_FAR + o.boundingSphere.radius;
+    const want = far ? L.far : L.near;
+    if (o.geometry !== want) o.geometry = want;
+  }
+}
 function updateWrecks(dt) {
   wreckPuff -= dt;
   const busy = wreckPuff <= 0;
@@ -2821,7 +2908,7 @@ function updateBirds(t) {
 
 /* Real reflections: a small camera at the car photographs its surroundings into a cube a few times a second, and the
    paint, glass and chrome reflect that — the trees, the road, the hills and the cars actually around it, not just the sky. */
-const reflect = { rt: null, cam: null, next: 0 };
+const reflect = { rt: null, cam: null, next: 0, face: 6 };
 function initReflections() {
   reflect.rt = new THREE.WebGLCubeRenderTarget(FULL_DETAIL ? 256 : 128, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
   reflect.cam = new THREE.CubeCamera(0.5, 900, reflect.rt);
@@ -2837,12 +2924,25 @@ function updateReflections() {
   const now = performance.now();
   const live = !reflectionsOff();
   if (car.userData.liveReflections !== live) { useReflections(car, live); reflect.next = 0; }   // resolution changed in the menu
-  if (now < reflect.next || !live) return;
-  reflect.next = now + (FULL_DETAIL ? 90 : 160);
-  reflect.cam.position.set(car.position.x, car.position.y + 0.7, car.position.z);
-  const shown = car.visible, auto = renderer.shadowMap.autoUpdate;
+  if (!live) return;
+  if (reflect.face >= 6) {                                          // a new round of six pictures, from where the car is now
+    if (now < reflect.next) return;
+    reflect.next = now + (FULL_DETAIL ? 90 : 160);
+    reflect.face = 0;
+    reflect.cam.position.set(car.position.x, car.position.y + 0.7, car.position.z);
+    reflect.cam.updateMatrixWorld(true);
+    if (reflect.cam.coordinateSystem !== renderer.coordinateSystem) { reflect.cam.coordinateSystem = renderer.coordinateSystem; reflect.cam.updateCoordinateSystem(); }
+  }
+  // one direction per frame: the same refresh rate, without drawing the world six times in a single frame
+  const f = reflect.face++, rt = reflect.rt, prevRt = renderer.getRenderTarget();
+  const shown = car.visible, auto = renderer.shadowMap.autoUpdate, mips = rt.texture.generateMipmaps;
   car.visible = false; renderer.shadowMap.autoUpdate = false;
-  reflect.cam.update(renderer, scene);
+  rt.texture.generateMipmaps = f === 5 && mips;                     // the blurred levels are made once all six are in
+  renderer.setRenderTarget(rt, f);
+  renderer.render(scene, reflect.cam.children[f]);
+  rt.texture.generateMipmaps = mips;
+  renderer.setRenderTarget(prevRt);
+  if (f === 5) rt.texture.needsPMREMUpdate = true;
   car.visible = shown; renderer.shadowMap.autoUpdate = auto;
 }
 
@@ -3014,7 +3114,7 @@ function setRoute(v) {
   for (const [, g] of chunks) {
     scene.remove(g);
     journey?.forgetChunk(g);
-    g.traverse((o) => { if (o.geometry && !shared.has(o.geometry)) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); if (o.material?.userData?.chunkOwned) o.material.dispose(); });
+    g.traverse((o) => { if (o.geometry && !shared.has(o.geometry) && !o.userData.keep) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); if (o.material?.userData?.chunkOwned) o.material.dispose(); });
   }
   chunks.clear();
   resetToRoad(0); state.biome = -1;
@@ -3231,7 +3331,10 @@ addEventListener("pointermove", (e) => {
 });
 addEventListener("wheel", (e) => { if (state.running) look.dist = Math.max(4, Math.min(30, look.dist * (e.deltaY > 0 ? 1.1 : 0.9))); }, { passive: true });
 
+let pausedFrames = 0;
 function frame(t) {
+  if (state.paused && !state.photo && (pausedFrames++ % 8)) { last = t; pollPad(); requestAnimationFrame(frame); return; }
+  if (!state.paused) pausedFrames = 0;
   countFrames(t);
   pollPad();
   const dt = Math.min(0.05, (t - last) / 1000 || 0);
@@ -3244,6 +3347,8 @@ function frame(t) {
     placeCar(dt);
     placeCamera(dt, false);
     updateWrecks(dt);
+    updateLods();
+    updateTrafficDetail();
     updateTyreEffects(dt, onRoad);
     if (!onRoad && Math.abs(state.speed) > 3 && (car.userData.dirt || 0) < 1) {
       car.userData.dirt = Math.min(1, (car.userData.dirt || 0) + dt * Math.abs(state.speed) / 900);

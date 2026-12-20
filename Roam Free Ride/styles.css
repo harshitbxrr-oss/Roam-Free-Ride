@@ -92,7 +92,7 @@ body.photo #hud { display: none; }
 .tach-arc{stroke:#fff;stroke-dasharray:251;stroke-dashoffset:251;transition:stroke .15s}
 .tach-arc.red{stroke:#ff4a3a}
 .tach-gear{position:absolute;left:0;right:0;top:44px;text-align:center;font-size:46px;font-weight:900;font-style:italic;line-height:1}
-.tach-rpm{position:absolute;left:0;right:0;bottom:0;text-align:center;font-size:10px;font-weight:700;letter-spacing:.12em;opacity:.75}
+.tach-rpm{position:absolute;left:12%;right:12%;bottom:12%;text-align:center;font-size:10px;font-weight:700;letter-spacing:.05em;white-space:nowrap;opacity:.75}
 .hud-lamps{display:flex;gap:14px;font-size:16px}
 .lamp{opacity:.18;transition:opacity .08s}
 .lamp.blink.on{opacity:1;color:#4fe07a}

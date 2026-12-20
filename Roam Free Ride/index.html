@@ -329,7 +329,7 @@
   setTimeout(() => {
     const b = document.getElementById("playBtn");
     if (b && !window.RFR_LOADING) document.getElementById("loadMsg").textContent =
-      location.protocol === "file:" ? "Open this page through the local server (node serve.js), or use roam-free-ride.html."
+      location.protocol === "file:" ? "Open the game through its local server: run node serve.js, then go to http://127.0.0.1:8765"
                                      : "Couldn't load the 3D engine — check your internet connection and reload.";
   }, 8000);
 </script>

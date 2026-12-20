@@ -88,11 +88,11 @@ export function createJourney(api) {
     [["fountain", "Fountain under the lamps", "Visit the village square at night", (c) => c.sees.fountain && c.night], ["slow", "Slow through the village", "Take the village slowly — 600 m under 40 km/h", (c, s) => s.slow >= 600]],
     [["storm", "Storm on the coast", "Drive the coast in a thunderstorm", (c) => c.weather === "storm"], ["cruise", "The long coast", "3 km of the coast road without leaving it", (c, s) => s.coast >= 3000]],
     [["stars", "Canyon stars", "The canyon at night under a clear sky", (c) => c.night && c.weather === "clear"], ["rain", "Rain in the desert", "It does rain in the canyon, rarely", (c) => c.weather === "rain" || c.weather === "storm"]],
-    [["aurora", "Northern lights", "Clear nights on the pass hide something in the sky", (c) => c.aurora], ["snow", "Snowfall on the pass", "Drive the pass while it snows", (c) => c.weather === "snow"]],
+    [["aurora", "Northern lights", "Clear nights on the pass hide something in the northern sky", (c) => c.aurora], ["snow", "Snowfall on the pass", "Drive the pass while it snows", (c) => c.weather === "snow"]],
     [["rain", "Autumn rain", "Drive the woods in the rain", (c) => c.weather === "rain" || c.weather === "storm"], ["fox", "Ember", "A fox follows this road at dusk", (c) => c.fox]],
     [["mist", "Lost in the mist", "Drive the moor in fog", (c) => c.weather === "fog"], ["storm", "Storm over the moor", "Drive the moor in a thunderstorm", (c) => c.weather === "storm"]],
     [["gold", "Golden hour", "1 km of savanna at dusk under a clear sky", (c, s) => s.gold >= 1000], ["fox", "Plains fox", "Foxes hunt in the long grass", (c) => c.fox]],
-    [["rainbow", "Rainbow over the sea", "After the rain clears, look out to sea", (c) => c.rainbow], ["night", "Causeway by night", "1 km of the causeway at night", (c, s) => s.causewayNight >= 1000]],
+    [["rainbow", "Rainbow over the sea", "When rain clears in daylight, look back, away from the sun (B)", (c) => c.rainbow], ["night", "Causeway by night", "1 km of the causeway at night", (c, s) => s.causewayNight >= 1000]],
   ];
   const ENTRIES = [];
   for (let b = 0; b < N; b++) {
@@ -257,11 +257,11 @@ export function createJourney(api) {
   });
   const aurora = new THREE.Group();
   for (let k = 0; k < 3; k++) {
-    const geo = new THREE.PlaneGeometry(1500, 420, 60, 1);
+    const geo = new THREE.PlaneGeometry(2600, 380, 80, 1);
     const p = geo.attributes.position;
     for (let j = 0; j < p.count; j++) p.setZ(j, Math.sin(p.getX(j) * 0.004 + k * 2) * 160);
     const m = new THREE.Mesh(geo, auroraMat);
-    m.position.set((k - 1) * 300, 420 + k * 40, -1500 - k * 120); m.rotation.y = (k - 1) * 0.25;
+    m.position.set((k - 1) * 500, 230 + k * 35, -1300 - k * 140); m.rotation.y = (k - 1) * 0.2;
     aurora.add(m);
   }
   aurora.visible = false; aurora.renderOrder = -1;
@@ -280,10 +280,11 @@ export function createJourney(api) {
       }`,
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
   });
-  const bowGeo = new THREE.RingGeometry(820, 900, 96, 1, 0, Math.PI);
+  const BOW_R = 560, BOW_W = 50;
+  const bowGeo = new THREE.RingGeometry(BOW_R, BOW_R + BOW_W, 96, 1, 0, Math.PI);
   { // rewrite uvs: x along the arc, y across the band
     const uv = bowGeo.attributes.uv, p = bowGeo.attributes.position;
-    for (let j = 0; j < p.count; j++) { const a = Math.atan2(p.getY(j), p.getX(j)), r = Math.hypot(p.getX(j), p.getY(j)); uv.setXY(j, a / Math.PI, (r - 820) / 80); }
+    for (let j = 0; j < p.count; j++) { const a = Math.atan2(p.getY(j), p.getX(j)), r = Math.hypot(p.getX(j), p.getY(j)); uv.setXY(j, a / Math.PI, (r - BOW_R) / BOW_W); }
   }
   const rainbow = new THREE.Mesh(bowGeo, bowMat);
   rainbow.visible = false; rainbow.renderOrder = -1;
@@ -467,7 +468,7 @@ export function createJourney(api) {
     auroraMat.uniforms.uTime.value = t;
     if (aurora.visible) {
       aurora.position.set(cam.position.x, 0, cam.position.z);
-      const p = project(cam.position.x, 500, cam.position.z - 1500, 5000);
+      const p = [-900, -300, 300, 900].some((x) => project(cam.position.x + x, 300, cam.position.z - 1350, 5000));
       sky.auroraSeen = p && aA.value > 0.5 ? sky.auroraSeen + dt : 0;
     }
     ctx.aurora = sky.auroraSeen > 2;
@@ -478,19 +479,22 @@ export function createJourney(api) {
     bA.value += ((t < sky.bowUntil ? 1 : 0) - bA.value) * Math.min(1, dt * 0.5);
     rainbow.visible = bA.value > 0.01;
     if (rainbow.visible) {
-      const anti = api.SUN_DIR.clone().setY(0).normalize().multiplyScalar(-1600);
-      rainbow.position.set(cam.position.x + anti.x, -120, cam.position.z + anti.z);
-      rainbow.lookAt(cam.position.x, -120, cam.position.z);
-      const p = project(rainbow.position.x, 500, rainbow.position.z, 5000);
+      const anti = api.SUN_DIR.clone().setY(0).normalize().multiplyScalar(-1300);
+      rainbow.position.set(cam.position.x + anti.x, cam.position.y - 260, cam.position.z + anti.z);
+      rainbow.lookAt(cam.position.x, cam.position.y - 260, cam.position.z);
+      const p = [[0, 1], [0.7, 0.7], [-0.7, 0.7]].some(([a, b]) => {           // its top, and halfway down each side
+        v3.set(a * (BOW_R + 25), b * (BOW_R + 25), 0).applyMatrix4(rainbow.matrixWorld);
+        return project(v3.x, v3.y, v3.z, 5000);
+      });
       sky.bowSeen = p && bA.value > 0.5 ? sky.bowSeen + dt : 0;
     }
     ctx.rainbow = sky.bowSeen > 1.5;
-    // shooting stars on clear nights
-    ctx.star = false;
+    // shooting stars on clear nights (ctx.star stays true once you've caught one)
     if (night && api.wx.cover < 0.5) {
       sky.starAt -= dt;
       if (!sky.star && sky.starAt <= 0) {
-        const a = Math.random() * Math.PI * 2, from = new THREE.Vector3(Math.sin(a) * 900, 500 + Math.random() * 300, Math.cos(a) * 900);
+        const fwd = new THREE.Vector3(); cam.getWorldDirection(fwd);        // somewhere ahead of you, give or take 50°
+        const a = Math.atan2(fwd.x, fwd.z) + (Math.random() - 0.5) * 1.7, from = new THREE.Vector3(Math.sin(a) * 900, 380 + Math.random() * 220, Math.cos(a) * 900);
         const dir = new THREE.Vector3(Math.random() - 0.5, -0.35, Math.random() - 0.5).normalize();
         sky.star = { from, dir, age: 0 };
         sky.starAt = 18 + Math.random() * 25;
@@ -721,6 +725,7 @@ export function createJourney(api) {
 
   return {
     setEnabled, update, decorateChunk, onPhoto, open, isOpen, isCarLocked, isColorLocked, starterIndex,
+    _test: { sky, aurora, rainbow, shoot, ctx, save, dailyRoute },   // for testing from the browser console (#debug)
     onCrash() { flow = 0; },
     onRepair() {},
     get enabled() { return enabled; },

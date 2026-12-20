@@ -70,14 +70,25 @@ export function createJourney(api) {
   /* ---------- saved progress ---------- */
   const fresh = () => ({ v: 1, miles: 0, earned: 0, totalKm: 0, km: {}, found: {}, letters: [], postcards: [], requests: [],
     cars: [], colours: [], glows: [], glow: null, land: {}, weathersSeen: [], daily: {}, stamps: 0, rank: 0 });
+  const CARDS_KEY = SAVE_KEY + "-postcards";
   let save;
   try { save = Object.assign(fresh(), JSON.parse(localStorage.getItem(SAVE_KEY) || "{}")); } catch { save = fresh(); }
+  try { const cards = JSON.parse(localStorage.getItem(CARDS_KEY) || "null"); if (cards) save.postcards = cards; } catch {}
   let dirty = false, lastSave = 0;
+  // progress is small and saved every 10 s; the postcard pictures are big and saved only when one is added
   const persist = (now) => {
-    if (!dirty || now - lastSave < 3000) return;
-    try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); dirty = false; lastSave = now; }
-    catch { save.postcards.splice(0, 4); }                          // storage full: drop the oldest postcards and try again
+    if (!dirty || now - lastSave < 10000) return;
+    const { postcards, ...rest } = save;
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify(rest)); dirty = false; lastSave = now; } catch {}
   };
+  const saveCards = () => {
+    for (let k = 0; k < 6; k++) {
+      try { localStorage.setItem(CARDS_KEY, JSON.stringify(save.postcards)); return; }
+      catch { save.postcards.splice(0, 4); }                         // storage full: drop the oldest postcards and try again
+    }
+  };
+  addEventListener("pagehide", () => persist(Infinity));
+  document.addEventListener("visibilitychange", () => { if (document.hidden) persist(Infinity); });
   const touch = () => { dirty = true; };
   const landStat = (b) => (save.land[b] ||= { dist: 0, night: 0, slow: 0, coast: 0, gold: 0, causewayNight: 0, wx: {} });
 
@@ -193,6 +204,10 @@ export function createJourney(api) {
   const woodMat = new THREE.MeshStandardMaterial({ color: "#5a3e28", roughness: 0.9 });
   const beamMat = new THREE.MeshBasicMaterial({ color: "#ffcf7a", transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
   const signTex = {};
+  const cairnGeo = [0, 1, 2, 3, 4].map((s) => new THREE.DodecahedronGeometry(0.55 - s * 0.08, 0));
+  const postGeo = new THREE.CylinderGeometry(0.06, 0.07, 2.2, 6), signGeo = new THREE.PlaneGeometry(1.3, 0.49);
+  const beamGeo = new THREE.CylinderGeometry(0.35, 0.9, 26, 12, 1, true);
+  const signMats = {};
   function signTexture(b) {
     if (signTex[b]) return signTex[b];
     const c = document.createElement("canvas"); c.width = 256; c.height = 96;
@@ -217,24 +232,23 @@ export function createJourney(api) {
       const g = new THREE.Group();
       g.position.set(x, y, zz);
       for (let s = 0; s < 5; s++) {                                   // the cairn: stones stacked, smaller to the top
-        const st = new THREE.Mesh(new THREE.DodecahedronGeometry(0.55 - s * 0.08, 0), stoneMat);
+        const st = new THREE.Mesh(cairnGeo[s], stoneMat);
         st.scale.set(1.2, 0.55, 1); st.position.set((s % 2 ? 0.06 : -0.05), 0.25 + s * 0.42, (s % 3) * 0.03);
         st.rotation.y = s * 1.3; st.castShadow = st.receiveShadow = true; g.add(st);
       }
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 2.2, 6), woodMat);
+      const post = new THREE.Mesh(postGeo, woodMat);
       post.position.set(-1.3, 1.1, 0); post.castShadow = true; g.add(post);
-      const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.49), new THREE.MeshBasicMaterial({ map: signTexture(land), side: THREE.DoubleSide }));
+      const sign = new THREE.Mesh(signGeo, signMats[land] ||= new THREE.MeshBasicMaterial({ map: signTexture(land), side: THREE.DoubleSide }));
       sign.position.set(-1.3, 1.9, 0); sign.rotation.y = yaw + Math.PI / 2; g.add(sign);
-      const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.9, 26, 12, 1, true), beamMat);
+      const beam = new THREE.Mesh(beamGeo, beamMat);
       beam.position.y = 13; g.add(beam);                              // the soft golden light that marks it from afar
-      g.userData.beam = beam;
+      g.traverse((o) => { o.userData.keep = true; });                  // shared shapes: the road must not free them
       g.visible = enabled;
       group.add(g);
       decos.add(g);
       solid.push({ x, z: zz, r: 1.0, journey: true });
       viewpoints.set(k, { x, z: zz, land, group: g });
-      group.addEventListener?.("removed", () => {});
-      g.userData.dispose = () => { decos.delete(g); viewpoints.delete(k); };
+      g.userData.forget = () => { decos.delete(g); if (viewpoints.get(k)?.group === g) viewpoints.delete(k); };
     }
   }
 
@@ -351,7 +365,6 @@ export function createJourney(api) {
     }
     return null;
   }
-  const kindNow = () => (api.wx.kind && api.wx[api.wx.kind === "clear" ? "sun" : "cover"] !== undefined ? api.wx.kind : "clear");
 
   /* ---------- the daily scenic route (no streak: miss a day and nothing is lost) ---------- */
   function today() { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; }
@@ -390,7 +403,6 @@ export function createJourney(api) {
     // skies keep moving even while paused for a photo
     updateSkies(dt, t);
     updateGlow();
-    for (const g of decos) g.userData.beam.material.opacity = 0.22;
     if (paused) { persist(performance.now()); return; }
     const b = api.biomeIndex(state.z), s = landStat(b), sp = Math.abs(state.speed), step = sp * dt;
     const onRoad = Math.abs(state.x - api.roadX(state.z)) < api.ROAD_W / 2 + 0.8;
@@ -597,7 +609,7 @@ export function createJourney(api) {
       toast("Postcard saved", landName(b), "In your album (J) · +25 Miles");
       addMiles(25);
     }
-    touch(); persist(Infinity);
+    touch(); saveCards(); persist(Infinity);
     return true;
   }
 
@@ -727,6 +739,7 @@ export function createJourney(api) {
     setEnabled, update, decorateChunk, onPhoto, open, isOpen, isCarLocked, isColorLocked, starterIndex,
     _test: { sky, aurora, rainbow, shoot, ctx, save, dailyRoute },   // for testing from the browser console (#debug)
     onCrash() { flow = 0; },
+    forgetChunk(group) { for (const c of group.children) c.userData.forget?.(); },
     onRepair() {},
     get enabled() { return enabled; },
   };

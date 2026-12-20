@@ -1272,6 +1272,11 @@ function buildChunk(i) {
   // Solid things the car can't drive through (circles {x,z,r} and boxes {x,z,hw,hd,yaw}), and sights Journey looks for.
   const solid = [], wonders = [];
   group.userData.solid = solid; group.userData.wonders = wonders;
+  const addSolid = (c) => {
+    const off = Math.abs(c.x - roadX(c.z)) - ROAD_W / 2;
+    c.r = Math.min(c.r, off - 2.5);
+    if (c.r >= 0.2) solid.push(c);
+  };
   const z0 = -i * CHUNK, z1 = -(i + 1) * CHUNK, zMid = (z0 + z1) / 2, midX = roadX(zMid);
   const r = rng(i * 31 + 7);
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), v = new THREE.Vector3(), col = new THREE.Color();
@@ -1381,8 +1386,8 @@ function buildChunk(i) {
         group.add(im);
       }
     });
-    const rr = { lamp: 0.3, hydrant: 0.3, bench: 0.6, barrier: 0.8 }[kind];
-    if (rr) for (const [x, , z] of spots) solid.push({ x, z, r: rr });
+    const rr = { lamp: 0.3, hydrant: 0.3, bench: 0.6 }[kind];          // barriers are a rail, handled on their own
+    if (rr) for (const [x, , z] of spots) addSolid({ x, z, r: rr });
   };
   // Roadside posts in the country, a concrete barrier on the sea side of the coast road, street lamps in the village
   const posts = new THREE.InstancedMesh(geos.post, mats.post, 32), refl = new THREE.InstancedMesh(geos.refl, mats.reflector, 32);
@@ -1412,7 +1417,7 @@ function buildChunk(i) {
   // Each tree is a picture of a real Poly Haven conifer on two crossed cards (see buildImpostors).
   const nTrees = Math.round(P(zMid, "trees")), nMountain = Math.round(P(zMid, "mtnTrees") * 1.5 * (LOW_MEM ? 0.5 : 1)), treeTint = P3(zMid, "treeTint");
   const kinds = impostors.length ? impostors : [{ geo: geos.leaf, mat: mats.leaf }];
-  const perTree = kinds.map(() => []);
+  const perTree = kinds.map(() => []), perFar = kinds.map(() => []);
   /** Which tree cards suit this spot: each landscape has its own mix of kinds. */
   const cardFor = (z) => {
     const mix = BIOMES[biomeIndex(z)].forest || { conifer: 3, youngtree: 1 };
@@ -1426,8 +1431,8 @@ function buildChunk(i) {
     const age = Math.pow(r(), small ? 1.6 : 0.8), sc = 0.45 + age * 1.15, stretch = 0.75 + r() * 0.6, broad = 0.85 + r() * 0.4;
     const turn = r() * Math.PI, shade = r(), pick = cardFor(z);
     q.setFromEuler(new THREE.Euler((r() - 0.5) * 0.08, turn, (r() - 0.5) * 0.08));
-    perTree[pick].push([new THREE.Matrix4().compose(new THREE.Vector3(x, ground(x, z) - 0.3, z), q.clone(), new THREE.Vector3(sc * broad, sc * stretch, sc * broad)), shade]);
-    solid.push({ x, z, r: 0.3 + 0.2 * sc * broad });                // its trunk
+    (small ? perFar : perTree)[pick].push([new THREE.Matrix4().compose(new THREE.Vector3(x, ground(x, z) - 0.3, z), q.clone(), new THREE.Vector3(sc * broad, sc * stretch, sc * broad)), shade]);
+    addSolid({ x, z, r: 0.3 + 0.2 * sc * broad });                  // its trunk
   };
   for (let t = 0; t < nTrees; t++) {                           // woods near the road
     const z = z0 - r() * CHUNK, side = r() < 0.5 ? -1 : 1;
@@ -1441,11 +1446,11 @@ function buildChunk(i) {
     if (underwater(x, z) || slope > 7.5 || rel > 105 + 30 * P(z, "snow") || r() > 1.3 - rel / 130) continue;   // not on sheer rock, thinning towards the tops
     plant(x, z, true);
   }
-  kinds.forEach((kind, k) => {
-    if (!perTree[k].length) return;
-    const im = new THREE.InstancedMesh(kind.geo, kind.mat, perTree[k].length);
-    perTree[k].forEach(([mm, shade], j) => { im.setMatrixAt(j, mm); im.setColorAt(j, col.setRGB(...treeTint).multiplyScalar(0.75 + shade * 0.35)); });   // landscape colour, each tree a little brighter or darker
-    im.castShadow = true;
+  for (const [list, shadow] of [[perTree, true], [perFar, false]]) kinds.forEach((kind, k) => {
+    if (!list[k].length) return;
+    const im = new THREE.InstancedMesh(kind.geo, kind.mat, list[k].length);
+    list[k].forEach(([mm, shade], j) => { im.setMatrixAt(j, mm); im.setColorAt(j, col.setRGB(...treeTint).multiplyScalar(0.75 + shade * 0.35)); });   // landscape colour, each tree a little brighter or darker
+    im.castShadow = shadow;                                    // the mountain forests are far past the shadows' reach
     im.computeBoundingSphere();
     group.add(im);
   });
@@ -1475,7 +1480,7 @@ function buildChunk(i) {
       const y = opts.wet ? Math.max(ground(x, z), roadY(z) - 4) : ground(x, z);
       per[pick].push([new THREE.Matrix4().compose(new THREE.Vector3(x, y - sink * sc, z), q.clone(), new THREE.Vector3(sc, sc, sc)), opts.tint ? P3(z, opts.tint) : null]);
       const cr = colliderRadius(kind, list[pick], sc);
-      if (cr) solid.push({ x, z, r: cr });
+      if (cr) addSolid({ x, z, r: cr });
     }
     list.forEach((piece, k) => {
       if (!per[k].length) return;
@@ -1637,7 +1642,7 @@ function buildChunk(i) {
       f.position.set(x, ground(x, z) - 0.05, z);
       f.scale.setScalar(1.15);
       group.add(f);
-      solid.push({ x, z, r: 3.2 });
+      addSolid({ x, z, r: 3.2 });
       wonders.push({ type: "fountain", x, y: f.position.y + 1.5, z, r: 3 });
     }
   }
@@ -1705,7 +1710,8 @@ function updateChunks() {
     g.userData.grass.visible = i >= cur - 1 && i <= cur + 1;    // grass tufts only near the car
     if (i < cur - BEHIND - 1 || i > cur + AHEAD + 1) {
       scene.remove(g);
-      g.traverse((o) => { if (o.geometry && !shared.has(o.geometry)) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); if (o.material?.userData?.chunkOwned) o.material.dispose(); });
+      journey?.forgetChunk(g);
+      g.traverse((o) => { if (o.geometry && !shared.has(o.geometry) && !o.userData.keep) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); if (o.material?.userData?.chunkOwned) o.material.dispose(); });
       chunks.delete(i);
     }
   }
@@ -1717,7 +1723,7 @@ function updateChunks() {
    of a car going your way only dents your car a little. Cars behind you wait instead of running into you.
    K repairs everything on the spot: your car, any wrecked car, the dents. (Touch: the FIX button; controller: d-pad left.)
    ===================================================================== */
-const CRASH_SPEED = 4.5;                 // m/s (16 km/h): faster than this into something solid is a wreck
+const CRASH_SPEED = 7;                   // m/s (25 km/h) straight into something solid is a wreck; less only stops or scrapes you
 const TREE_KINDS = new Set(["conifer", "youngtree", "broadleaf", "bigtree", "deserttree", "palm"]);
 const ROCKY_KINDS = new Set(["rock", "boulder", "coastrock", "cliff", "rockface", "stump", "log"]);
 function pieceRadius(piece) {
@@ -1732,7 +1738,7 @@ function pieceRadius(piece) {
 function colliderRadius(kind, piece, sc) {
   if (TREE_KINDS.has(kind)) return 0.35 + 0.12 * sc;          // the trunk, not the branches
   if (kind === "sapling") return 0.25;
-  if (ROCKY_KINDS.has(kind)) return pieceRadius(piece) * sc * (kind === "log" ? 0.45 : 0.72);
+  if (ROCKY_KINDS.has(kind)) return Math.min(pieceRadius(piece) * sc * (kind === "log" ? 0.4 : 0.6), kind === "cliff" || kind === "rockface" ? 8 : 2.2);
   return 0;                                                   // grass, flowers, ferns and bushes you can drive through
 }
 /** Calls hit(nx, nz, depth) for every solid thing a circle at (px, pz) overlaps; n points from the thing to the circle. */
@@ -1763,9 +1769,25 @@ function solidContacts(px, pz, pr, hit) {
     }
   }
 }
+/** Guard rails on the sea side of the coast and causeway: a smooth wall at the road edge. */
+function checkRails() {
+  const off = state.x - roadX(state.z), halfW = car.userData.width / 2, rail = ROAD_W / 2 + 0.55;
+  for (const side of [1, -1]) {
+    if (P(state.z, side > 0 ? "seaR" : "seaL") <= 0.5) continue;
+    const over = side * off + halfW - rail;
+    if (over <= 0) continue;
+    state.x -= side * over;                                      // pushed back onto the road
+    const into = Math.abs(Math.sin(state.yaw - roadYaw(state.z))) * Math.abs(state.speed);
+    if (into > 2 && bumpCooldown <= 0) { damagePlayer(Math.min(0.15, into / 80)); flashWarn(inputMode === "touch" ? "SCRAPE · TAP FIX" : "SCRAPE · K TO REPAIR", 1200); bumpCooldown = 1; }
+    state.yaw += (roadYaw(state.z) - state.yaw) * 0.25;           // turned to run along the rail
+    state.speed *= 0.97;
+  }
+}
 /** The car against the scenery: three circles along its length. */
 function checkScenery() {
   if (!car) return;
+  checkRails();
+  if (Math.abs(state.x - roadX(state.z)) < ROAD_W / 2 + 2.5 - car.userData.length / 2 - 0.2) return;   // nothing solid is within 2.5 m of the road edge
   const L = car.userData.length, W = car.userData.width, fx = -Math.sin(state.yaw), fz = -Math.cos(state.yaw);
   const vx = fx * state.speed, vz = fz * state.speed, pr = W * 0.46;
   for (const off of [L / 2 - W / 2, 0, -(L / 2 - W / 2)]) {
@@ -1776,6 +1798,7 @@ function checkScenery() {
       if (closing > CRASH_SPEED && !state.wrecked) { wrecked = true; wreckPlayer(); return; }
       state.x += nx * pen; state.z += nz * pen;                    // slide along it, or stop against it
       if (closing > 0.5) state.speed *= 0.35;
+      if (closing > 2 && bumpCooldown <= 0) { damagePlayer(0.06); bumpCooldown = 1; }
     });
     if (wrecked) return;
   }
@@ -1968,12 +1991,13 @@ function checkCollisions(dt) {
     const dx = t.x - state.x, dz = t.z - state.z;
     const along = -dx * sin - dz * cos, side = dx * cos - dz * sin;
     const reachL = (t.mesh.userData.length + car.userData.length) / 2 - 0.2;
-    const reachW = (t.mesh.userData.width + car.userData.width) / 2 - 0.1;
+    const reachW = (t.mesh.userData.width + car.userData.width) / 2 - 0.3;
     if (!(Math.abs(along) < reachL && Math.abs(side) < reachW)) continue;
     // how fast the two closed on each other
     const pvx = -sin * state.speed, pvz = -cos * state.speed, tvz = (t.lane === 1 ? -1 : 1) * t.speed, d = Math.hypot(dx, dz) || 1;
     const closing = (pvx * dx + (pvz - tvz) * dz) / d;
-    if (t.lane === -1 && closing > CRASH_SPEED && !state.wrecked && !t.wrecked) { wreckPlayer(); wreckTraffic(t); }
+    const wrongSide = state.x - roadX(state.z) < 0.6 * Math.cos(roadYaw(state.z));   // your centre is near or over the middle line
+    if (t.lane === -1 && wrongSide && closing > CRASH_SPEED && !state.wrecked && !t.wrecked) { wreckPlayer(); wreckTraffic(t); }
     else if (!state.wrecked && !t.wrecked && closing > 0.8 && bumpCooldown <= 0) {
       damagePlayer(t.lane === 1 ? Math.min(0.25, 0.08 + closing / 60) : 0.1);
       flashWarn(inputMode === "touch" ? "DENT · TAP FIX" : "DENT · K TO REPAIR", 1500); bumpCooldown = 1;
@@ -2989,6 +3013,7 @@ function setRoute(v) {
   const shared = SHARED();
   for (const [, g] of chunks) {
     scene.remove(g);
+    journey?.forgetChunk(g);
     g.traverse((o) => { if (o.geometry && !shared.has(o.geometry)) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); if (o.material?.userData?.chunkOwned) o.material.dispose(); });
   }
   chunks.clear();

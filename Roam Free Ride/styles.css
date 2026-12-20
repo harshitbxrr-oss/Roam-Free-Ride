@@ -418,3 +418,7 @@ html.input-touch .jr-hud{top:calc(max(12px,env(safe-area-inset-top)) + 92px);lef
 @media (max-height:500px){.jr-panel{padding:14px}.jr-head h2{font-size:20px}}
 
 .loader.picking .slide-cap{animation:none !important;opacity:0 !important}
+/* touch screens: the warning and Journey's messages sit below the row of buttons along the top */
+html.input-touch .hud-warn{top:calc(max(10px,env(safe-area-inset-top)) + 56px)}
+html.input-touch .jr-toasts{top:calc(max(10px,env(safe-area-inset-top)) + 92px)}
+@media (max-width:600px){ html.input-touch .hud-warn{top:calc(max(10px,env(safe-area-inset-top)) + 104px)} html.input-touch .jr-toasts{top:calc(max(10px,env(safe-area-inset-top)) + 140px)} }

@@ -284,3 +284,19 @@ html.input-pad .hud-hint.pad-only{display:block !important}
   box-shadow:0 0 12px rgba(244,163,76,.6)}
 .load-tip{margin-top:10px;font-size:13px;opacity:.85;min-height:1.3em;text-shadow:0 1px 6px rgba(0,0,0,.6)}
 .load-tip::before{content:"TIP  ";font-weight:800;letter-spacing:.2em;font-size:10px;color:var(--gold)}
+
+/* Settings from the welcome screen, and a pause/settings button while driving */
+.center .settings-btn{display:inline-flex;align-items:center;gap:8px;min-height:52px;padding:0 22px;margin-left:10px;border-radius:999px;
+  border:1px solid rgba(255,255,255,.35);background:rgba(10,14,28,.35);color:#fff;font:inherit;font-size:16px;font-weight:700;cursor:pointer;
+  vertical-align:middle;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.center .settings-btn:hover{background:rgba(10,14,28,.6);border-color:rgba(255,255,255,.6)}
+.center .settings-btn:focus-visible,.hud-menu-btn:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+.menu{z-index:7}
+body.pre-game #resetBtn,body.pre-game #restartBtn{display:none}
+.hud-menu-btn{position:absolute;right:20px;top:16px;pointer-events:auto;display:inline-flex;align-items:center;gap:7px;min-height:38px;padding:0 14px;
+  border-radius:999px;border:1px solid rgba(255,255,255,.28);background:rgba(10,14,28,.42);color:#fff;font:inherit;font-size:13px;font-weight:700;
+  letter-spacing:.04em;cursor:pointer;text-shadow:none;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.hud-menu-btn:hover{background:rgba(10,14,28,.65)}
+html.input-touch .hud-menu-btn,body.photo .hud-menu-btn,body.no-hud .hud-menu-btn{display:none}
+.hud-fps{top:64px}
+@media (max-width:600px){ .center .settings-btn{margin:10px 0 0;min-height:46px;font-size:15px} }

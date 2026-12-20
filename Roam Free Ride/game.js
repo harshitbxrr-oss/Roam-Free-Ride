@@ -915,7 +915,7 @@ function initLens() {
 function setLens(on) {
   fxOn = on;
   // On screen the fog is mixed after the film curve; inside the lens finish it is mixed before it.
-  if (scene.fog) scene.fog.color.copy(on ? FOG_RAW : FOG);
+  if (scene?.fog) scene.fog.color.copy(on ? FOG_RAW : FOG);
 }
 
 /* =====================================================================
@@ -2684,8 +2684,6 @@ function updateHud(onRoad) {
 }
 
 function initSettingsUI() {
-  const note = sessionStorage.getItem("rfr-recovered");
-  if (note) { sessionStorage.removeItem("rfr-recovered"); setTimeout(() => flashWarn(note, 9000), 1500); }
   const low = $("setLowMem");
   low.checked = LOW_MEM; low.disabled = FULL_DETAIL;
   low.addEventListener("input", () => { localStorage.setItem("rfr-lowmem", low.checked ? "1" : "0"); location.reload(); });
@@ -2697,9 +2695,9 @@ function initSettingsUI() {
     el.addEventListener("input", () => {
       settings[key] = el.type === "range" ? el.value / 100 : el.type === "checkbox" ? el.checked : el.value;
       saveSettings();
-      if (key === "time") applyTime();
+      if (key === "time" && state.running) applyTime();
       if (key === "route") setRoute(settings.route);
-      if (key === "quality") applyQuality();
+      if (key === "quality" && state.running) applyQuality();
       if (key === "showFps") $("hudFps").hidden = !settings.showFps;
     });
   }
@@ -2724,7 +2722,18 @@ function setRoute(v) {
   scene.fog.density = 0.0016 * P(state.z, "fog");
 }
 
+/** The menu from the welcome screen, before driving: the same settings, car and colour; Done goes back. */
+function openWelcomeSettings(open) {
+  document.body.classList.toggle("pre-game", true);
+  $("menuTitle").textContent = "Settings";
+  $("resumeBtn").textContent = "Done";
+  menu.hidden = !open;
+  if (open) $("resumeBtn").focus(); else $("settingsBtn").focus();
+}
 function setPaused(p) {
+  document.body.classList.remove("pre-game");
+  $("menuTitle").textContent = "Paused";
+  $("resumeBtn").textContent = "Resume";
   document.body.classList.toggle("paused", p);
   if (p) { $("setFx").checked = fxOn; $("setManual").checked = box.manual; }
   state.paused = p;
@@ -2739,7 +2748,13 @@ function renderCarButtons() {
     `<button type="button" class="car-btn" data-i="${i}" aria-pressed="${i === state.carIdx}">${c.name}<small>${c.note}</small></button>`).join("");
 }
 renderCarButtons();
-$("cars").addEventListener("click", (e) => { const b = e.target.closest("[data-i]"); if (b) setCar(Number(b.dataset.i)); });
+$("cars").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-i]"); if (!b) return;
+  const i = Number(b.dataset.i);
+  if (state.running) return setCar(i);
+  state.carIdx = i;                                    // chosen on the welcome screen: used when the drive starts
+  $("cars").querySelectorAll(".car-btn").forEach((x, k) => x.setAttribute("aria-pressed", String(k === i)));
+});
 $("colors").innerHTML = CAR_COLORS.map((c, i) => c
   ? `<button type="button" class="swatch" style="background:${c}" data-c="${c}" aria-label="Car colour ${i}" aria-pressed="false"></button>`
   : `<button type="button" class="swatch swatch-own" data-c="" aria-label="The car's own colour" title="Own colour" aria-pressed="true"></button>`).join("");
@@ -2749,7 +2764,9 @@ $("colors").addEventListener("click", (e) => {
   if (car) paintCar(car, state.color);
   $("colors").querySelectorAll(".swatch").forEach((s) => s.setAttribute("aria-pressed", String(s === b)));
 });
-$("resumeBtn").addEventListener("click", () => setPaused(false));
+$("resumeBtn").addEventListener("click", () => { if (state.running) setPaused(false); else openWelcomeSettings(false); });
+$("settingsBtn").addEventListener("click", () => openWelcomeSettings(true));
+$("hudMenuBtn").addEventListener("click", () => { if (state.running && !state.photo) setPaused(true); });
 $("resetBtn").addEventListener("click", () => { resetToRoad(); placeCar(0); placeCamera(0, true); setPaused(false); });
 $("restartBtn").addEventListener("click", () => {
   resetToRoad(0); state.dist = 0; state.time = 0; state.biome = -1;
@@ -2759,7 +2776,10 @@ $("restartBtn").addEventListener("click", () => {
 
 const GAME_KEYS = ["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space", "KeyQ", "KeyE", "KeyB", "KeyG", "Slash"];
 addEventListener("keydown", (e) => {
-  if (!state.running) return;
+  if (!state.running) {
+    if (e.code === "Escape" && $("loader").hidden) openWelcomeSettings(menu.hidden);
+    return;
+  }
   if (state.photo) {                       // photo mode: only its own keys
     if (e.code === "KeyO" || e.code === "Escape") setPhoto(false);
     if (e.code === "Enter") savePhoto();
@@ -2960,10 +2980,13 @@ function start() {
   initReflections();
   applyQuality();
   applyTime();
-  initSettingsUI();
   initTouchControls();
   setRoute(settings.route);
-  setCar(0);
+  const chosen = CARS[state.carIdx] ? state.carIdx : 0;     // picked on the welcome screen (already loaded by then)
+  setCar(templates[CARS[chosen].model] ? chosen : 0);
+  if (state.carIdx !== chosen) setCar(chosen);
+  const note = sessionStorage.getItem("rfr-recovered");
+  if (note) { sessionStorage.removeItem("rfr-recovered"); setTimeout(() => flashWarn(note, 9000), 1500); }
   resetToRoad(0);
   updateChunks();
   initTraffic();
@@ -2971,6 +2994,8 @@ function start() {
   placeCamera(0, true);
   initSound();
   $("poster").hidden = true;
+  menu.hidden = true;
+  document.body.classList.remove("pre-game");
   $("hud").hidden = false;
   state.running = true;
   state.paused = false;
@@ -2981,6 +3006,7 @@ function start() {
 if (location.hash === "#debug") window.__rfr = { wx, WEATHERS, setRoute, setCar, settings, applyTime, applyQuality, mirror, drawCluster, box, lamps, updateHud, updateLamps, signal, fx, updateTyreEffects, physics, keys, state, pieces, resetToRoad, placeCar, placeCamera, updateChunks, updateTraffic, biomeIndex, traffic, chunks,
   get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; } };
 
+initSettingsUI();
 const playBtn = $("playBtn");
 if (FULL_DETAIL) { $("detailLink").href = "./"; $("detailLink").textContent = "Back to the laptop version"; }
 else {                                     // offer full detail only where its large models are actually present
@@ -3005,6 +3031,13 @@ loadModels((done, total) => showProgress((done / total) * 95))
     $("loadMsg").textContent = "Couldn't load the 3D models. Check your connection and reload.";
   });
 function finishLoading() {
+  const want = CARS[state.carIdx];                     // a car picked on the welcome screen: fetch it before the drive starts
+  if (want && !templates[want.model] && !finishLoading.fetching) {
+    finishLoading.fetching = true;
+    $("loadText").textContent = "Loading your car…";
+    const go = () => finishLoading();
+    return loadCarModel(want.model).then(go, go);
+  }
   const wait = Math.max(0, 1600 - (performance.now() - shownAt));   // let the first slide be seen
   setTimeout(() => {
     try { start(); }
@@ -3037,6 +3070,7 @@ function whyNo3D() {
 playBtn.addEventListener("click", () => {
   if (state.running || wantPlay) return;
   goLandscape();
+  menu.hidden = true;
   wantPlay = true; shownAt = performance.now();
   $("loadMsg").textContent = "";
   $("loader").hidden = false;

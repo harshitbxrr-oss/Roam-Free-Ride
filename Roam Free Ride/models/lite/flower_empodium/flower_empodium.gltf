@@ -1,0 +1,437 @@
+{
+  "asset": {
+    "generator": "glTF-Transform v4.5.1",
+    "version": "2.0"
+  },
+  "accessors": [
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 2109,
+      "bufferView": 0,
+      "byteOffset": 0
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 2082,
+      "bufferView": 0,
+      "byteOffset": 4220
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 2550,
+      "bufferView": 0,
+      "byteOffset": 8384
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 1065,
+      "bufferView": 0,
+      "byteOffset": 13484
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 714,
+      "bufferView": 0,
+      "byteOffset": 15616
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 614,
+      "max": [
+        0.10207722336053848,
+        0.26477786898612976,
+        0.07378727197647095
+      ],
+      "min": [
+        -0.1152864322066307,
+        -0.0022940149065107107,
+        -0.17697839438915253
+      ],
+      "bufferView": 1,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 614,
+      "bufferView": 1,
+      "byteOffset": 12
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 614,
+      "bufferView": 1,
+      "byteOffset": 24
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 598,
+      "max": [
+        0.07900680601596832,
+        0.18717342615127563,
+        0.10225968062877655
+      ],
+      "min": [
+        -0.10251105576753616,
+        -0.003344173077493906,
+        -0.10240572690963745
+      ],
+      "bufferView": 2,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 598,
+      "bufferView": 2,
+      "byteOffset": 12
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 598,
+      "bufferView": 2,
+      "byteOffset": 24
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 751,
+      "max": [
+        0.1146261990070343,
+        0.17509831488132477,
+        0.10711567103862762
+      ],
+      "min": [
+        -0.10225417464971542,
+        -0.0035159438848495483,
+        -0.05081859976053238
+      ],
+      "bufferView": 3,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 751,
+      "bufferView": 3,
+      "byteOffset": 12
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 751,
+      "bufferView": 3,
+      "byteOffset": 24
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 295,
+      "max": [
+        0.09600304812192917,
+        0.16469475626945496,
+        0.1028098613023758
+      ],
+      "min": [
+        -0.09807941317558289,
+        -0.003309954423457384,
+        -0.09146563708782196
+      ],
+      "bufferView": 4,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 295,
+      "bufferView": 4,
+      "byteOffset": 12
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 295,
+      "bufferView": 4,
+      "byteOffset": 24
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 195,
+      "max": [
+        0.07130422443151474,
+        0.14334116876125336,
+        0.07957375794649124
+      ],
+      "min": [
+        -0.03987874463200569,
+        -0.003573642810806632,
+        -0.08639029413461685
+      ],
+      "bufferView": 5,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 195,
+      "bufferView": 5,
+      "byteOffset": 12
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 195,
+      "bufferView": 5,
+      "byteOffset": 24
+    }
+  ],
+  "bufferViews": [
+    {
+      "buffer": 0,
+      "byteOffset": 0,
+      "byteLength": 17044,
+      "target": 34963
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 17044,
+      "byteLength": 19648,
+      "byteStride": 32,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 36692,
+      "byteLength": 19136,
+      "byteStride": 32,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 55828,
+      "byteLength": 24032,
+      "byteStride": 32,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 79860,
+      "byteLength": 9440,
+      "byteStride": 32,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 89300,
+      "byteLength": 6240,
+      "byteStride": 32,
+      "target": 34962
+    }
+  ],
+  "samplers": [
+    {
+      "magFilter": 9729,
+      "minFilter": 9987,
+      "wrapS": 10497,
+      "wrapT": 10497
+    }
+  ],
+  "textures": [
+    {
+      "source": 1,
+      "sampler": 0
+    },
+    {
+      "source": 0,
+      "sampler": 0
+    },
+    {
+      "source": 2,
+      "sampler": 0
+    }
+  ],
+  "images": [
+    {
+      "name": "flower_empodium_nor_gl",
+      "mimeType": "image/jpeg",
+      "uri": "normal_1.jpg"
+    },
+    {
+      "name": "flower_empodium_diff-flower_empodium_alpha",
+      "mimeType": "image/jpeg",
+      "uri": "baseColor_1.jpg"
+    },
+    {
+      "name": "flower_empodium_rough",
+      "mimeType": "image/jpeg",
+      "uri": "metallicRoughness_1.jpg"
+    }
+  ],
+  "buffers": [
+    {
+      "uri": "flower_empodium.bin",
+      "byteLength": 95540
+    }
+  ],
+  "materials": [
+    {
+      "name": "flower_empodium",
+      "alphaMode": "BLEND",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "metallicFactor": 0,
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicRoughnessTexture": {
+          "index": 2
+        }
+      },
+      "normalTexture": {
+        "index": 1
+      }
+    }
+  ],
+  "meshes": [
+    {
+      "name": "Plane.040",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 5,
+            "NORMAL": 6,
+            "TEXCOORD_0": 7
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 0
+        }
+      ]
+    },
+    {
+      "name": "Plane.045",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 8,
+            "NORMAL": 9,
+            "TEXCOORD_0": 10
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 1
+        }
+      ]
+    },
+    {
+      "name": "Plane.072",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 11,
+            "NORMAL": 12,
+            "TEXCOORD_0": 13
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 2
+        }
+      ]
+    },
+    {
+      "name": "Plane.001",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 14,
+            "NORMAL": 15,
+            "TEXCOORD_0": 16
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 3
+        }
+      ]
+    },
+    {
+      "name": "Plane.064",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 17,
+            "NORMAL": 18,
+            "TEXCOORD_0": 19
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 4
+        }
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "name": "flower_empodium_a_LOD0",
+      "translation": [
+        -0.5681260228157043,
+        0,
+        0
+      ],
+      "mesh": 0
+    },
+    {
+      "name": "flower_empodium_b_LOD0",
+      "translation": [
+        -0.2840630114078522,
+        0,
+        0
+      ],
+      "mesh": 1
+    },
+    {
+      "name": "flower_empodium_c_LOD0",
+      "mesh": 2
+    },
+    {
+      "name": "flower_empodium_d_LOD0",
+      "translation": [
+        0.2840630114078522,
+        0,
+        0
+      ],
+      "mesh": 3
+    },
+    {
+      "name": "flower_empodium_e_LOD0",
+      "translation": [
+        0.5681260228157043,
+        0,
+        0
+      ],
+      "mesh": 4
+    }
+  ],
+  "scenes": [
+    {
+      "name": "Scene",
+      "nodes": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ]
+    }
+  ],
+  "scene": 0
+}

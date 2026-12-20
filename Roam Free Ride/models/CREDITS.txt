@@ -1,0 +1,57 @@
+Roam Free Ride — 3D model credits
+=================================
+
+Models are CC0 (public domain) unless marked CC BY 4.0. CC BY 4.0 models need the credit below to stay with the game.
+
+Ferrari 458 Italia — model by vicent091036 (Sketchfab), as shipped with the three.js examples
+  (https://github.com/mrdoob/three.js, examples/models/gltf/ferrari.glb and ferrari_ao.png), in models/cars-brand.
+  Its original Sketchfab page and licence are no longer online, so it is here for personal use only, and it is
+  NOT included in the published (GitHub) copy of the game — the game starts with the other cars when it is absent.
+  Changed: Draco compression removed (same shapes), paint, rims and glass given new materials in the game.
+  Ferrari and its badge are trademarks of Ferrari S.p.A.; this game is not connected with Ferrari.
+
+Your own cars — models/my-cars: see the README there; credit each one here.
+
+Cars — "Realistic Cars" by vinish.dev (https://vinish.dev/free-3d-models/realistic-cars/), CC BY 4.0
+  (https://creativecommons.org/licenses/by/4.0/), in models/cars-real:
+  Executive Sedan, Sport Sedan, Luxury Limousine, Boxy Off-Roader, Luxury SUV, Rear-Engine Sports Coupe, Grand Tourer,
+  Muscle Coupe, Hot Hatchback, Retro City Car, Electric Fastback, Mid-Engine Supercar.
+  Changes made: lighter copies for traffic (models/cars-real/lite: about a quarter of the triangles, textures at 128 px);
+  in the game the paint colour can be changed and the lamps glow. The pack's own CREDITS.txt and LICENSE.txt are in models/cars-real.
+
+Vans, trucks and bus — mint.gg free 3D models (CC0 1.0, https://mint.gg/free-3d-models), in models/cars:
+  electric-delivery-van, compact-cargo-van, compact-pickup-truck, white-garbage-truck, vintage-school-bus
+  (the other mint.gg cars and the Kenney Car Kit, both CC0, are still in models/ but no longer used)
+
+Scenery — Poly Haven, polyhaven.com (CC0, https://polyhaven.com/license), all at full original detail (1k textures):
+  Trees:  pine_tree_01, fir_tree_01, pine_sapling_medium, fir_sapling_medium, fir_sapling, pine_sapling_small,
+          island_tree_01, island_tree_02, island_tree_03, jacaranda_tree
+  Rocks:  rock_moss_set_01, rock_moss_set_02, namaqualand_boulder_02, namaqualand_boulder_03, namaqualand_boulder_04,
+          boulder_01, coast_rocks_01, coast_rocks_02, coast_land_rocks_02
+  Cliffs: coastal_cliff_01, coastal_cliff_02, coastal_cliff_04
+  Ground: dead_tree_trunk, dead_tree_trunk_02, pine_roots, wild_rooibos_bush, shrub_01, fern_02
+  Props:  street_lamp_01, concrete_road_barrier, fire_hydrant, painted_wooden_bench
+          (street_lamp_02 is downloaded but not used)
+
+Simplified copies (models/lite/) of the heaviest models are used by the default laptop version;
+the full-detail version (?full) uses the originals. concrete_road_barrier is always the simplified copy.
+
+Sky and textures — Poly Haven, polyhaven.com (CC0):
+  Sky (models/sky):          qwantani_dusk_2_puresky (4k HDR)
+  Textures (models/Textures, 2k): asphalt_02 (road), aerial_grass_rock (grass), aerial_rocks_02 (hillsides),
+          coast_sand_01 (beaches), clay_roof_tiles (roofs), white_plaster_02 and plastered_stone_wall (house walls)
+  4K versions (models/Textures4k): the same 7 textures at 4096 x 4096. The full-detail version uses the 4K colour and
+          bump maps for the road, grass, hillsides and beaches; the rest are kept for later use.
+
+More trees, flowers and plants — Poly Haven, polyhaven.com (CC0, https://polyhaven.com/license), 1k textures:
+  Trees: quiver_tree_01, quiver_tree_02, othonna_cerarioides, dead_quiver_trunk, searsia_burchellii, searsia_lucida,
+         pachira_aquatica_01, tree_stump_01
+  Flowers: dandelion_01, flower_empodium, flower_gazania, flower_heliophila, flower_stinkkruid, flower_ursinia,
+           shrub_sorrel_01, celandine_01
+  Plants: shrub_02, shrub_03, shrub_04, nettle_plant, periwinkle_plant, moss_01, crystalline_iceplant
+  Rocks: namaqualand_cliff_01, rock_face_01
+  Lighter copies of all of these for the laptop version are in models/lite.
+
+Fox (models/animals/Fox.glb) — from the Khronos glTF Sample Assets (github.com/KhronosGroup/glTF-Sample-Assets):
+  Low poly fox by PixelMannen (CC0); rigging and animation by @tomkranis on Sketchfab (CC BY 4.0,
+  https://creativecommons.org/licenses/by/4.0/). Shown in the game unchanged except for its size.

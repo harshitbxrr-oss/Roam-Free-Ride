@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="preload" as="image" href="slides/land-0.jpg" fetchpriority="high">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Roam Free Ride</title>
+<meta name="description" content="Roam Free Ride — an endless dusk drive through forest, lakeside, village and coast, free in your browser.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styles.css">
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+               "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }
+</script>
+</head>
+<body>
+<main class="stage" id="stage" aria-label="Roam Free Ride">
+  <div class="poster has-slides" id="poster">
+    <div class="slides" aria-hidden="true"><img class="on" src="slides/land-0.jpg" alt="" fetchpriority="high"></div>
+    <div class="logo">ROAM<small>FREE RIDE</small></div>
+    <div class="center">
+      <button type="button" class="play-btn" id="playBtn">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg>
+        Play Roam Free Ride
+      </button>
+      <p class="load-msg" id="loadMsg" aria-live="polite"></p>
+      <a class="detail-link" id="detailLink" href="?full">Full-detail version (powerful graphics card, 2.4 GB)</a>
+    </div>
+    <div class="keys pad-only" aria-hidden="true">
+      <span><kbd>RT</kbd>Drive</span>
+      <span><kbd>Stick</kbd>Steer</span>
+      <span><kbd>LT</kbd>Brake</span>
+      <span><kbd>A</kbd>Handbrake</span>
+      <span><kbd>Y</kbd>Camera</span>
+      <span><kbd>Start</kbd>Menu</span>
+    </div>
+    <div class="keys touch-only" aria-hidden="true">
+      <span><kbd>GAS</kbd>Drive</span>
+      <span><kbd>Wheel</kbd>Turn to steer</span>
+      <span><kbd>BRAKE</kbd>Brake</span>
+      <span><kbd>☰</kbd>Menu</span>
+    </div>
+    <div class="keys keys-only" aria-hidden="true">
+      <span><kbd>W</kbd>Drive</span>
+      <span><kbd>A</kbd><kbd>D</kbd>Steer</span>
+      <span><kbd>S</kbd>Brake</span>
+      <span><kbd>Space</kbd>Handbrake</span>
+      <span><kbd>C</kbd>Camera</span>
+      <span><kbd>Esc</kbd>Menu</span>
+    </div>
+  </div>
+
+  <div class="photo-hint">PHOTO MODE · drag to turn · wheel to zoom · Enter save picture · P effects · O exit</div>
+  <div class="loader" id="loader" hidden role="status" aria-live="polite">
+    <div class="slides" id="slides" aria-hidden="true"></div>
+    <div class="logo">ROAM<small>FREE RIDE</small></div>
+    <div class="slide-cap" id="slideCap" aria-hidden="true"></div>
+    <div class="load-bar">
+      <div class="load-row"><span id="loadText">Loading the world…</span><span id="loadPct">0%</span></div>
+      <div class="load-track"><div class="load-fill" id="loadFill"></div></div>
+      <div class="load-tip" id="loadTip"></div>
+    </div>
+  </div>
+  <div class="mirror-frame" id="mirrorFrame" hidden aria-hidden="true"></div>
+  <div class="hud" id="hud" hidden>
+    <div class="hud-trip">
+      <div>DISTANCE <strong id="hudDist">0.00</strong> km</div>
+      <div>TIME <strong id="hudTime">0:00</strong></div>
+      <div class="hud-car" id="hudCar"></div>
+    </div>
+    <div class="hud-banner" id="banner" hidden></div>
+    <div class="hud-warn" id="hudWarn" hidden>OFF ROAD</div>
+    <div class="hud-fps" id="hudFps" hidden></div>
+    <div class="hud-hint pad-only">Start menu · Y camera · X lights · LB RB indicators · B road · right stick look · d-pad shift (manual)</div>
+    <div class="hud-hint keys-only">Esc menu · C camera · T gears · L lights · , . / indicators · G horn · O photo · H hide · R road</div>
+    <div class="touch-pad" aria-label="Touch controls">
+      <div class="tp-left">
+        <div class="tp tp-wheel" id="touchWheel" role="slider" aria-label="Steering wheel: turn it with your finger" aria-valuemin="-1" aria-valuemax="1">
+          <svg viewBox="0 0 120 100" aria-hidden="true">
+            <defs>
+              <linearGradient id="whLeather" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#3a3a3e"/><stop offset=".45" stop-color="#1b1b1e"/><stop offset="1" stop-color="#0c0c0e"/>
+              </linearGradient>
+              <linearGradient id="whMetal" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#d9dce0"/><stop offset=".5" stop-color="#8a8e94"/><stop offset="1" stop-color="#5b5f65"/>
+              </linearGradient>
+              <radialGradient id="whHub" cx=".45" cy=".35" r=".75">
+                <stop offset="0" stop-color="#3b3d42"/><stop offset="1" stop-color="#111214"/>
+              </radialGradient>
+            </defs>
+            <!-- spokes: brushed metal, left, right and a lower spoke to the flat bottom -->
+            <path d="M17 50 Q30 47 44 49 L47 60 Q32 61 18 60 Z" fill="url(#whMetal)"/>
+            <path d="M103 50 Q90 47 76 49 L73 60 Q88 61 102 60 Z" fill="url(#whMetal)"/>
+            <path d="M54 62 L66 62 L68 85 L52 85 Z" fill="#1a1b1e"/>
+            <!-- rim: leather, flat at the bottom like a sports car, with a fine stitch line and a soft highlight -->
+            <path d="M29.8 82 A44 44 0 1 1 90.2 82 Z" fill="none" stroke="url(#whLeather)" stroke-width="10" stroke-linejoin="round"/>
+            <path d="M29.8 82 A44 44 0 1 1 90.2 82" fill="none" stroke="rgba(255,255,255,.18)" stroke-width="1" transform="translate(0 -3.2) scale(1 1)"/>
+            <path d="M32.6 79 A40.5 40.5 0 1 1 87.4 79" fill="none" stroke="rgba(200,200,205,.35)" stroke-width=".6" stroke-dasharray="1.6 1.4"/>
+            <!-- centre marker at twelve o'clock -->
+            <rect x="57" y="1" width="6" height="10" rx="1" fill="#e8892c"/>
+            <!-- hub: dark airbag cover with a plain round badge -->
+            <rect x="45" y="42" width="30" height="24" rx="9" fill="url(#whHub)" stroke="rgba(255,255,255,.14)" stroke-width=".8"/>
+            <circle cx="60" cy="54" r="4.2" fill="none" stroke="url(#whMetal)" stroke-width="1.6"/>
+            <!-- thumb buttons on the spokes -->
+            <circle cx="31" cy="55" r="2.2" fill="#0e0f11"/><circle cx="89" cy="55" r="2.2" fill="#0e0f11"/>
+          </svg>
+        </div>
+      </div>
+      <div class="tp-top">
+        <button type="button" class="tp" data-tap="Escape" aria-label="Menu">☰</button>
+        <button type="button" class="tp" data-tap="KeyC" aria-label="Change camera">CAM</button>
+        <button type="button" class="tp" data-tap="KeyL" aria-label="Headlights">LIGHT</button>
+        <button type="button" class="tp" data-tap="KeyR" aria-label="Back on the road">ROAD</button>
+      </div>
+      <div class="tp-right">
+        <button type="button" class="tp tp-mid" data-hold="Space" aria-label="Handbrake">HAND<br>BRAKE</button>
+        <button type="button" class="tp tp-big tp-brake" data-hold="KeyS" aria-label="Brake and reverse">BRAKE</button>
+        <button type="button" class="tp tp-big tp-gas" data-hold="KeyW" aria-label="Accelerate">GAS</button>
+      </div>
+    </div>
+    <div class="rotate-hint" aria-live="polite">Turn your phone sideways for the best view</div>
+    <div class="hud-dash">
+      <div class="hud-tach">
+        <svg viewBox="0 0 200 120" aria-hidden="true">
+          <path class="tach-bg" d="M20 110 A80 80 0 0 1 180 110" />
+          <path class="tach-red" d="M163 63 A80 80 0 0 1 180 110" />
+          <path class="tach-arc" id="tachArc" d="M20 110 A80 80 0 0 1 180 110" />
+        </svg>
+        <div class="tach-gear" id="hudGear">N</div>
+        <div class="tach-rpm"><span id="hudRpm">0.9</span> ×1000 rpm · <span id="hudMode">AUTO</span></div>
+      </div>
+      <div class="hud-lamps">
+        <span class="lamp blink" id="hudBlinkL" title="Left indicator">◀</span>
+        <span class="lamp head" id="hudHead" title="Headlights">◉</span>
+        <span class="lamp blink" id="hudBlinkR" title="Right indicator">▶</span>
+      </div>
+      <div class="hud-speed"><b id="hudSpeed">0</b><span id="hudUnit">KM/H</span></div>
+    </div>
+  </div>
+
+  <div class="menu" id="menu" hidden role="dialog" aria-modal="true" aria-labelledby="menuTitle">
+    <div class="menu-panel">
+      <div class="menu-head">
+        <div>
+          <h2 id="menuTitle">Paused</h2>
+          <p>An endless road through ten landscapes — forest, lakes, villages, coast, desert, snow, autumn woods, moorland, savanna and islands. Drive them all in turn or pick one. No finish line — just drive.</p>
+        </div>
+        <div class="menu-actions">
+          <button type="button" class="btn btn-primary" id="resumeBtn">Resume</button>
+          <button type="button" class="btn" id="resetBtn">Back on road</button>
+          <button type="button" class="btn" id="restartBtn">Restart trip</button>
+        </div>
+      </div>
+      <div class="menu-cols">
+      <section class="menu-col">
+      <h3>Car</h3>
+      <div class="car-row" id="cars"></div>
+      <h3>Colour</h3>
+      <div class="color-row" id="colors"></div>
+      </section>
+      <section class="menu-col">
+      <h3>Settings</h3>
+      <div class="settings">
+        <label class="wide">Landscape
+          <select data-setting="route">
+            <option value="all">All 10, one after another</option>
+            <option value="0">Pine Forest</option><option value="1">Lakeside</option><option value="2">Hill Village</option>
+            <option value="3">Coast Road</option><option value="4">Desert Canyon</option><option value="5">Snowy Pass</option>
+            <option value="6">Autumn Woods</option><option value="7">Highland Moor</option><option value="8">Savanna</option>
+            <option value="9">Island Causeway</option>
+          </select></label>
+        <label>Weather
+          <select data-setting="weather">
+            <option value="random">Random — all six, changing</option>
+            <option value="auto">Auto — each landscape's climate</option>
+            <option value="clear">Clear</option><option value="cloudy">Cloudy</option><option value="rain">Rain</option>
+            <option value="storm">Thunderstorm</option><option value="snow">Snowfall</option><option value="fog">Fog</option>
+          </select></label>
+        <label>Time of day
+          <select data-setting="time"><option value="dusk">Dusk</option><option value="late">Late dusk</option><option value="night">Night</option></select></label>
+        <label>Speed in
+          <select data-setting="units"><option value="kmh">km/h</option><option value="mph">mph</option></select></label>
+        <label>Resolution
+          <select data-setting="quality">
+            <option value="ultra">Ultra — full screen sharpness</option>
+            <option value="high">High</option>
+            <option value="medium">Medium</option>
+            <option value="low">Low</option>
+            <option value="verylow">Very low — fastest</option>
+          </select></label>
+        <label>Car sounds <input type="range" min="0" max="100" data-setting="carVol"></label>
+        <label>Music <input type="range" min="0" max="100" data-setting="musicVol"></label>
+        <label class="check"><input type="checkbox" data-setting="mirror"> Rear-view mirror in the inside views</label>
+        <label class="check"><input type="checkbox" id="setFx"> Camera effects (glow, vignette, sharpening)</label>
+        <label class="check"><input type="checkbox" id="setManual"> Manual gears</label>
+        <label class="check"><input type="checkbox" data-setting="showFps"> Show frame rate (<kbd>`</kbd>)</label>
+        <label class="check"><input type="checkbox" id="setLowMem"> Low graphics memory (for laptops with built-in graphics — reloads the game)</label>
+      </div>
+      </section>
+      <section class="menu-col">
+      <h3>Controls</h3>
+      <div class="menu-keys touch-only">
+        <span><kbd>GAS</kbd></span><span>Accelerate (hold)</span>
+        <span><kbd>BRAKE</kbd></span><span>Brake, then reverse (hold)</span>
+        <span><kbd>Wheel</kbd></span><span>Turn it with one finger to steer; it springs back when you let go. Use a second finger for the pedals</span>
+        <span><kbd>HAND BRAKE</kbd></span><span>Slide into corners</span>
+        <span><kbd>☰</kbd></span><span>This menu</span>
+        <span><kbd>CAM</kbd></span><span>Change camera</span>
+        <span><kbd>LIGHT</kbd></span><span>Headlights on / off</span>
+        <span><kbd>ROAD</kbd></span><span>Put the car back on the road</span>
+        <span><kbd>Drag</kbd></span><span>Drag on the picture to look around</span>
+      </div>
+      <div class="menu-keys pad-only">
+        <span><kbd>RT</kbd></span><span>Accelerate (press part-way to go gently)</span>
+        <span><kbd>LT</kbd></span><span>Brake, then reverse</span>
+        <span><kbd>Left stick</kbd></span><span>Steer</span>
+        <span><kbd>Right stick</kbd></span><span>Look around</span>
+        <span><kbd>A</kbd> / <kbd>×</kbd></span><span>Handbrake</span>
+        <span><kbd>Y</kbd> / <kbd>△</kbd></span><span>Change camera</span>
+        <span><kbd>X</kbd> / <kbd>□</kbd></span><span>Headlights on / off</span>
+        <span><kbd>B</kbd> / <kbd>○</kbd></span><span>Put the car back on the road</span>
+        <span><kbd>LB</kbd> <kbd>RB</kbd></span><span>Indicate left / right</span>
+        <span><kbd>D-pad ↑ ↓</kbd></span><span>Shift up / down (manual gears)</span>
+        <span><kbd>Right stick press</kbd></span><span>Horn</span>
+        <span><kbd>Back</kbd></span><span>Hide the dashboard text</span>
+        <span><kbd>Start</kbd></span><span>This menu</span>
+      </div>
+      <div class="menu-keys keys-only">
+        <span><kbd>W</kbd><kbd>↑</kbd></span><span>Accelerate</span>
+        <span><kbd>S</kbd><kbd>↓</kbd></span><span>Brake / reverse</span>
+        <span><kbd>A</kbd><kbd>D</kbd></span><span>Steer</span>
+        <span><kbd>Space</kbd></span><span>Handbrake — slide into corners</span>
+        <span><kbd>C</kbd><kbd>1</kbd>–<kbd>7</kbd></span><span>Camera: chase, far, bonnet, bumper, driver's seat, cinematic, free orbit</span>
+        <span><kbd>Drag</kbd></span><span>Look around with the mouse (wheel zooms the orbit camera)</span>
+        <span><kbd>Q</kbd><kbd>E</kbd><kbd>B</kbd></span><span>Hold to look left / right / back</span>
+        <span><kbd>O</kbd></span><span>Photo mode — Enter saves a picture</span>
+        <span><kbd>T</kbd></span><span>Automatic / manual gears (manual: <kbd>X</kbd> up, <kbd>Z</kbd> down)</span>
+        <span><kbd>L</kbd></span><span>Headlights on / off</span>
+        <span><kbd>,</kbd><kbd>.</kbd><kbd>/</kbd></span><span>Indicate left / right, hazard lights</span>
+        <span><kbd>G</kbd></span><span>Horn</span>
+        <span><kbd>R</kbd></span><span>Put the car back on the road</span>
+        <span><kbd>M</kbd></span><span>All sound on / off</span>
+        <span><kbd>N</kbd></span><span>Music on / off</span>
+        <span><kbd>H</kbd></span><span>Hide the dashboard text</span>
+        <span><kbd>P</kbd></span><span>Camera effects on / off (faster)</span>
+        <span><kbd>F</kbd></span><span>Turn an added car round</span>
+      </div>
+      </section>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script>
+  // Loading screen: pictures from the game — the ten landscapes and the five cars — fading one into the next, with tips.
+  // The pictures start downloading as soon as the page opens, one at a time, so they are ready when Play is pressed.
+  (() => {
+    const lands = ["Pine Forest", "Lakeside", "Hill Village", "Coast Road", "Desert Canyon", "Snowy Pass", "Autumn Woods", "Highland Moor", "Savanna", "Island Causeway"];
+    const cars = ["Ferrari 458 Italia", "Mid-Engine Supercar", "Grand Tourer", "Rear-Engine Coupé", "Muscle Coupe"];
+    const tips = ["Press C to change camera — try the driver's seat or the cinematic view.", "Esc opens the menu: pick a landscape, the weather and the time of day.",
+      "Wet roads have less grip — brake earlier in the rain.", "Press O for photo mode, then Enter to save a picture.",
+      "T switches to manual gears: X shifts up, Z down.", "Drive slowly past a fox and watch it run.", "Waterfalls hide in the forests, the mountains and by the lake."];
+    const list = [];
+    lands.forEach((n, i) => { list.push(["slides/land-" + i + ".jpg", n, "Landscape " + (i + 1) + " of 10"]); if (i % 2 === 1 && cars[i >> 1]) list.push(["slides/car-" + (i >> 1) + ".jpg", cars[i >> 1], "Car"]); });
+    const box = document.getElementById("slides"), cap = document.getElementById("slideCap"), loader = document.getElementById("loader"), tip = document.getElementById("loadTip");
+    const imgs = list.map(([src, name, kind]) => { const im = new Image(); im.alt = ""; im.dataset.src = src; im.dataset.name = name; im.dataset.kind = kind; box.appendChild(im); return im; });
+    let loading = 0;
+    const loadNext = () => { const im = imgs[loading++]; if (!im) return; im.addEventListener("load", loadNext, { once: true }); im.addEventListener("error", loadNext, { once: true }); im.src = im.dataset.src; };
+    loadNext();
+    let i = -1, timer = 0, n = 0;
+    const next = () => {
+      if (loader.hidden) return;                       // the game has started: stop
+      for (let tries = 0; tries < imgs.length; tries++) { i = (i + 1) % imgs.length; if (imgs[i].complete && imgs[i].naturalWidth) break; }
+      const im = imgs[i];
+      if (!im.complete || !im.naturalWidth) { timer = setTimeout(next, 300); return; }
+      imgs.forEach((x) => x.classList.toggle("on", x === im));
+      cap.innerHTML = "<small>" + im.dataset.kind + "</small>" + im.dataset.name;
+      cap.classList.remove("show"); void cap.offsetWidth; cap.classList.add("show");
+      if (n++ % 2 === 0) tip.textContent = tips[Math.floor(Math.random() * tips.length)];
+      timer = setTimeout(next, 3600);
+    };
+    window.RFR_startSlides = () => { clearTimeout(timer); next(); };
+  })();
+</script>
+<script type="module" src="game.js"></script>
+<script>
+  // If the 3D engine can't be fetched (offline), say so instead of leaving the button disabled.
+  setTimeout(() => {
+    const b = document.getElementById("playBtn");
+    if (b && !window.RFR_LOADING) document.getElementById("loadMsg").textContent =
+      location.protocol === "file:" ? "Open this page through the local server (node serve.js), or use roam-free-ride.html."
+                                     : "Couldn't load the 3D engine — check your internet connection and reload.";
+  }, 8000);
+</script>
+</body>
+</html>

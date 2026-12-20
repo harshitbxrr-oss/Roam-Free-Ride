@@ -1,0 +1,437 @@
+{
+  "asset": {
+    "generator": "glTF-Transform v4.5.1",
+    "version": "2.0"
+  },
+  "accessors": [
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 13197,
+      "bufferView": 0,
+      "byteOffset": 0
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 9378,
+      "bufferView": 0,
+      "byteOffset": 26396
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 6726,
+      "bufferView": 0,
+      "byteOffset": 45152
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 5346,
+      "bufferView": 0,
+      "byteOffset": 58604
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 4548,
+      "bufferView": 0,
+      "byteOffset": 69296
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 3747,
+      "max": [
+        0.13818439841270447,
+        0.16221778094768524,
+        0.20272420346736908
+      ],
+      "min": [
+        -0.28719592094421387,
+        -0.0018359733512625098,
+        -0.14058710634708405
+      ],
+      "bufferView": 1,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 3747,
+      "bufferView": 1,
+      "byteOffset": 12
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 3747,
+      "bufferView": 1,
+      "byteOffset": 24
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 2662,
+      "max": [
+        0.066542848944664,
+        0.12902304530143738,
+        0.1626039743423462
+      ],
+      "min": [
+        -0.2107023149728775,
+        -0.0022444198839366436,
+        -0.09695135056972504
+      ],
+      "bufferView": 2,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 2662,
+      "bufferView": 2,
+      "byteOffset": 12
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 2662,
+      "bufferView": 2,
+      "byteOffset": 24
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 1952,
+      "max": [
+        0.1021178737282753,
+        0.1478162407875061,
+        0.07637084275484085
+      ],
+      "min": [
+        -0.15887750685214996,
+        -0.0017700401367619634,
+        -0.12222061306238174
+      ],
+      "bufferView": 3,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 1952,
+      "bufferView": 3,
+      "byteOffset": 12
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 1952,
+      "bufferView": 3,
+      "byteOffset": 24
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 1385,
+      "max": [
+        0.09596877545118332,
+        0.1319209188222885,
+        0.05233445391058922
+      ],
+      "min": [
+        -0.09027450531721115,
+        -0.0011540421983227134,
+        -0.09838233888149261
+      ],
+      "bufferView": 4,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 1385,
+      "bufferView": 4,
+      "byteOffset": 12
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 1385,
+      "bufferView": 4,
+      "byteOffset": 24
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 1134,
+      "max": [
+        0.06266241520643234,
+        0.06487225741147995,
+        0.08825350552797318
+      ],
+      "min": [
+        -0.07526371628046036,
+        -0.00945647619664669,
+        -0.06905131787061691
+      ],
+      "bufferView": 5,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 1134,
+      "bufferView": 5,
+      "byteOffset": 12
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 1134,
+      "bufferView": 5,
+      "byteOffset": 24
+    }
+  ],
+  "bufferViews": [
+    {
+      "buffer": 0,
+      "byteOffset": 0,
+      "byteLength": 78392,
+      "target": 34963
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 78392,
+      "byteLength": 119904,
+      "byteStride": 32,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 198296,
+      "byteLength": 85184,
+      "byteStride": 32,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 283480,
+      "byteLength": 62464,
+      "byteStride": 32,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 345944,
+      "byteLength": 44320,
+      "byteStride": 32,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 390264,
+      "byteLength": 36288,
+      "byteStride": 32,
+      "target": 34962
+    }
+  ],
+  "samplers": [
+    {
+      "magFilter": 9729,
+      "minFilter": 9987,
+      "wrapS": 10497,
+      "wrapT": 10497
+    }
+  ],
+  "textures": [
+    {
+      "source": 1,
+      "sampler": 0
+    },
+    {
+      "source": 0,
+      "sampler": 0
+    },
+    {
+      "source": 2,
+      "sampler": 0
+    }
+  ],
+  "images": [
+    {
+      "name": "flower_ursinia_nor_gl",
+      "mimeType": "image/jpeg",
+      "uri": "normal_1.jpg"
+    },
+    {
+      "name": "flower_ursinia_diff-flower_ursinia_alpha",
+      "mimeType": "image/jpeg",
+      "uri": "baseColor_1.jpg"
+    },
+    {
+      "name": "flower_ursinia_rough",
+      "mimeType": "image/jpeg",
+      "uri": "metallicRoughness_1.jpg"
+    }
+  ],
+  "buffers": [
+    {
+      "uri": "flower_ursinia.bin",
+      "byteLength": 426552
+    }
+  ],
+  "materials": [
+    {
+      "name": "flower_ursinia",
+      "alphaMode": "BLEND",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "metallicFactor": 0,
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicRoughnessTexture": {
+          "index": 2
+        }
+      },
+      "normalTexture": {
+        "index": 1
+      }
+    }
+  ],
+  "meshes": [
+    {
+      "name": "Plane.102",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 5,
+            "NORMAL": 6,
+            "TEXCOORD_0": 7
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 0
+        }
+      ]
+    },
+    {
+      "name": "Plane.130",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 8,
+            "NORMAL": 9,
+            "TEXCOORD_0": 10
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 1
+        }
+      ]
+    },
+    {
+      "name": "Plane.175",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 11,
+            "NORMAL": 12,
+            "TEXCOORD_0": 13
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 2
+        }
+      ]
+    },
+    {
+      "name": "Plane.085",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 14,
+            "NORMAL": 15,
+            "TEXCOORD_0": 16
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 3
+        }
+      ]
+    },
+    {
+      "name": "Plane.001",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 17,
+            "NORMAL": 18,
+            "TEXCOORD_0": 19
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 4
+        }
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "name": "flower_ursinia_a_LOD0",
+      "translation": [
+        -1.0143800973892212,
+        0,
+        0
+      ],
+      "mesh": 0
+    },
+    {
+      "name": "flower_ursinia_b_LOD0",
+      "translation": [
+        -0.4508897066116333,
+        0,
+        0
+      ],
+      "mesh": 1
+    },
+    {
+      "name": "flower_ursinia_c_LOD0",
+      "mesh": 2
+    },
+    {
+      "name": "flower_ursinia_d_LOD0",
+      "translation": [
+        0.4506944417953491,
+        0,
+        0
+      ],
+      "mesh": 3
+    },
+    {
+      "name": "flower_ursinia_e_LOD0",
+      "translation": [
+        0.8295160531997681,
+        0,
+        0
+      ],
+      "mesh": 4
+    }
+  ],
+  "scenes": [
+    {
+      "name": "Scene",
+      "nodes": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ]
+    }
+  ],
+  "scene": 0
+}

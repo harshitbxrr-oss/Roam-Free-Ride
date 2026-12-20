@@ -1,0 +1,64 @@
+# Roam Free Ride — only what the game needs goes into git.
+# Left out: the full-detail models (2.4 GB) and 4K textures (too big for GitHub), the Ferrari 458 model
+# (personal use only), unused car models, packages, screenshots and editor settings.
+
+/*
+!/.gitignore
+!/README.md
+!/serve.js
+!/Roam Free Ride/
+
+/Roam Free Ride/*
+!/Roam Free Ride/index.html
+!/Roam Free Ride/styles.css
+!/Roam Free Ride/game.js
+!/Roam Free Ride/icon.svg
+!/Roam Free Ride/slides/
+/Roam Free Ride/slides/car-0.jpg
+!/Roam Free Ride/models/
+
+/Roam Free Ride/models/*
+!/Roam Free Ride/models/CREDITS.txt
+!/Roam Free Ride/models/Textures/
+!/Roam Free Ride/models/sky/
+!/Roam Free Ride/models/lite/
+!/Roam Free Ride/models/animals/
+!/Roam Free Ride/models/my-cars/
+!/Roam Free Ride/models/cars-real/
+!/Roam Free Ride/models/polyhaven/
+
+# your own added cars stay on your computer; only the instructions are shared
+/Roam Free Ride/models/my-cars/*
+!/Roam Free Ride/models/my-cars/README.txt
+
+# cars: only the four in the game, plus their lighter traffic copies
+/Roam Free Ride/models/cars-real/*
+!/Roam Free Ride/models/cars-real/CREDITS.txt
+!/Roam Free Ride/models/cars-real/LICENSE.txt
+!/Roam Free Ride/models/cars-real/mid-engine-supercar.glb
+!/Roam Free Ride/models/cars-real/grand-tourer.glb
+!/Roam Free Ride/models/cars-real/rear-engine-sports-coupe.glb
+!/Roam Free Ride/models/cars-real/muscle-coupe.glb
+!/Roam Free Ride/models/cars-real/lite/
+/Roam Free Ride/models/cars-real/lite/*
+!/Roam Free Ride/models/cars-real/lite/mid-engine-supercar.glb
+!/Roam Free Ride/models/cars-real/lite/grand-tourer.glb
+!/Roam Free Ride/models/cars-real/lite/rear-engine-sports-coupe.glb
+!/Roam Free Ride/models/cars-real/lite/muscle-coupe.glb
+
+# scenery at original detail: only the 14 models the normal version loads (the rest have lighter copies in lite/)
+/Roam Free Ride/models/polyhaven/*
+!/Roam Free Ride/models/polyhaven/rock_moss_set_01/
+!/Roam Free Ride/models/polyhaven/rock_moss_set_02/
+!/Roam Free Ride/models/polyhaven/namaqualand_boulder_03/
+!/Roam Free Ride/models/polyhaven/namaqualand_boulder_04/
+!/Roam Free Ride/models/polyhaven/namaqualand_boulder_02/
+!/Roam Free Ride/models/polyhaven/boulder_01/
+!/Roam Free Ride/models/polyhaven/dead_tree_trunk_02/
+!/Roam Free Ride/models/polyhaven/dead_tree_trunk/
+!/Roam Free Ride/models/polyhaven/pine_roots/
+!/Roam Free Ride/models/polyhaven/wild_rooibos_bush/
+!/Roam Free Ride/models/polyhaven/fern_02/
+!/Roam Free Ride/models/polyhaven/street_lamp_01/
+!/Roam Free Ride/models/polyhaven/fire_hydrant/
+!/Roam Free Ride/models/polyhaven/painted_wooden_bench/

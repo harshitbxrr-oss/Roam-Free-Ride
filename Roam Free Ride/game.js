@@ -10,6 +10,40 @@ import { SimplifyModifier } from "three/addons/modifiers/SimplifyModifier.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { DecalGeometry } from "three/addons/geometries/DecalGeometry.js";
 import { drawBadge, badgeURL } from "./badges.js";
+
+/* Reliable loading: the world asks for hundreds of files. Over a real connection a flood like that can get some of them
+   reset, which would leave the loading screen stuck. So files are requested a few at a time, and any that fail are retried. */
+{
+  const realFetch = window.fetch.bind(window), MAX = 10;
+  let busy = 0; const waiting = [];
+  const turn = () => new Promise((go) => { if (busy < MAX) { busy++; go(); } else waiting.push(go); });
+  const done = () => { const next = waiting.shift(); if (next) next(); else busy--; };
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  window.fetch = async (input, init) => {
+    const url = typeof input === "string" ? input : input.url;
+    if (!url || /^(blob|data):/.test(url) || new URL(url, location.href).origin !== location.origin) return realFetch(input, init);
+    let last;
+    for (let i = 0; i < 5; i++) {
+      await turn();
+      try {
+        const res = await realFetch(input, init);
+        if (res.status < 500 && res.status !== 429) return res;
+        last = res;
+      } catch (e) { last = e; if (init?.signal?.aborted) throw e; }
+      finally { done(); }
+      await wait(300 * (i + 1));
+    }
+    if (last instanceof Error) throw last;
+    return last;
+  };
+  const load = THREE.ImageLoader.prototype.load;      // pictures (the road, ground and wall textures) get the same second chances
+  THREE.ImageLoader.prototype.load = function (url, onLoad, onProgress, onError, tries = 0) {
+    return load.call(this, url, onLoad, onProgress, (e) => {
+      if (tries < 4) setTimeout(() => this.load(url, onLoad, onProgress, onError, tries + 1), 300 * (tries + 1));
+      else onError?.(e);
+    });
+  };
+}
 import { createJourney } from "./journey.js";
 let journey = null;                       // Roam Journey (the goal-giving mode); null until the drive starts
 

@@ -14,7 +14,7 @@ import { drawBadge, badgeURL } from "./badges.js";
 /* Reliable loading: the world asks for hundreds of files. Over a real connection a flood like that can get some of them
    reset, which would leave the loading screen stuck. So files are requested a few at a time, and any that fail are retried. */
 {
-  const realFetch = window.fetch.bind(window), MAX = 6;
+  const realFetch = window.fetch.bind(window), MAX = 8;
   let busy = 0; const waiting = [];
   const turn = () => new Promise((go) => { if (busy < MAX) { busy++; go(); } else waiting.push(go); });
   const done = () => { const next = waiting.shift(); if (next) next(); else busy--; };
@@ -26,8 +26,9 @@ import { drawBadge, badgeURL } from "./badges.js";
     const get = !(init?.method || input.method || "GET").match(/^(HEAD|POST|PUT|DELETE)$/i);
     for (let i = 0; i < 7; i++) {
       await turn();
+      const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 90000);   // a download that stalls is dropped and tried again
       try {
-        const res = await realFetch(input, init);
+        const res = await realFetch(input, { ...init, signal: init?.signal || stop.signal });
         if (res.status >= 500 || res.status === 429) last = res;
         else if (!get || !res.ok) return res;
         else {                                        // read the whole file inside the retry, so a connection cut half way is retried too
@@ -36,7 +37,7 @@ import { drawBadge, badgeURL } from "./badges.js";
           return new Response(body, { status: res.status, statusText: res.statusText, headers });
         }
       } catch (e) { last = e; if (init?.signal?.aborted) throw e; }
-      finally { done(); }
+      finally { clearTimeout(timer); done(); }
       await wait(400 * (i + 1));
     }
     if (last instanceof Error) throw last;

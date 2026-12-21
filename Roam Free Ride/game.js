@@ -14,7 +14,7 @@ import { drawBadge, badgeURL } from "./badges.js";
 /* Reliable loading: the world asks for hundreds of files. Over a real connection a flood like that can get some of them
    reset, which would leave the loading screen stuck. So files are requested a few at a time, and any that fail are retried. */
 {
-  const realFetch = window.fetch.bind(window), MAX = 10;
+  const realFetch = window.fetch.bind(window), MAX = 6;
   let busy = 0; const waiting = [];
   const turn = () => new Promise((go) => { if (busy < MAX) { busy++; go(); } else waiting.push(go); });
   const done = () => { const next = waiting.shift(); if (next) next(); else busy--; };
@@ -23,15 +23,21 @@ import { drawBadge, badgeURL } from "./badges.js";
     const url = typeof input === "string" ? input : input.url;
     if (!url || /^(blob|data):/.test(url) || new URL(url, location.href).origin !== location.origin) return realFetch(input, init);
     let last;
-    for (let i = 0; i < 5; i++) {
+    const get = !(init?.method || input.method || "GET").match(/^(HEAD|POST|PUT|DELETE)$/i);
+    for (let i = 0; i < 7; i++) {
       await turn();
       try {
         const res = await realFetch(input, init);
-        if (res.status < 500 && res.status !== 429) return res;
-        last = res;
+        if (res.status >= 500 || res.status === 429) last = res;
+        else if (!get || !res.ok) return res;
+        else {                                        // read the whole file inside the retry, so a connection cut half way is retried too
+          const body = await res.arrayBuffer();
+          const headers = new Headers(res.headers); headers.delete("content-encoding"); headers.delete("content-length");
+          return new Response(body, { status: res.status, statusText: res.statusText, headers });
+        }
       } catch (e) { last = e; if (init?.signal?.aborted) throw e; }
       finally { done(); }
-      await wait(300 * (i + 1));
+      await wait(400 * (i + 1));
     }
     if (last instanceof Error) throw last;
     return last;
@@ -39,7 +45,7 @@ import { drawBadge, badgeURL } from "./badges.js";
   const load = THREE.ImageLoader.prototype.load;      // pictures (the road, ground and wall textures) get the same second chances
   THREE.ImageLoader.prototype.load = function (url, onLoad, onProgress, onError, tries = 0) {
     return load.call(this, url, onLoad, onProgress, (e) => {
-      if (tries < 4) setTimeout(() => this.load(url, onLoad, onProgress, onError, tries + 1), 300 * (tries + 1));
+      if (tries < 6) setTimeout(() => this.load(url, onLoad, onProgress, onError, tries + 1), 400 * (tries + 1));
       else onError?.(e);
     });
   };

@@ -2774,7 +2774,7 @@ function updateMusic() {
 /* =====================================================================
    Settings (kept between visits): time of day, speed units, picture quality, mirror, volumes
    ===================================================================== */
-const settings = Object.assign({ mode: "free", weather: "random", route: "all", time: "dusk", units: "kmh", quality: "ultra", mirror: true, carVol: 1, musicVol: 1, showFps: false },
+const settings = Object.assign({ mode: "free", weather: "random", route: "all", time: "dusk", units: "kmh", quality: "ultra", mirror: true, carVol: 1, musicVol: 1, showFps: false, autoRes: true },
   JSON.parse(localStorage.getItem("rfr-settings") || "{}"));
 // Older saved choices -> the 5 resolutions (Sharpest was the full device resolution)
 if (!localStorage.getItem("rfr-res5")) settings.quality = { auto: "ultra", high: "ultra", balanced: "medium", fast: "low" }[settings.quality] ?? settings.quality;
@@ -2787,18 +2787,29 @@ const speedIn = (ms) => Math.round(Math.abs(ms) * (settings.units === "mph" ? 2.
 const unitLabel = () => (settings.units === "mph" ? "MPH" : "KM/H");
 
 /* Frame counter (` key or the menu): frames per second, once a second. */
-const perf = { frames: 0, fpsShown: 0, fpsAt: 0 };
+const perf = { frames: 0, fpsShown: 0, fpsAt: 0, scale: 1, slow: 0, fast: 0 };
 function countFrames(now) {
   perf.frames++;
   if (now > perf.fpsAt) {                               // frame counter, once a second
     perf.fpsShown = Math.round(perf.frames * 1000 / (now - perf.fpsAt + 1000));
     perf.frames = 0; perf.fpsAt = now + 1000;
     if (settings.showFps) $("hudFps").textContent = perf.fpsShown + " FPS";
+    adaptResolution();
   }
+}
+/* Automatic resolution: if the device can't keep up for a few seconds the picture is drawn a little smaller
+   (the screen scales it to fit), and it climbs back to full sharpness as soon as there is room again. */
+function adaptResolution() {
+  if (!settings.autoRes || !state.running || state.paused || state.photo || document.hidden) { perf.slow = perf.fast = 0; return; }
+  const fps = perf.fpsShown;
+  if (fps < 28) { perf.slow++; perf.fast = 0; } else if (fps >= 56) { perf.fast++; perf.slow = 0; } else perf.slow = perf.fast = 0;
+  if (perf.slow >= 3 && perf.scale > 0.8) { perf.scale = Math.max(0.8, perf.scale - 0.1); perf.slow = 0; applyQuality(); }
+  else if (perf.fast >= 8 && perf.scale < 1) { perf.scale = Math.min(1, perf.scale + 0.1); perf.fast = 0; applyQuality(); }
 }
 function applyQuality() {
   // Resolution: how many pixels are drawn for each pixel of the window. The screen scales the picture to fit.
-  const pr = { ultra: Math.min(devicePixelRatio, 2), high: Math.min(devicePixelRatio, 1.5), medium: 1, low: 0.75, verylow: 0.5 }[settings.quality] ?? 1;
+  let pr = { ultra: Math.min(devicePixelRatio, 2), high: Math.min(devicePixelRatio, 1.5), medium: 1, low: 1, verylow: 1 }[settings.quality] ?? 1;
+  pr = Math.max(Math.min(pr, 0.9), pr * (settings.autoRes ? perf.scale : 1));
   renderer.setPixelRatio(pr);
   renderer.setSize(viewW(), viewH());
   composer.setPixelRatio(pr);
@@ -3317,7 +3328,7 @@ function initSettingsUI() {
       saveSettings();
       if (key === "time" && state.running) applyTime();
       if (key === "route") setRoute(settings.route);
-      if (key === "quality" && state.running) applyQuality();
+      if ((key === "quality" || key === "autoRes") && state.running) { perf.scale = 1; perf.slow = perf.fast = 0; applyQuality(); }
       if (key === "showFps") $("hudFps").hidden = !settings.showFps;
       if (key === "mode" && state.running) applyMode();
     });

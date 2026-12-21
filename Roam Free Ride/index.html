@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8">
 <link rel="preload" as="image" href="slides/land-0.jpg" fetchpriority="high">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="modulepreload" href="game.js">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -230,6 +232,7 @@
         <label class="check"><input type="checkbox" data-setting="mirror"> Rear-view mirror in the inside views</label>
         <label class="check"><input type="checkbox" id="setFx"> Camera effects (glow, vignette, sharpening)</label>
         <label class="check"><input type="checkbox" id="setManual"> Manual gears</label>
+        <label class="check"><input type="checkbox" data-setting="autoRes"> Automatic resolution (keeps the game smooth on slower devices)</label>
         <label class="check"><input type="checkbox" data-setting="showFps"> Show frame rate (<kbd>`</kbd>)</label>
         <label class="check"><input type="checkbox" id="setLowMem"> Low graphics memory (for laptops with built-in graphics — reloads the game)</label>
       </div>

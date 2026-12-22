@@ -409,7 +409,7 @@ export function createJourney(api) {
     updateGlow();
     if (paused) { persist(performance.now()); return; }
     const b = api.biomeIndex(state.z), s = landStat(b), sp = Math.abs(state.speed), step = sp * dt;
-    const onRoad = Math.abs(state.x - api.roadX(state.z)) < api.ROAD_W / 2 + 0.8;
+    const onRoad = Math.abs(api.across(state.x, state.z)) < api.ROAD_W / 2 + 0.8;
     // distance, per land and lifetime, and Miles from distance (more in the flow)
     s.dist += step; save.totalKm += step / 1000;
     const model = api.CARS[state.carIdx]?.model; if (model) save.km[model] = (save.km[model] || 0) + step / 1000;
@@ -426,9 +426,9 @@ export function createJourney(api) {
     s.wx[kind] = (s.wx[kind] || 0) + dt;
     if (s.wx[kind] >= 20 && !save.weathersSeen.includes(kind)) save.weathersSeen.push(kind);
     // Flow: steady speed on your side of the road
-    const yaw = api.roadYaw(state.z), lateral = (state.x - api.roadX(state.z)) * Math.cos(yaw);
+    const lateral = api.across(state.x, state.z);
     if (state.braking && sp > 8) lastBrake = t;
-    const smooth = !state.wrecked && sp > 11 && onRoad && lateral > 0.2 && lateral < 4 && t - lastBrake > 1.2;
+    const smooth = !state.wrecked && sp > 11 && onRoad && lateral > 0.2 && lateral < api.ROAD_W / 2 && t - lastBrake > 1.2;
     flow = Math.max(0, Math.min(1, flow + (smooth ? dt / 45 : -dt / 14)));
     touch();
 
@@ -723,7 +723,7 @@ export function createJourney(api) {
 
   /* ---------- locks (Journey only) ---------- */
   function isCarLocked(model) {
-    if (!enabled) return false;
+    if (!enabled || model.startsWith("own:")) return false;      // cars you added yourself are yours from the start
     return (CAR_PRICE[model] ?? 1500) > 0 && !save.cars.includes(model);
   }
   function isColorLocked(hex) { return enabled && !FREE_COLOURS.has(hex) && !save.colours.includes(hex); }

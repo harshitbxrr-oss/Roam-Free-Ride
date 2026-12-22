@@ -28,6 +28,8 @@ The page needs the internet once to load the Three.js engine from a CDN.
 | Drag, Q / E / B | Look around, look left / right / back |
 | T, then X / Z | Manual gears, shift up / down |
 | L · , . / · G | Headlights · indicators and hazards · horn |
+| U · I · V | Open or shut the doors · bonnet · boot, when stopped (touch: DOOR) |
+| Y | Wipers: automatic in rain / on / off |
 | O | Photo mode (Enter saves a picture) |
 | H · N · M · P | Hide the dashboard · music · sound · camera effects |
 | R | Back on the road |
@@ -41,9 +43,10 @@ The page needs the internet once to load the Three.js engine from a CDN.
 - Six weathers (clear, cloudy, rain, thunderstorm, snowfall, fog), random or per landscape, with wet roads, less grip, spray, settling snow, wind and lightning
 - Rocky mountain ranges with forests climbing their slopes, waterfalls falling into rivers, village fountains
 - **Free Ride** — every car and colour, no goals; **Journey** — find viewpoints and rare skies (rainbows, northern lights, shooting stars), answer postcard requests, read letters from a fictional cartographer, earn Miles, ranks and a daily route, and unlock cars and colours. No timers, no penalties
+- A six-lane road, three lanes each way, with iron barriers on both sides: scraping one dents the car but never wrecks it. Every landscape has tunnels, and oncoming cars are spaced well apart
 - Crashes in both modes: trees, rocks, houses and lamps are solid. A hard hit wrecks the car, a head-on with oncoming traffic wrecks both, a bump into slower traffic only dents. Traffic never drives into you or each other. **K** repairs and carries on in the same place
 - Ten cars — **Viper, Venom, Cobra, Python, Mamba, Apex, Valkyrie, Phoenix, Orion, Titan** — each with its own emblem (drawn in code) and number plate. In Journey the Viper is free and the rest are earned with Miles
-- Supercars with working wheels, steering wheel, mirrors, instrument display, 7-speed gearbox, lights, indicators and horn
+- Supercars with working wheels, steering wheel, mirrors, 7-speed gearbox, head, tail, brake and reverse lights, indicators and horn; live dials with an odometer for each car, a centre screen with a map of the road ahead (where the car has one), and doors, bonnet, boot and wipers that move where the model has them as separate parts
 - Dusk, late dusk and night; five resolution settings; low graphics memory mode for laptops and phones
 
 ## What is and isn't in this repository

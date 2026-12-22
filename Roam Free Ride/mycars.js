@@ -1,0 +1,243 @@
+// Loads the models you added yourself (models/my-cars, models/my-animals) exactly as they are: the files are never changed.
+import * as THREE from "three";
+import { partKind, findWheel } from "./parts.js";
+
+let fbx = null;
+const BLANK = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==";
+const plain = (s) => decodeURIComponent(s).split(/[\\/]/).pop().toLowerCase().trim();
+
+/** base = the folder's address, spec = its line in cars.json, gltf = the game's own .glb loader. */
+export async function loadOwnModel(base, spec, gltf) {
+  const url = (f) => base + f.split("/").map(encodeURIComponent).join("/");
+  if (!/\.fbx$/i.test(spec.file)) {
+    const s = (await gltf.loadAsync(url(spec.file))).scene;
+    // A screen can't show brighter than white. One file asks for a glow a million times white, which would flood the whole view.
+    s.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (m.emissiveIntensity > 1) m.emissiveIntensity = 1; });
+    return s;
+  }
+  fbx ||= (await import("three/addons/loaders/FBXLoader.js")).FBXLoader;
+  const at = new Map();                                    // picture name -> where it really is
+  for (const t of spec.textures || []) if (!at.has(plain(t))) at.set(plain(t), url(t));
+  const missing = new Set(), manager = new THREE.LoadingManager();
+  manager.setURLModifier((u) => {
+    if (/^(blob|data):/.test(u) || /\.fbx$/i.test(u)) return u;
+    const hit = at.get(plain(u));
+    if (!hit) missing.add(plain(u));
+    return hit || BLANK;
+  });
+  const pictures = new Promise((done) => { manager.onLoad = done; });
+  const scene = await new fbx(manager).loadAsync(url(spec.file));
+  await pictures;
+  scene.userData.missing = [...missing];
+  asWritten(scene, missing);
+  if (spec.pictures) await connectPictures(scene, spec.pictures, url);
+  return scene;
+}
+
+/** A file can arrive with its own pictures but no link to them. cars.json says which supplied picture belongs to which part; nothing else changes. */
+async function connectPictures(root, pictures, url) {
+  const parts = new Set();
+  root.traverse((o) => { if (o.isMesh) [].concat(o.material).forEach((m) => parts.add(m)); });
+  const get = async (f) => { const t = await new THREE.TextureLoader().loadAsync(url(f)); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; };
+  await Promise.all([...parts].filter((m) => pictures[m.name]).map(async (m) => {
+    const p = pictures[m.name];
+    if (p.map) { m.map = await get(p.map); m.map.colorSpace = THREE.SRGBColorSpace; m.color.set("#fff"); }   // the picture takes the place of the plain grey
+    if (p.bump) m.bumpMap = await get(p.bump);
+    m.needsUpdate = true;
+  }));
+}
+
+/* FBX files describe surfaces in an older way that this game's lighting draws black. This writes the same surface in the newer
+   way using only the file's own numbers: its colour, pictures, see-through amount, highlight colour, sharpness and reflection. */
+function asWritten(root, missing) {
+  const all = new Set(), made = new Map();
+  root.traverse((o) => { if (o.isMesh) [].concat(o.material).forEach((m) => all.add(m)); });
+  const says = [...all].some((a) => a.reflectivity !== 1);      // when every value is 1 the file gave none (that is the loader's default)
+  for (const a of all) {
+    const sharp = a.shininess ?? 30, refl = says ? a.reflectivity : 0, mirrored = !!a.envMap;
+    const b = new THREE.MeshPhysicalMaterial({ name: a.name, color: a.color, map: a.map, normalMap: a.normalMap, bumpMap: a.bumpMap, bumpScale: a.bumpScale,
+      alphaMap: a.alphaMap, transparent: a.transparent, opacity: a.opacity, side: a.side, vertexColors: a.vertexColors,
+      emissive: a.emissive, emissiveMap: a.emissiveMap, emissiveIntensity: a.emissiveIntensity, aoMap: a.aoMap,
+      roughness: Math.sqrt(2 / (sharp + 2)), metalness: refl >= 0.75 && sharp >= 49 ? refl : 0 });
+    if (a.normalMap) b.normalScale.copy(a.normalScale);
+    if (mirrored || refl) { b.clearcoat = mirrored ? 1 : refl; b.clearcoatRoughness = 0.05; }
+    if (mirrored && !a.map && a.color.getHex() === 0) b.specularColor.setScalar(Math.max(1, sharp / 4));   // black that only reflects: a mirror as strong as its sharpness
+    if (a.alphaMap?.name === "alpha_texture") {                  // "see-through where the picture is": the picture carries that itself
+      b.alphaMap = null;
+      const lost = missing.size && a.map?.image?.width === 1;
+      b.transparent = !lost && hasHoles(a.map);
+    }
+    else if (b.alphaMap?.image && hasHoles(b.alphaMap)) {        // the see-through amount is in the picture's own alpha, not in how bright it is
+      const same = b.map?.image === b.alphaMap.image;
+      b.alphaMap = same ? null : alphaOf(b.alphaMap);
+      b.transparent = false; b.alphaTest = 0.4;
+    }
+    if (b.transparent && (b.alphaMap || b.map)) b.depthWrite = false;
+    made.set(a, b);
+  }
+  root.traverse((o) => { if (o.isMesh) o.material = Array.isArray(o.material) ? o.material.map((m) => made.get(m)) : made.get(o.material); });
+}
+/** A picture's alpha channel written out as brightness, which is where a see-through map is read from. */
+const alphas = new WeakMap();
+function alphaOf(tex) {
+  if (alphas.has(tex.image)) return alphas.get(tex.image);
+  const c = document.createElement("canvas"); c.width = tex.image.width; c.height = tex.image.height;
+  const g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(tex.image, 0, 0);
+  const d = g.getImageData(0, 0, c.width, c.height);
+  for (let i = 0; i < d.data.length; i += 4) { d.data[i] = d.data[i + 1] = d.data[i + 2] = d.data[i + 3]; d.data[i + 3] = 255; }
+  g.putImageData(d, 0, 0);
+  const t = tex.clone(); t.image = c; t.source = new THREE.Source(c); t.needsUpdate = true;
+  alphas.set(tex.image, t);
+  return t;
+}
+/** Does this picture have any see-through part? */
+const holes = new WeakMap();
+function hasHoles(t) {
+  const img = t?.image;
+  if (!img?.width) return false;
+  if (!holes.has(img)) {
+    const cv = document.createElement("canvas"); cv.width = cv.height = 128;
+    const g = cv.getContext("2d", { willReadFrequently: true });
+    g.drawImage(img, 0, 0, 128, 128);
+    const d = g.getImageData(0, 0, 128, 128).data; let n = 0;
+    for (let i = 3; i < d.length; i += 4) if (d[i] < 250) n++;
+    holes.set(img, n > 128 * 128 * 0.02);
+  }
+  return holes.get(img);
+}
+
+/** Lays a car along z at its own size, on the ground, nose towards +z, and finds its four wheels so they can turn. */
+export function standCar(m, spec) {
+  const inner = new THREE.Group().add(m), W = new THREE.Group().add(inner), box = new THREE.Box3(), size = new THREE.Vector3(), c = new THREE.Vector3();
+  const lights = []; m.traverse((o) => { if (o.isLight || o.isCamera) lights.push(o); }); lights.forEach((o) => o.removeFromParent());
+  for (const o of spec.hide || []) m.getObjectByName(o)?.removeFromParent();
+  inner.rotation.y = (spec.turn || 0) * Math.PI / 180;
+  W.updateMatrixWorld(true); box.setFromObject(W).getSize(size);
+  if (size.x > size.z) { inner.rotation.y += Math.PI / 2; W.updateMatrixWorld(true); box.setFromObject(W).getSize(size); }
+  // Its own size. Files count in metres, centimetres or tenths, so only the unit is worked out.
+  let unit = 1;
+  while (size.z * unit > 10) unit /= 10;
+  while (size.z * unit < 1.5) unit *= 10;
+  inner.scale.setScalar(spec.length ? spec.length / size.z : unit);      // (length: only for a file stored at no real scale)
+  W.updateMatrixWorld(true); box.setFromObject(W).getCenter(c);
+  inner.position.set(-c.x, -box.min.y, -c.z);
+  W.updateMatrixWorld(true);
+  if (spec.windows) {                       // asked for in cars.json: this glass is see-through in the cabin windows (not over the lamps)
+    const clear = new Map(), swap = (mat) => {
+      if (![].concat(spec.windows.part).includes(mat.name)) return mat;
+      if (!clear.has(mat)) { const k = mat.clone(); Object.assign(k, { transparent: true, opacity: spec.windows.opacity, depthWrite: false }); clear.set(mat, k); }
+      return clear.get(mat);
+    };
+    W.traverse((o) => {
+      if (!o.isMesh) return;
+      box.setFromObject(o).getCenter(c);
+      if (c.y > 0.7 && Math.abs(c.z) < 1.7) o.material = Array.isArray(o.material) ? o.material.map(swap) : swap(o.material);
+    });
+  }
+  const out = new THREE.Group();
+  const tyre = new RegExp(spec.tyre || "tyre|tire", "i");
+  out.add(flatten(W, findHubs(W, tyre), tyre));
+  return out;
+}
+
+const V = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+function eachTriangle(o, fn) {
+  const pos = o.geometry.attributes.position, idx = o.geometry.index, n = idx ? idx.count : pos.count;
+  for (let t = 0; t < n; t += 3) {
+    for (let k = 0; k < 3; k++) V[k].fromBufferAttribute(pos, idx ? idx.getX(t + k) : t + k).applyMatrix4(o.matrixWorld);
+    fn(t / 3, V);
+  }
+}
+/** The four hubs, measured from the tyres' own shapes. */
+function findHubs(W, tyre) {
+  const tyres = [];
+  W.traverse((o) => { if (o.isMesh && tyre.test([].concat(o.material).map((x) => x.name).join() + o.name) && !/spare/i.test(o.name)) tyres.push(o); });
+  const hubs = ["FL", "FR", "RL", "RR"].map((key) => ({ key, box: new THREE.Box3() }));
+  for (const o of tyres) eachTriangle(o, (_t, v) => {
+    const x = (v[0].x + v[1].x + v[2].x) / 3, z = (v[0].z + v[1].z + v[2].z) / 3, b = hubs[(z > 0 ? 0 : 2) + (x > 0 ? 0 : 1)].box;
+    if (Math.abs(x) < 0.4 || Math.abs(z) < 0.6) return;
+    for (const p of v) b.expandByPoint(p);
+  });
+  for (const h of hubs) {
+    if (h.box.isEmpty()) return null;
+    h.at = h.box.getCenter(new THREE.Vector3()); const s = h.box.getSize(new THREE.Vector3());
+    h.r = Math.max(s.y, s.z) / 2;
+    if (h.r < 0.22 || h.r > 0.5 || Math.abs(s.y - s.z) > 0.12) return null;
+  }
+  return hubs;
+}
+const GROUP = { doorL: "Door_L", doorR: "Door_R", bonnet: "Bonnet", boot: "Boot", steer: "Steering", wiper: "Wiper", lampF: "Lamp_front", lampR: "Lamp_rear", turnL: "Turn_L", turnR: "Turn_R" }, box2 = new THREE.Box3(), mid = new THREE.Vector3();
+function movable(o, mats) {
+  if (/mirror_glass/i.test(o.name) || /^mirror(left|right|middle|_rearview_r)?$/i.test(mats[0]?.name || "")) return "mirror";
+  const k = partKind(o);
+  if (!k && mats.length === 1) {                           // lamps that share one surface front and rear are told apart by where they are
+    if (/turn/i.test(mats[0].name)) return box2.setFromObject(o).getCenter(mid).x > 0 ? "turnL" : "turnR";
+    if (/Light[A-D]_Material|^glass_lens|^Light_Glass/i.test(mats[0].name)) return "lamp";
+  }
+  return k === "door" ? (box2.setFromObject(o).getCenter(mid).x > 0 ? "doorL" : "doorR") : k;
+}
+/* Hundreds of little parts would each cost a drawing step. They're drawn together by surface instead, looking just the same,
+   with everything inside a wheel (tyre, rim, disc, not the caliper) gathered into that wheel. */
+function flatten(W, hubs, tyre) {
+  const groups = new Map(), wheelTris = findWheel(W);    // "where|surface" -> triangles
+  const put = (where, mat, o, tris) => {
+    const k = where + "|" + mat.uuid;
+    (groups.get(k) || groups.set(k, { where, mat, parts: [] }).get(k)).parts.push({ o, tris });
+  };
+  W.traverse((o) => {
+    if (!o.isMesh || !o.visible) return;
+    const g = o.geometry, mats = [].concat(o.material), count = (g.index || g.attributes.position).count / 3;
+    const matOf = (t) => { if (mats.length === 1 || !g.groups.length) return mats[0];
+      const r = g.groups.find((q) => t * 3 >= q.start && t * 3 < q.start + q.count); return mats[r?.materialIndex ?? 0] || mats[0]; };
+    const where = new Array(count).fill("body");
+    if (hubs && !/caliper|fender|arch|liner|mud|body|glass|bumper|chassis|paint/i.test(o.name + mats.map((x) => x.name).join())) {
+      let inside = 0;
+      eachTriangle(o, (t, v) => {
+        for (const h of hubs) if (v.every((p) => Math.hypot(p.y - h.at.y, p.z - h.at.z) < h.r * 1.03 && p.x > h.box.min.x - 0.08 && p.x < h.box.max.x + 0.08)) { where[t] = h.key; inside++; break; }
+      });
+      if (inside < count * 0.98) where.fill("body");
+    } else if (hubs && /tyre|tire|rim|wheel/i.test(mats.map((x) => x.name).join()) && !/caliper/i.test(o.name)) {
+      eachTriangle(o, (t, v) => { for (const h of hubs) if (v.every((p) => Math.hypot(p.y - h.at.y, p.z - h.at.z) < h.r * 1.03 && Math.abs(p.x - h.at.x) < 0.3)) { where[t] = h.key; break; } });
+    }
+    const rim = wheelTris.get(o);                          // a steering wheel found by its shape
+    if (rim) for (let t = 0; t < count; t++) if (rim[t]) where[t] = "steer";
+    const part = movable(o, mats);                         // doors, bonnet, boot, steering wheel, wipers and mirror glass stay separate, so they can work
+    if (part === "lamp") eachTriangle(o, (t, v) => { if (where[t] === "body") where[t] = v[0].z > 0 ? "lampF" : "lampR"; });
+    else if (part) for (let t = 0; t < count; t++) if (where[t] === "body") where[t] = part;
+    const lists = new Map();
+    for (let t = 0; t < count; t++) { const mt = matOf(t), k = where[t] + mt.uuid; let l = lists.get(k); if (!l) lists.set(k, l = { where: where[t], mat: mt, tris: [] }); l.tris.push(t); }
+    for (const l of lists.values()) put(l.where, l.mat, o, l.tris);
+  });
+  const root = new THREE.Group(), wheels = {};
+  if (hubs) for (const h of hubs) { const w = wheels[h.key] = new THREE.Group(); w.name = "Wheel_" + h.key; w.position.copy(h.at); root.add(w); }
+  for (const k in GROUP) if ([...groups.values()].some((g) => g.where === k)) { const w = wheels[k] = new THREE.Group(); w.name = GROUP[k]; root.add(w); }
+  const v = new THREE.Vector3(), nm = new THREE.Matrix3();
+  for (const { where, mat, parts } of groups.values()) {
+    const corners = parts.reduce((a, p) => a + p.tris.length * 3, 0), P = new Float32Array(corners * 3), N = new Float32Array(corners * 3);
+    const uvs = ["uv", "uv1"].filter((k) => parts.some((p) => p.o.geometry.attributes[k])).map((k) => ({ k, a: new Float32Array(corners * 2) }));
+    const col = mat.vertexColors && parts.some((p) => p.o.geometry.attributes.color) ? new Float32Array(corners * 3).fill(1) : null;
+    const from = wheels[where]?.position || new THREE.Vector3();
+    let i = 0;
+    for (const { o, tris } of parts) {
+      const g = o.geometry, A = g.attributes, flip = o.matrixWorld.determinant() < 0;
+      if (!A.normal) g.computeVertexNormals();
+      nm.getNormalMatrix(o.matrixWorld);
+      for (const t of tris) for (let k = 0; k < 3; k++, i++) {
+        const q = t * 3 + (flip ? 2 - k : k), j = g.index ? g.index.getX(q) : q;
+        v.fromBufferAttribute(A.position, j).applyMatrix4(o.matrixWorld).sub(from).toArray(P, i * 3);
+        v.fromBufferAttribute(g.attributes.normal, j).applyMatrix3(nm).normalize().toArray(N, i * 3);
+        for (const u of uvs) { const s = A[u.k]; if (s) { u.a[i * 2] = s.getX(j); u.a[i * 2 + 1] = s.getY(j); } }
+        if (col && A.color) { col[i * 3] = A.color.getX(j); col[i * 3 + 1] = A.color.getY(j); col[i * 3 + 2] = A.color.getZ(j); }
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(P, 3)); geo.setAttribute("normal", new THREE.BufferAttribute(N, 3));
+    for (const u of uvs) geo.setAttribute(u.k, new THREE.BufferAttribute(u.a, 2));
+    if (col) geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.name = where === "mirror" ? "Mirror_glass" : wheels[where] && where.length === 2 ? where + "_" + mat.name.replace(/wheel|tire|tyre|rim/gi, "part") : "part";
+    (wheels[where] || root).add(mesh);
+  }
+  root.userData.rigged = !!hubs;
+  return root;
+}

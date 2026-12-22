@@ -53,9 +53,19 @@ import { CRAFTED, isCrafted, craftedFile, craftedPlate } from "./crafted.js";
   };
 }
 import { fitWheel, moveWheel } from "./steering.js";
-import { makeBeams, setBeams, streetPools, carGlow, setGlow } from "./lights.js";
+import { makeBeams, setBeams, lampPlaces, makeRays, streetPools, carGlow, setGlow } from "./lights.js";
 import { createJourney } from "./journey.js";
-import { cutDoors, joinToLid, rigOpenings, moveOpenings, hangMirrors, rigLamps, setLamps, lampSpot, mirrorPatches, screenPanels, rigWipers, moveWipers } from "./parts.js";
+import { AirPass, scatterSky, livingWater, waterSheet, waterU, roomU, peelingPaint, tileColours, roomsBehind, sway, fireflies } from "./effects.js";
+import { blackTyres, FINISHES, BARE_FIBRE, isFinish, finishCopy, finishShader } from "./finish.js";
+import { createRace, place } from "./race.js";
+import { createNet, cleanName, cleanCode } from "./net.js";
+import { cutDoors, cutLids, joinToLid, rigOpenings, moveOpenings, hangMirrors, rigLamps, setLamps, lampSpot, mirrorPatches, screenPanels, rigWipers, moveWipers } from "./parts.js";
+import { createMenu } from "./menu.js";
+import { createDial, createMap } from "./hud.js";
+
+// The sun's glint on polished metal or water can be brighter than the picture format holds; the glow would then spread a black square
+// from that one point. Every surface is therefore kept below a limit that is still far past white.
+THREE.ShaderChunk.opaque_fragment += "\n\tgl_FragColor.rgb = clamp( gl_FragColor.rgb, 0.0, 40.0 );\n";
 let journey = null;                       // Roam Journey (the goal-giving mode); null until the drive starts
 
 /* =====================================================================
@@ -165,10 +175,25 @@ function ground(x, z) {
   const canyon = P(z, "canyon");
   if (canyon > 0) h += canyon * smooth(22, 59, d) * (34 + 14 * Math.sin(x * 0.05 + z * 0.021));   // red rock walls rise both sides
   const lake = P(z, "lakeL"), sea = P(z, "seaR"), seaL = P(z, "seaL");
-  if (side < 0 && lake > 0) { const k = lake * smooth(ROAD_W / 2 + 3, 47, d); h += (base - 9 - h) * k; }
-  if (side > 0 && sea > 0) { const k = sea * smooth(ROAD_W / 2 + 3, 33, d); h += (base - 16 - h) * k; }
-  if (side < 0 && seaL > 0) { const k = seaL * smooth(ROAD_W / 2 + 3, 33, d); h += (base - 16 - h) * k; }
+  if (side < 0 && lake > 0) { const k = lake * smooth(ROAD_W / 2 + 10, 50, d); h += (base - 9 - h) * k; }
+  if (side > 0 && sea > 0) { const k = sea * smooth(ROAD_W / 2 + 10, 39, d); h += (base - 16 - h) * k; }
+  if (side < 0 && seaL > 0) { const k = seaL * smooth(ROAD_W / 2 + 10, 39, d); h += (base - 16 - h) * k; }
   return h;
+}
+/* The land is drawn as a grid of triangles, coarser than ground(): on a steep slope the two are metres apart. This is the height of
+   the land as drawn, for everything that stands on it. */
+const LAND_W = 640, LAND_NX = 96, LAND_NZ = 34;
+function onGrid(at, x, z, midX, zMid) {
+  const u = (x - midX + LAND_W / 2) / LAND_W * LAND_NX, w = (z - zMid + CHUNK / 2) / CHUNK * LAND_NZ;
+  if (!(u >= 0 && u <= LAND_NX)) return ground(x, z);
+  const a = Math.min(LAND_NX - 1, Math.floor(u)), b = Math.max(0, Math.min(LAND_NZ - 1, Math.floor(w))), fx = u - a, fz = Math.max(0, Math.min(1, w - b));
+  if (fx + fz <= 1) { const h = at(a, b); return h + fx * (at(a + 1, b) - h) + fz * (at(a, b + 1) - h); }
+  const h = at(a + 1, b + 1); return h + (1 - fx) * (at(a, b + 1) - h) + (1 - fz) * (at(a + 1, b) - h);
+}
+const landMid = (zMid) => Math.round(roadX(zMid) / (LAND_W / LAND_NX)) * (LAND_W / LAND_NX);      // whole cells, so neighbouring pieces of land share their edge points and leave no gaps
+function landAt(x, z) {
+  const zMid = -(Math.floor(-z / CHUNK) + 0.5) * CHUNK, midX = landMid(zMid);
+  return onGrid((a, b) => ground(midX - LAND_W / 2 + a * LAND_W / LAND_NX, zMid - CHUNK / 2 + b * CHUNK / LAND_NZ), x, z, midX, zMid);
 }
 function rng(seed) { let s = (seed * 2654435761) >>> 0 || 1; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
 
@@ -186,6 +211,7 @@ const PREMIUM_CARS = new Set(["mamba", "valkyrie", "phoenix", "titan"]);   // th
 const REAL_CARS = new Set(["mamba", "apex", "valkyrie", "phoenix", "titan", "ferrari", "executive-sedan", "sport-sedan", "luxury-limousine", "boxy-off-roader", "luxury-suv", "rear-engine-sports-coupe",
   "grand-tourer", "muscle-coupe", "hot-hatchback", "retro-city-car", "electric-fastback", "mid-engine-supercar"]);
 const CUT_DOORS = new Set(["rear-engine-sports-coupe", "mid-engine-supercar", "grand-tourer", "muscle-coupe", "sport-sedan"]);      // modelled with the doors shut into the body
+const ENGINE_AT = { "rear-engine-sports-coupe": "rear", leviathan: "rear", "mid-engine-supercar": "mid", nemesis: "electric", wyvern: "electric", nimbus: "electric" };      // the others have it in front
 const VEHICLE_LENGTH = { "electric-delivery-van": 5.6, "compact-cargo-van": 4.4, "compact-pickup-truck": 4.2, "white-garbage-truck": 8.2, "vintage-school-bus": 10.5 };
 const CARS = [
   { id: "rear", model: "rear-engine-sports-coupe", name: "Viper", note: "Agile & quick", max: 78, acc: 19, turn: 1.8 },
@@ -205,6 +231,7 @@ const carName = (model) => CARS.find((c) => c.model === model && !c.user)?.name;
 const CAR_COLORS = [null, "#a3161c", "#1e3f8a", "#e9e6df", "#15171b", "#2c5a3c", "#c99a2e", "#8d9399"];   // null = the car's own colour
 const TRAFFIC_MODELS = ["mid-engine-supercar", "grand-tourer", "rear-engine-sports-coupe", "muscle-coupe", "grand-tourer", "mid-engine-supercar",
   "rear-engine-sports-coupe", "muscle-coupe", "mid-engine-supercar", "grand-tourer", "rear-engine-sports-coupe", "muscle-coupe"];
+const TRAFFIC_PAINT = ["#e4e2dc", "#1d4a9c", "#c4901f", "#24603c", "#5c1f7a", "#9c2a16", "#2b2f36", "#8f969c"];
 let loadCarModel = null;      // set by loadModels: fetches one full-detail player car when it is first chosen
 const trafficTemplates = {};
 const templates = {};
@@ -276,12 +303,27 @@ function updateRotation() {
 }
 updateRotation();
 addEventListener("resize", updateRotation);
-function goLandscape() {
-  if (!TOUCH) return;
-  const lock = () => screen.orientation?.lock?.("landscape").catch(() => {});
-  const fs = document.documentElement.requestFullscreen?.({ navigationUI: "hide" });
-  if (fs) fs.then(lock, lock); else lock();
-}
+/** Full screen by itself, on every device. Browsers allow it only from a tap, click or key, so it happens on the first one. */
+const fullScreen = {
+  can: !!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen),
+  on: () => !!(document.fullscreenElement || document.webkitFullscreenElement),
+  left: false,                 // the player went out of it on purpose: wait for Play or Resume before going back in
+  enter() {
+    const lock = () => { if (TOUCH) screen.orientation?.lock?.("landscape").catch(() => {}); };
+    if (!settings.fullscreen || !fullScreen.can || fullScreen.on()) return lock();
+    fullScreen.left = false;
+    const r = document.documentElement, p = r.requestFullscreen ? r.requestFullscreen({ navigationUI: "hide" }) : r.webkitRequestFullscreen();
+    Promise.resolve(p).then(() => { lock(); navigator.keyboard?.lock?.(["Escape"]).catch(() => {}); }, lock);      // Esc stays the menu key where the browser allows it
+  },
+  exit() { if (fullScreen.on()) (document.exitFullscreen || document.webkitExitFullscreen).call(document)?.catch?.(() => {}); },
+};
+addEventListener("click", (e) => { if (!fullScreen.left && !fullScreen.on() && !e.target.closest?.("select,input,label")) fullScreen.enter(); });
+for (const type of ["fullscreenchange", "webkitfullscreenchange"]) document.addEventListener(type, () => {
+  if (fullScreen.on()) return;
+  fullScreen.left = true;
+  if (!settings.fullscreen) return;
+  if (state.photo) setPhoto(false); else if (state.running && !state.paused) setPaused(true);     // the way out of full screen is also the way to the menu
+});
 const LOW_MEM = !FULL_DETAIL && (localStorage.getItem("rfr-lowmem") === "1" || (TOUCH && localStorage.getItem("rfr-lowmem") !== "0"));
 const LITE_IDS = new Set(["pine_tree_01", "fir_tree_01", "pine_sapling_medium", "fir_sapling_medium", "fir_sapling", "pine_sapling_small",
   "island_tree_01", "island_tree_02", "island_tree_03", "jacaranda_tree", "shrub_01",
@@ -398,8 +440,9 @@ async function loadModels(onProgress) {
     if (!REAL_CARS.has(n)) fit(m, n);
     if (n === "ferrari") ferrariFinish(m);
     m.traverse((o) => { if (o.isMesh) { lightUp(o.material); for (const k of ["map", "normalMap", "roughnessMap"]) if (o.material[k]) o.material[k].anisotropy = 16; } });
+    blackTyres(m);
     if (n === "mamba") joinToLid(m, "Engine_Cover", (p) => p.y > 1.015 && p.z < -1.8);      // its wing stands on the engine cover
-    if (into === templates && (CUT_DOORS.has(n) || isCrafted(n))) cutDoors(m);
+    if (into === templates && (CUT_DOORS.has(n) || isCrafted(n))) { cutDoors(m); cutLids(m, ENGINE_AT[n]); }
     into[n] = new THREE.Group().add(m);
     if (n === "ferrari") m.rotation.y = Math.PI;      // this model's nose points the other way
   };
@@ -422,11 +465,13 @@ async function loadModels(onProgress) {
       CARS.push({ id: n, model: n, user: true, own: true, name: c.name, note: c.note, max: c.max, acc: c.acc, turn: c.turnRate });
     }
     renderCarButtons();
+    window.RFR_slideCars?.(CARS);                          // the loading screen shows them all
     ownAnimals = await fetch(MODEL_DIR + "my-animals/animals.json", { cache: "no-store" }).then((r) => (r.ok ? r.json() : [])).catch(() => []);
   } catch { /* no local server listing: built-in cars only */ }
   // Only the car being driven is kept at full detail, so the graphics memory holds one, not eight.
   const loadOwn = async (n) => {
-    const { loadOwnModel, standCar } = await import("./mycars.js"), spec = OWN_CARS.get(n);
+    const mine = await import("./mycars.js"), { loadOwnModel, standCar } = mine, spec = OWN_CARS.get(n);
+    ownPaint = mine;
     const m = standCar(await loadOwnModel(MODEL_DIR + "my-cars/", spec, new GLTFLoader()), spec);
     m.traverse((o) => { if (o.isMesh) for (const k of ["map", "normalMap", "bumpMap"]) if (o.material[k]) o.material[k].anisotropy = 16; });
     m.userData.user = true; m.userData.rigged = m.children[0].userData.rigged;
@@ -780,15 +825,38 @@ function lightUp(mat) {
   if (mat.name === "Bulb") { mat.emissive = new THREE.Color("#ffe2a8"); mat.emissiveIntensity = 1.6; }
 }
 
+let ownPaint = null;            // repainting for your own cars (mycars.js), there once one has loaded
 /* Paint. Each car has named paint materials (Paint_Blue, Paint_Sand…). The one covering the most surface is the
    body colour and takes the chosen paint; a second colour (stripes, a contrasting roof) stays as it is. */
-function paintCar(g, hex) {
-  const paint = g.userData.paint;
+function paintCar(g, hex, finish = state.finish) {
+  const paint = g.userData.paint, sp = g.userData.spec;
+  if (sp?.own && ownPaint) { ownPaint.paintOwn(THREE, g.userData.bodywork ||= ownPaint.bodywork(g.userData.body, OWN_CARS.get(sp.model)?.id), hex, finish); if (g.userData.liveReflections !== undefined) useReflections(g, g.userData.liveReflections); return; }
   if (!paint) return;
   const own = g.userData.spec?.color;
   paint.userData.base = (hex ? new THREE.Color(hex) : own ? new THREE.Color(own) : paint.userData.factory.clone());
   if (paint.userData.clearcoat === undefined) paint.userData.clearcoat = paint.clearcoat || 0;
+  setFinish(g, finish);
+  if (finish === "fibre" && !hex) paint.userData.base.set(BARE_FIBRE);
   applyDirt(g);
+}
+/** Puts the chosen finish on a car's paint material, or its own showroom finish back. */
+const finished = new WeakMap(), showroom = new WeakMap();
+function setFinish(g, kind) {
+  const now = g.userData.paint; if ((now.userData.finish || "") === kind) return;
+  const own = showroom.get(now) || now;
+  let next = own;
+  if (kind) {
+    const all = finished.get(own) || {}; finished.set(own, all);
+    next = all[kind];
+    if (!next) {
+      next = all[kind] = finishCopy(THREE, own, kind, true); next.name = own.name; showroom.set(next, own);
+      Object.assign(next.userData, { finish: kind, clearcoat: next.clearcoat, rough: next.roughness });
+      next.onBeforeCompile = (sh) => finishShader(sh, kind, true); next.customProgramCacheKey = () => "finish-" + kind;
+    }
+  }
+  next.envMap = now.envMap; next.userData.base = now.userData.base; next.userData.factory = now.userData.factory; next.needsUpdate = true;
+  g.traverse((o) => { if (o.isMesh && o.material === now) o.material = next; });
+  g.userData.paint = next;
 }
 /** Dust from dirt tracks settles on the paint: duller, browner, less shine. It stays until you pick another car or colour. */
 const DIRT = new THREE.Color("#8a7458"), SCUFF = new THREE.Color("#3a3a3c");
@@ -930,7 +998,7 @@ function rigSteeringWheel(m, hint) {
 /* The car's own mirrors (two door mirrors and the one inside): find the mirror glass, lay a copy of it over the original,
    and show on it what a small camera at that mirror sees behind the car. Most cars name the glass "Mirror"; the Ferrari
    has it inside one chrome part, so there the glass is picked out by where it sits (high on the doors, top of the screen). */
-function rigMirrors(model, body, size, own) {
+function rigMirrors(model, body, size, own, places) {
   body.updateMatrixWorld(true);
   const inv = new THREE.Matrix4().copy(body.matrixWorld).invert(), tri = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
   const c = new THREE.Vector3(), groups = { L: [], R: [], C: [] }, W = size.x, H = size.y, L = size.z;
@@ -950,6 +1018,17 @@ function rigMirrors(model, body, size, own) {
       else if (ax > W * 0.4 && c.y > H * 0.6 && c.y < H * 0.78) g = c.x < 0 ? "L" : "R";
       else if (ax < W * 0.12 && c.y > H * 0.84) g = "C";
       if (g) groups[g].push(tri[0].clone(), tri[1].clone(), tri[2].clone());
+    }
+  });
+  // where cars.json says the glass is (one side's box, in the model's own metres; the other side is its reflection)
+  if (places) model.traverse((o) => {
+    if (!o.isMesh) return;
+    const pos = o.geometry.attributes.position, idx = o.geometry.index, n = (idx || pos).count, m = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld), a = new THREE.Vector3(), b = new THREE.Vector3();
+    for (let t = 0; t < n; t += 3) {
+      for (let k = 0; k < 3; k++) tri[k].fromBufferAttribute(pos, idx ? idx.getX(t + k) : t + k).applyMatrix4(m);
+      if (!tri.every((p) => Math.abs(p.x) > places[0] && Math.abs(p.x) < places[3] && p.y > places[1] && p.y < places[4] && -p.z > places[2] && -p.z < places[5])) continue;
+      a.subVectors(tri[1], tri[0]).cross(b.subVectors(tri[2], tri[0])).normalize();
+      if (Math.abs(a.z) > 0.7) groups[tri[0].x < 0 ? "L" : "R"].push(tri[0].clone(), tri[1].clone(), tri[2].clone());
     }
   });
   if (own && (groups.L.length < 6 || groups.R.length < 6)) {
@@ -1012,6 +1091,32 @@ function blobShadow(len, wid) {
   s.position.y = 0.04; s.renderOrder = 1;
   return s;
 }
+/** This car's own copies of its paint and tail-lamp materials, so repainting and braking touch only it. */
+function ownPaintwork(model, spec) {
+  const area = new Map(), own = new Map(), brakeMats = [];
+  if (!spec.own) model.traverse((o) => {
+    if (!o.isMesh) return;
+    const name = o.material.name;
+    if (/^Paint_|^Body_Color$|^LED_Red$|^Taillight_Glass$/.test(name)) {
+      if (!own.has(o.material)) own.set(o.material, o.material.clone());
+      o.material = own.get(o.material);
+    }
+    if (/^LED_Red$|^Taillight_Glass$/.test(name) && !brakeMats.includes(o.material)) brakeMats.push(o.material);
+    if (/^Paint_|^Body_Color$/.test(name)) area.set(o.material, (area.get(o.material) || 0) + (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count));
+  });
+  let paint = [...area].sort((a, b) => b[1] - a[1])[0]?.[0] || null;
+  if (paint) {                           // showroom paint on every car: deep colour under a mirror-smooth clear coat
+    if (!paint.isMeshPhysicalMaterial) {
+      const p = new THREE.MeshPhysicalMaterial({ name: paint.name, color: paint.color, map: paint.map, normalMap: paint.normalMap });
+      model.traverse((o) => { if (o.isMesh && o.material === paint) o.material = p; });
+      paint = p;
+    }
+    Object.assign(paint, { clearcoat: 1, clearcoatRoughness: 0.03, roughness: Math.min(paint.roughness, 0.35), metalness: Math.max(paint.metalness, 0.45) });
+    if (!paint.normalMap) paintFinish(paint);
+    paint.userData.factory = paint.color.clone();
+  }
+  return { paint, brakeMats };
+}
 
 /** Builds the player's car. Returns a group whose userData.body slides/tilts and whose userData.wheels steer and spin. */
 function buildPlayerCar(spec) {
@@ -1057,37 +1162,13 @@ function buildPlayerCar(spec) {
     body.add(lamp);
     blinkers[sx < 0 ? "left" : "right"].push({ lamp, set: (on) => { lamp.visible = on; } });
   }
-  const { beam, tail } = makeBeams(size.z, !LOW_MEM && settings.quality === "ultra");
-  body.add(beam, beam.target, tail);
 
-  // This car's own copies of its paint and tail-lamp materials, so repainting and braking touch only it.
-  const area = new Map(), own = new Map(), brakeMats = [];
-  if (!spec.own) model.traverse((o) => {
-    if (!o.isMesh) return;
-    const name = o.material.name;
-    if (/^Paint_|^Body_Color$|^LED_Red$|^Taillight_Glass$/.test(name)) {
-      if (!own.has(o.material)) own.set(o.material, o.material.clone());
-      o.material = own.get(o.material);
-    }
-    if (/^LED_Red$|^Taillight_Glass$/.test(name) && !brakeMats.includes(o.material)) brakeMats.push(o.material);
-    if (/^Paint_|^Body_Color$/.test(name)) area.set(o.material, (area.get(o.material) || 0) + (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count));
-  });
-  let paint = [...area].sort((a, b) => b[1] - a[1])[0]?.[0] || null;
-  if (paint) {                           // showroom paint on every car: deep colour under a mirror-smooth clear coat
-    if (!paint.isMeshPhysicalMaterial) {
-      const p = new THREE.MeshPhysicalMaterial({ name: paint.name, color: paint.color, map: paint.map, normalMap: paint.normalMap });
-      model.traverse((o) => { if (o.isMesh && o.material === paint) o.material = p; });
-      paint = p;
-    }
-    Object.assign(paint, { clearcoat: 1, clearcoatRoughness: 0.03, roughness: Math.min(paint.roughness, 0.35), metalness: Math.max(paint.metalness, 0.45) });
-    if (!paint.normalMap) paintFinish(paint);
-    paint.userData.factory = paint.color.clone();
-  }
+  const { paint, brakeMats } = ownPaintwork(model, spec);
   const steeringWheel = rigSteeringWheel(model, spec.own ? OWN_CARS.get(spec.model)?.wheel : null);
   if (steeringWheel && !spec.own) steeringWheel.wheel = fitWheel(steeringWheel, spec.name);      // each car has a wheel of its own (your own cars keep theirs)
   const cluster = steeringWheel ? buildCluster(steeringWheel, model, body) : null;
-  const mirrors = rigMirrors(model, body, size, spec.own);
-  const wipers = rigWipers(model), openings = rigOpenings(model, spec.own ? OWN_CARS.get(spec.model)?.opens : undefined);
+  const mirrors = rigMirrors(model, body, size, spec.own, spec.own ? OWN_CARS.get(spec.model)?.mirrors : null);
+  const wipers = rigWipers(model, spec.own ? OWN_CARS.get(spec.model)?.wipers || [] : undefined, spec.model), openings = rigOpenings(model, spec.own ? OWN_CARS.get(spec.model)?.opens : undefined);
   hangMirrors(openings, mirrors);
   const lampParts = spec.own ? rigLamps(model, OWN_CARS.get(spec.model)?.lamps) : [];
   let eye = null;                                          // the driver's eyes, measured from the steering wheel, whichever side it is on
@@ -1122,8 +1203,19 @@ function buildPlayerCar(spec) {
   } else for (const sx of [-1, 1]) addLamp("reverse", "#fff4e0", sx * size.x * 0.24, size.y * 0.42, size.z / 2 - 0.04);
   const headMats = [];
   if (!spec.own) model.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (/^(Plate|License)$/.test(m.name) && m.map && !headMats.includes(m)) { m.emissive.set("#fff4e0"); m.emissiveMap = m.map; m.emissiveIntensity = m.userData.on = 0.22; m.needsUpdate = true; headMats.push(m); } });      // the little lamp over the number plate
-  model.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (/^(LED|Projector_Glass|Bulb)$/.test(m.name) && !headMats.includes(m)) { m.userData.on = m.emissiveIntensity; headMats.push(m); } });
-  g.userData = { mirrors, cluster, eye, wipers, openings, lampParts, extra, wipe: 0, beam, tail, blinkers, headMats, body, wheels: model.userData.wheels, wheelR: model.userData.wheelR, steeringWheel, spec, paint, brakeMats,
+  model.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (/^(LED|Projector_Glass|Bulb)$/.test(m.name) && !headMats.includes(m)) { m.userData.on = m.emissiveIntensity; m.userData.head = true; headMats.push(m); } });
+  // the light starts at this car's own headlamps
+  const shine = spec.own ? lampParts.filter((l) => l.kind === "head").map((l) => l.m) : headMats.filter((m) => m.userData.head);
+  const places = lampPlaces(body, size, shine), [pl, pr] = places;
+  if (!pl !== !pr) { const p = (pl || pr).clone(); p.x *= -1; places[pl ? 1 : 0] = p; }
+  if (!pl && !pr) { const l = extra.filter((x) => x.kind === "head"); if (l.length) l.forEach((x, i) => { places[i] = x.l.position.clone(); }); else [-1, 1].forEach((s, i) => { places[i] = new THREE.Vector3(s * size.x * 0.34, size.y * 0.5, -size.z / 2 - 0.02); }); }
+  if (spec.own) for (const p of places) {                  // lamps set deep behind a cover: the light shows at the cover, not inside the bodywork
+    const s = p && lampSpot(model, -p.x, p.y, 1);
+    if (s) p.z = Math.max(p.z - 0.5, Math.min(p.z, -s.z - 0.03));
+  }
+  const lit = places.filter(Boolean), rays = makeRays(body, lit), { beam, tail } = makeBeams(size.z, !LOW_MEM && settings.quality === "ultra", lit.reduce((s, p) => s + p.y, 0) / lit.length);
+  body.add(beam, beam.target, tail);
+  g.userData = { mirrors, cluster, eye, wipers, openings, lampParts, extra, wipe: 0, beam, tail, rays, places: lit, blinkers, headMats, body, wheels: model.userData.wheels, wheelR: model.userData.wheelR, steeringWheel, spec, paint, brakeMats,
                  length: size.z, width: size.x, height: size.y, lastSpeed: 0 };
   paintCar(g, state.color);
   return g;
@@ -1180,9 +1272,12 @@ function buildTrafficCar(i) {
   const name = TRAFFIC_MODELS[i % TRAFFIC_MODELS.length];
   const g = new THREE.Group(), model = modelInstance(trafficTemplates[name]);
   fitBadges(model, carName(name));
+  if (i > 3) {                                            // the second and third of each model come in another colour
+    const { paint } = ownPaintwork(model, {}); if (paint) { paint.color.set(TRAFFIC_PAINT[(i - 4) % TRAFFIC_PAINT.length]); }
+  }
   const size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
-  g.add(model, blobShadow(size.z, size.x)); carGlow(g, size);
-  g.userData = { length: size.z, width: size.x, wheels: model.userData.wheels, wheelR: model.userData.wheelR };
+  g.add(model, blobShadow(size.z, size.x)); const throwRoom = carGlow(g, size);
+  g.userData = { throwRoom, length: size.z, width: size.x, wheels: model.userData.wheels, wheelR: model.userData.wheelR };
   const far = farCopy(model);
   if (far) { g.userData.detail = [...model.children]; g.userData.far = far; g.userData.isFar = false; model.add(far); }
   return g;
@@ -1264,7 +1359,7 @@ function initScene() {
 
   scene = new THREE.Scene();
   scene.fog = new THREE.FogExp2(FOG, 0.0016);
-  camera = new THREE.PerspectiveCamera(54, viewW() / viewH(), 0.1, 2500);
+  camera = new THREE.PerspectiveCamera(54, viewW() / viewH(), 0.1, 2500); camera.layers.enable(1);
 
   // The photographed sunset (Poly Haven, CC0) is both the visible sky and the light that reflects off every surface.
   skyTex.mapping = THREE.EquirectangularReflectionMapping;
@@ -1300,33 +1395,39 @@ function initScene() {
     comes from what is really bright, then the film curve is applied last. */
 function initLens() {
   const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+  target.depthTexture = new THREE.DepthTexture(1, 1, THREE.UnsignedIntType);      // how far away everything is, for the air and the shade
   composer = new EffectComposer(renderer, target);
   composer.setPixelRatio(renderer.getPixelRatio());
   composer.setSize(viewW(), viewH());
   composer.addPass(new RenderPass(scene, camera));
+  composer.addPass(air = new AirPass(camera, sun));
   composer.addPass(new UnrealBloomPass(new THREE.Vector2(viewW() / 2, viewH() / 2), 0.32, 0.55, 3.2));
   lensPass = new ShaderPass({
-    uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uBlur: { value: 0 }, uPx: { value: new THREE.Vector2(1 / (viewW() * renderer.getPixelRatio()), 1 / (viewH() * renderer.getPixelRatio())) } },
+    uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uBlur: { value: 0 }, uShade: { value: new THREE.Color(1, 1, 1) }, uLit: { value: new THREE.Color(1, 1, 1) }, uTone: { value: new THREE.Vector2(1.06, 1) }, uPx: { value: new THREE.Vector2(1 / (viewW() * renderer.getPixelRatio()), 1 / (viewH() * renderer.getPixelRatio())) } },
     vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: `
-      uniform sampler2D tDiffuse; uniform float uTime; uniform float uBlur; uniform vec2 uPx; varying vec2 vUv;
+      uniform sampler2D tDiffuse; uniform float uTime; uniform float uBlur; uniform vec2 uPx, uTone; uniform vec3 uShade, uLit; varying vec2 vUv;
       float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233)) + uTime * 0.0) * 43758.5453); }
       void main() {
         vec2 d = vUv - 0.5; float r2 = dot(d, d);
-        float ca = 0.003 * r2;
-        vec3 c = vec3(texture2D(tDiffuse, vUv - d * ca).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv + d * ca).b);
+        vec3 c = texture2D(tDiffuse, vUv).rgb;
         // Contrast-adaptive sharpening: restore crisp edges lost to anti-aliasing, more where detail is soft, less on hard edges
         vec3 n = texture2D(tDiffuse, vUv + vec2(0.0, uPx.y)).rgb, so = texture2D(tDiffuse, vUv - vec2(0.0, uPx.y)).rgb;
         vec3 e = texture2D(tDiffuse, vUv + vec2(uPx.x, 0.0)).rgb, w = texture2D(tDiffuse, vUv - vec2(uPx.x, 0.0)).rgb;
-        vec3 mn = min(c, min(min(n, so), min(e, w))), mx = max(c, max(max(n, so), max(e, w)));
-        vec3 amp = sqrt(clamp(min(mn, 2.0 - mx) / max(mx, 1e-4), 0.0, 1.0));
-        vec3 wt = -amp * 0.17;
-        c = max((c + (n + so + e + w) * wt) / (1.0 + 4.0 * wt), 0.0);
+        // by brightness only: done colour by colour it left pink edges on dark trees in front of snow
+        const vec3 LW = vec3(0.2126, 0.7152, 0.0722);
+        float l0 = dot(c, LW), l1 = dot(n, LW), l2 = dot(so, LW), l3 = dot(e, LW), l4 = dot(w, LW);
+        float mn = min(l0, min(min(l1, l2), min(l3, l4))), mx = max(l0, max(max(l1, l2), max(l3, l4)));
+        float wt = -0.17 * sqrt(clamp(min(mn, 2.0 - mx) / max(mx, 1e-4), 0.0, 1.0));
+        c *= clamp((l0 + (l1 + l2 + l3 + l4) * wt) / (1.0 + 4.0 * wt) / max(l0, 1e-4), 0.4, 2.0);
         if (uBlur > 0.001) {                                                 // speed: the edges streak towards the centre
           vec3 acc = c;
           for (int i = 1; i <= 6; i++) acc += texture2D(tDiffuse, vUv - d * uBlur * float(i) / 6.0 * 0.05).rgb;
           c = mix(c, acc / 7.0, smoothstep(0.01, 0.12, r2));
         }
+        float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));                      // the colours of the hour: one tint in the shade, another in the light
+        c = max(mix(vec3(lum), c, uTone.x), 0.0) * mix(uShade, uLit, smoothstep(0.02, 1.3, lum));
+        c = pow(c / 0.35, vec3(uTone.y)) * 0.35;
         c *= 1.0 - 0.42 * smoothstep(0.06, 0.55, r2);                        // vignette
         float g = fract(sin(dot(gl_FragCoord.xy + fract(uTime) * 517.0, vec2(12.9898, 78.233))) * 43758.5453);
         c *= 1.0 + (g - 0.5) * 0.03;                                         // film grain
@@ -1335,8 +1436,35 @@ function initLens() {
   });
   composer.addPass(lensPass);
   composer.addPass(new OutputPass());
-  setLens(true);
+  setLens(settings.effects !== false);
 }
+let air = null, glowFlies = null, cabin = null;
+/** The air for this picture: which parts of it the graphics setting allows, and how thick the haze is here and now. */
+function updateAir(dt) {
+  const q = settings.quality, rich = q === "ultra" || q === "high" && !LOW_MEM || inspect.on, night = lamps.head && TIMES[hourNow()]?.lights, sea = Math.max(P(state.z, "seaR"), P(state.z, "seaL")), mild = 1 - Math.max(P(state.z, "snow"), P(state.z, "sandy"));
+  if (air) {
+    air.enabled = settings.air !== false && q !== "verylow" && q !== "low"; const inTube = tunnelAt(camera.position.z, 4);
+    air.parts(inspect.on || rich && perf.scale > 0.85, !inspect.on && !(LOW_MEM && q === "medium"));      // a device that struggles loses the finest shade first
+    const u = air.u, m = air.mix.uniforms, t = TIMES[hourNow()] || TIMES.dusk;
+    u.uAO.value = 0.7; u.uSun.value.copy(SUN_DIR); u.uBeam.value = (t.beam ?? 1) * (0.55 + 0.25 * Math.min(3, wx.fog)) * wx.sun;
+    m.uHaze.value = inTube || inspect.on ? 0 : (t.haze ?? 1) * 0.0011 * P(state.z, "fog") * (0.7 + 0.3 * wx.fog) * (1 - 0.6 * P(state.z, "sandy"));
+    m.uBase.value = roadY(camera.position.z) - 3; m.uHazeCol.value.copy(FOG_RAW); m.uGlow.value = 0.05 * (t.beam ?? 1) * wx.sun;
+  }
+  waterU.uT.value = (waterU.uT.value + dt) % 3600; waterU.uGale.value = wx.wind; waterU.uDay.value = Math.min(1, scene.environmentIntensity * 1.1) * (0.35 + 0.65 * wx.sun);
+  waterU.uGlowSea.value += ((TIMES[hourNow()]?.lights ? sea : 0) - waterU.uGlowSea.value) * Math.min(1, dt * 2 + 0.02);      // the sea glows at night where it breaks
+  roomU.uOut.value.copy(FOG_RAW).multiplyScalar(0.9);
+  if (glowFlies) {
+    const u = glowFlies.material.uniforms, on = TIMES[hourNow()]?.lights && !inspect.on ? mild * Math.max(0, 1 - wx.rain * 2) * (wx.wind < 2 ? 1 : 0.2) : 0;
+    u.uOn.value += (on - u.uOn.value) * Math.min(1, dt * 1.5); glowFlies.visible = u.uOn.value > 0.02;
+    if (glowFlies.visible) { const c = camera.position; u.uC.value.set(c.x, 0, c.z); u.uRoad.value.set(roadX(c.z), (roadX(c.z + 30) - roadX(c.z - 30)) / 60, roadY(c.z), (roadY(c.z + 30) - roadY(c.z - 30)) / 60); u.uH.value = renderer.domElement.height; }
+  }
+  if (cabin && car) {                                       // the light in the car: in the dark when you sit in it or a door is open
+    const u = car.userData, open = (u.openings || []).some((p) => p.kind === "door" && p.a > 0.05), dark = TIMES[hourNow()]?.lights || tunnelAt(state.z, 0), want = settings.cabin === "off" ? 0 : settings.cabin === "on" || (dark && (open || state.cam === "cockpit" && !state.photo)) ? 1 : 0;
+    cabin.intensity += (want * (state.cam === "cockpit" ? 0.35 : 1.1) - cabin.intensity) * Math.min(1, dt * 4 + 0.02);
+    if (cabin.intensity > 0.002 && u.body) { cabin.position.copy(u.eye || cabinAt.set(-0.36, u.height * 0.83, u.length * 0.06)); cabin.position.x = 0; cabin.position.y += 0.1; cabin.position.z -= 0.12; u.body.localToWorld(cabin.position); }
+  }
+}
+const cabinAt = new THREE.Vector3();
 function setLens(on) {
   fxOn = on;
   // On screen the fog is mixed after the film curve; inside the lens finish it is mixed before it.
@@ -1368,9 +1496,13 @@ function initWorldMaterials() {
                                                color: "#b8b8b8", normalScale: new THREE.Vector2(0.8, 0.8) });
   // Real roads are not one even grey: tyres polish two darker tracks in each lane, oil drips down the middle of it,
   // crews leave darker repair patches, and dust collects at the edges. The road texture is 5 m across (uv.x * 5 = metres from centre).
+  wetRoad.u.uMarks.value = roadMarks(); initSigns();
   mats.road.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, wetRoad.u);
+    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vRoad;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvRoad = (modelMatrix * vec4(position, 1.0)).xyz;");
     sh.fragmentShader = sh.fragmentShader
       .replace("#include <common>", `#include <common>
+        uniform sampler2D uRefl, uMarks; uniform mat4 uReflM; uniform float uReflOn, uWater; varying vec3 vRoad;
         float rh(float n) { return fract(sin(n * 91.345) * 47453.21); }`)
       .replace("#include <map_fragment>", `#include <map_fragment>
         float lat = vMapUv.x * 5.0, along = vMapUv.y * 5.0, al = abs(lat);
@@ -1382,9 +1514,29 @@ function initWorldMaterials() {
         float patchOn = step(0.86, rh(slab * 2.0 + lane)) * step(abs(fract(along / 9.0) - 0.5), 0.27) * step(0.2, inLane) * step(inLane, 3.4) * step(al, 11.0);
         float wash = 0.88 + 0.24 * texture2D(map, vMapUv * 0.071 + 0.31).g;       // slow light/dark wash over hundreds of metres
         diffuseColor.rgb *= wash * (1.0 - 0.16 * tracks - 0.08 * drip - 0.28 * patchOn);
-        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.18, 1.12, 1.02) + 0.02, edge * 0.6);`)
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.18, 1.12, 1.02) + 0.02, edge * 0.6);
+        // cracks and stains, and water: it lies in the hollows and in the wheel tracks, with damp tarmac round it
+        vec2 rp = vec2(lat, along);
+        float hollow = texture2D(uMarks, rp / 34.0).r * 0.62 + texture2D(uMarks, rp.yx / 13.0 + 0.4).r * 0.38 + tracks * 0.035 + edge * 0.05;
+        float cracks = texture2D(uMarks, rp / 11.0).g * smoothstep(0.42, 0.62, texture2D(uMarks, rp / 71.0 + 0.2).b);
+        float stain = texture2D(uMarks, rp / 17.0).b;
+        float level = mix(0.9, 0.44, uWater);
+        float puddle = smoothstep(level, level + 0.035, hollow) * step(0.01, uWater), damp = smoothstep(level - 0.2, level, hollow) * step(0.01, uWater);
+        diffuseColor.rgb *= (0.84 + 0.32 * stain) * (1.0 - 0.6 * cracks * (1.0 - puddle)) * (1.0 - 0.3 * damp) * (1.0 - 0.45 * puddle);`)
       .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>
-        roughnessFactor *= 1.0 - 0.22 * tracks - 0.12 * patchOn;`);
+        roughnessFactor *= 1.0 - 0.22 * tracks - 0.12 * patchOn;
+        roughnessFactor = mix(roughnessFactor * (1.0 - 0.45 * damp), 0.07, puddle);`)
+      .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\n        vec3 bumpy = normal; normal = normalize(mix(normal, nonPerturbedNormal, puddle * 0.97));")
+      .replace("#include <opaque_fragment>", `{
+          vec4 mp = uReflM * vec4(vRoad, 1.0); vec2 muv = mp.xy / max(mp.w, 0.001) + (bumpy - nonPerturbedNormal).xy * vec2(0.012, 0.03) * (0.15 + damp) * (1.0 - 0.88 * puddle);
+          float facing = 1.0 - clamp(dot(normalize(vViewPosition), nonPerturbedNormal), 0.0, 1.0), away = length(vViewPosition);
+          float show = 0.1 + 0.9 * pow(facing, 2.4);
+          float amount = uReflOn * step(0.0, mp.w) * show * (puddle * 0.95 + (damp - damp * puddle) * 0.3) * (1.0 - 0.75 * smoothstep(45.0, 150.0, away));
+          vec3 mirrored = textureLod(uRefl, clamp(muv, 0.002, 0.998), mix(3.2, 0.0, puddle)).rgb;
+          if (amount > 0.0) outgoingLight = mix(outgoingLight, clamp(mirrored, 0.0, 30.0), clamp(amount, 0.0, 1.0));
+          outgoingLight = min(outgoingLight, vec3(24.0));          // the sun's glint in still water would be brighter than the picture can hold
+        }
+        #include <opaque_fragment>`);
   };
   mats.shoulder = new THREE.MeshStandardMaterial({ map: T.aerial_rocks_02_diff, normalMap: T.aerial_rocks_02_nor, color: "#a89a86",
                                                    roughness: 1, polygonOffset: true, polygonOffsetFactor: -1 });
@@ -1489,8 +1641,8 @@ function terrainMaterial() {
                                  nG: { value: groundTex.aerial_grass_rock_nor }, nR: { value: groundTex.aerial_rocks_02_nor }, nS: { value: groundTex.coast_sand_01_nor },
                                  rG: { value: groundTex.aerial_grass_rock_rough }, rR: { value: groundTex.aerial_rocks_02_rough }, rS: { value: groundTex.coast_sand_01_rough } });
     sh.vertexShader = sh.vertexShader
-      .replace("#include <common>", "#include <common>\nattribute vec3 splat; attribute float snow; varying vec3 vSplat; varying vec3 vWPos; varying float vSnow;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvSplat = splat; vSnow = snow; vWPos = (modelMatrix * vec4(position, 1.0)).xyz;");
+      .replace("#include <common>", "#include <common>\nattribute vec3 splat; attribute float snow, relief; uniform sampler2D tR; varying vec3 vSplat; varying vec3 vWPos; varying float vSnow;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvSplat = splat; vSnow = snow; vec2 dp = (modelMatrix * vec4(position, 1.0)).xz;\ntransformed.y += relief * dot(textureLod(tR, dp / 37.0, 3.0).rgb, vec3(1.4));      // displacement: the rock picture itself pushes the crags out\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;");
     sh.fragmentShader = sh.fragmentShader
       .replace("#include <common>", `#include <common>
         uniform sampler2D tG, tR, tS, nG, nR, nS, rG, rR, rS; uniform float uSnowAll; varying vec3 vSplat; varying vec3 vWPos; varying float vSnow;
@@ -1504,6 +1656,11 @@ function terrainMaterial() {
         float k = smoothstep(0.25, 0.75, dot(texture2D(tR, p / 97.0).rgb, vec3(0.333)));
         vec3 g = two(tG, p / 8.0, k).rgb * (0.65 + 0.7 * big);
         vec3 r = two(tR, p / 11.0, k).rgb;
+        vec3 side3 = pow(abs(normalize((vec4(vNormal, 0.0) * viewMatrix).xyz)), vec3(4.0)); side3 /= side3.x + side3.y + side3.z;      // triplanar: cliffs take the picture from the side, so it never smears down them
+        float cliff = smoothstep(0.06, 0.3, 1.0 - side3.y) * step(0.02, w.y);
+        vec3 nSide = vec3(0.0);
+        if (cliff > 0.0) { vec3 rx = texture2D(tR, vWPos.zy / 11.0).rgb, rz = texture2D(tR, vWPos.xy / 11.0).rgb; r = mix(r, r * side3.y + rx * side3.x + rz * side3.z, cliff);
+          vec2 ax = texture2D(nR, vWPos.zy / 11.0).xy * 2.0 - 1.0, az = texture2D(nR, vWPos.xy / 11.0).xy * 2.0 - 1.0; nSide = (vec3(0.0, ax.y, ax.x) * side3.x + vec3(az.x, az.y, 0.0) * side3.z) * cliff * w.y; }
         vec3 s = two(tS, p / 5.0, k).rgb;
         diffuseColor.rgb *= g * w.x + r * w.y + s * w.z;
         float snowCover = smoothstep(0.05, 0.6, max(vSnow, uSnowAll) * (0.75 + 0.5 * dot(s, vec3(0.333))));   // the sand photo's grain breaks the snow up
@@ -1514,7 +1671,7 @@ function terrainMaterial() {
       .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
         {                                                    // the photo's own bumps, laid along the ground (it faces up)
           vec3 nw = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
-          nw = normalize(nw + vec3(tn.x, 0.0, -tn.y) * 0.9);
+          nw = normalize(nw + vec3(tn.x, 0.0, -tn.y) * 0.9 * (1.0 - cliff * w.y * (1.0 - side3.y)) + nSide * 0.9);
           normal = normalize((viewMatrix * vec4(nw, 0.0)).xyz);
         }`);
   };
@@ -1582,6 +1739,8 @@ function buildImpostors() {
     geo.setIndex(idx);
     const mat = new THREE.MeshBasicMaterial({ map: rt.texture, alphaTest: 0.45, side: THREE.DoubleSide });
     mat.onBeforeCompile = (sh) => {                       // tree tops sway, harder in a gale
+      // mist only pales a far tree so far: fully faded it would stand white against the dark hills behind it
+      sh.fragmentShader = sh.fragmentShader.replace("#include <fog_fragment>", THREE.ShaderChunk.fog_fragment.replace("gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );", "gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, min( fogFactor, 0.4 ) );"));
       sh.uniforms.uWind = mats.grass.userData.time; sh.uniforms.uGust = mats.grass.userData.gust;
       sh.vertexShader = "uniform float uWind, uGust;\n" + sh.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
         vec2 at = vec2(instanceMatrix[3].x, instanceMatrix[3].z);
@@ -1700,6 +1859,118 @@ function ribbon(z0, z1, a, b, lift, keep, step = 2) {
 }
 
 
+/* Wet road: puddles lie in the hollows of the tarmac and mirror what stands behind them. The world is drawn a second time
+   from below the road, as in a real mirror, at a smaller size and every second frame; each point of the road then finds its own
+   place in that picture, so it stays right in between. */
+// too low beside the road to show in a puddle: left out of the mirrored picture, which saves about half its work
+const LEANS = new Set(["rock", "boulder", "log", "stump"]), leanQ = new THREE.Quaternion(), leanV = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
+const LOW_LYING = new Set(["rock", "boulder", "log", "fern", "wildflower", "moss", "succulent", "stump", "shrub2", "sapling"]);
+const wetRoad = { show: 0, rt: null, cam: null, turn: 0, u: { uRefl: { value: null }, uReflM: { value: new THREE.Matrix4() }, uReflOn: { value: 0 }, uWater: { value: 0 }, uMarks: { value: null } } };
+const mirrorsRoad = () => inspect.on || settings.reflections && !LOW_MEM && (settings.quality === "high" || settings.quality === "ultra");
+/** One tiling picture holding everything uneven about the road: hollows where water stays (red), cracks (green) and stains (blue). */
+function roadMarks() {
+  const S = 512, a = new Uint8Array(S * S * 4), h = (x, y, s) => { const n = Math.sin(x * 127.1 + y * 311.7 + s * 74.7) * 43758.5453; return n - Math.floor(n); };
+  const noise = (u, v, n, s) => { const x = u * n, y = v * n, xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi, p = fx * fx * (3 - 2 * fx), q = fy * fy * (3 - 2 * fy), g = (i, j) => h(mod(xi + i, n), mod(yi + j, n), s); return (g(0, 0) * (1 - p) + g(1, 0) * p) * (1 - q) + (g(0, 1) * (1 - p) + g(1, 1) * p) * q; };
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const u = x / S, v = y / S, i = (y * S + x) * 4;
+    a[i] = 255 * (noise(u, v, 4, 1) * 0.5 + noise(u, v, 9, 2) * 0.27 + noise(u, v, 21, 3) * 0.15 + noise(u, v, 47, 4) * 0.08);
+    a[i + 2] = 255 * (noise(u, v, 6, 5) * 0.55 + noise(u, v, 17, 6) * 0.3 + noise(u, v, 60, 7) * 0.15); a[i + 3] = 255;
+  }
+  const c = document.createElement("canvas"); c.width = c.height = S;                    // cracks: thin wandering lines that branch
+  const g = c.getContext("2d"), r = rng(77); g.fillStyle = "#000"; g.fillRect(0, 0, S, S); g.lineCap = "round";
+  const crack = (x, y, dir, len, wd) => {
+    for (let k = 0; k < len; k++) {
+      const nx = x + Math.cos(dir) * 5, ny = y + Math.sin(dir) * 5;
+      g.strokeStyle = `rgba(255,255,255,${0.5 + r() * 0.5})`; g.lineWidth = wd * (1 - k / len * 0.6);
+      for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) { if (Math.abs(x + ox - S / 2) > S || Math.abs(y + oy - S / 2) > S) continue; g.beginPath(); g.moveTo(x + ox, y + oy); g.lineTo(nx + ox, ny + oy); g.stroke(); }
+      x = nx; y = ny; dir += (r() - 0.5) * 0.9;
+      if (r() < 0.06 && wd > 0.7) crack(x, y, dir + (r() < 0.5 ? -1 : 1) * (0.7 + r() * 0.7), Math.round(len * 0.45), wd * 0.65);
+    }
+  };
+  for (let k = 0; k < 13; k++) crack(r() * S, r() * S, r() * 6.28, 24 + r() * 46, 1 + r() * 1.3);
+  const px = g.getImageData(0, 0, S, S).data;
+  for (let i = 0; i < S * S; i++) a[i * 4 + 1] = px[i * 4];
+  const t = new THREE.DataTexture(a, S, S); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true;
+  return t;
+}
+function initWetRoad() {
+  wetRoad.rt = new THREE.WebGLRenderTarget(640, 320, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+  wetRoad.cam = new THREE.PerspectiveCamera();
+  wetRoad.u.uRefl.value = wetRoad.rt.texture;
+}
+const vA = new THREE.Vector3(), vB = new THREE.Vector3(), vN = new THREE.Vector3(), vP = new THREE.Vector3(), mR = new THREE.Matrix4(), mirrorPlane = new THREE.Plane(), clipV = new THREE.Vector4(), qV = new THREE.Vector4();
+function updateWetRoad() {
+  const on = mirrorsRoad() && wetRoad.u.uWater.value > 0.02 && !tunnelAt(state.z, 10);
+  wetRoad.show += ((on && wetRoad.drawn ? (inspect.on ? 1.9 : 1.15) : 0) - wetRoad.show) * 0.12;
+  if (!on) return;
+  wetRoad.turn = (wetRoad.turn + 1) % (perf.fpsShown && perf.fpsShown < 24 ? (perf.fpsShown < 12 ? 6 : 4) : 2);         // a slow device draws it less often
+  if (wetRoad.turn && wetRoad.drawn) return;
+  // the road's own slope where you are looking: about 14 m ahead of the camera
+  camera.updateMatrixWorld();
+  camera.getWorldDirection(vA);
+  const z = state.z + (inspect.on ? 0 : (vA.z > 0 ? 1 : -1) * 3), dz = inspect.on ? 3 : 8;
+  vP.set(roadX(z), roadY(z) + 0.03, z);
+  vA.set(roadX(z - dz) - roadX(z + dz), roadY(z - dz) - roadY(z + dz), -2 * dz).normalize();
+  vB.set(-vA.z, 0, vA.x); vN.crossVectors(vB, vA).normalize(); if (vN.y < 0) vN.negate();
+  const eye = vA.copy(vP).sub(camera.position); if (eye.dot(vN) > 0) return;                     // the camera is under the road's plane
+  const c = wetRoad.cam; mR.extractRotation(camera.matrixWorld);
+  eye.reflect(vN).negate().add(vP); c.position.copy(eye);
+  vB.set(0, 0, -1).applyMatrix4(mR).add(camera.position); vB.subVectors(vP, vB).reflect(vN).negate().add(vP);
+  c.up.set(0, 1, 0).applyMatrix4(mR).reflect(vN); c.lookAt(vB);
+  c.near = camera.near; c.far = camera.far; c.updateMatrixWorld(); c.projectionMatrix.copy(camera.projectionMatrix);
+  wetRoad.u.uReflM.value.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(c.projectionMatrix).multiply(c.matrixWorldInverse);
+  // nothing below the road may show in it: the near side of the view is laid along the road
+  mirrorPlane.setFromNormalAndCoplanarPoint(vN, vP).applyMatrix4(c.matrixWorldInverse);
+  clipV.set(mirrorPlane.normal.x, mirrorPlane.normal.y, mirrorPlane.normal.z, mirrorPlane.constant);
+  const e = c.projectionMatrix.elements;
+  qV.set((Math.sign(clipV.x) + e[8]) / e[0], (Math.sign(clipV.y) + e[9]) / e[5], -1, (1 + e[10]) / e[14]);
+  clipV.multiplyScalar(2 / clipV.dot(qV));
+  e[2] = clipV.x; e[6] = clipV.y; e[10] = clipV.z + 1; e[14] = clipV.w;
+  c.projectionMatrixInverse.copy(c.projectionMatrix).invert();
+  const auto = renderer.shadowMap.autoUpdate, was = renderer.getRenderTarget(), roads = [];
+  scene.traverse((o) => { if (o.userData.roadFlat && o.visible) { o.visible = false; roads.push(o); } });
+  renderer.shadowMap.autoUpdate = false; renderer.setRenderTarget(wetRoad.rt); renderer.clear(); renderer.render(scene, c); renderer.setRenderTarget(was); renderer.shadowMap.autoUpdate = auto;
+  for (const o of roads) o.visible = true;
+  wetRoad.drawn = true;
+}
+
+/* Signs at the bends: black and amber arrows round the outside of a sharp curve, and a warning triangle before it. */
+const bend = (z) => (roadX(z - 6) - 2 * roadX(z) + roadX(z + 6)) / 36;
+const SHARP = 0.0043;
+function initSigns() {
+  const pic = (w, h, draw) => { const c = document.createElement("canvas"); c.width = w; c.height = h; draw(c.getContext("2d")); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
+  const arrow = (flip) => pic(128, 128, (g) => { if (flip) { g.translate(128, 0); g.scale(-1, 1); } g.fillStyle = "#0d0e10"; g.fillRect(0, 0, 128, 128); g.fillStyle = "#f5b21c"; g.beginPath(); for (const [x, y] of [[26, 16], [62, 16], [104, 64], [62, 112], [26, 112], [68, 64]]) g.lineTo(x, y); g.fill(); g.strokeStyle = "#f5b21c"; g.lineWidth = 5; g.strokeRect(3, 3, 122, 122); });
+  const warn = pic(256, 256, (g) => {
+    g.beginPath(); g.moveTo(128, 14); g.lineTo(246, 226); g.lineTo(10, 226); g.closePath(); g.lineJoin = "round"; g.lineWidth = 16; g.strokeStyle = "#c8201c"; g.stroke(); g.fillStyle = "#c8201c"; g.fill();
+    g.beginPath(); g.moveTo(128, 58); g.lineTo(208, 204); g.lineTo(48, 204); g.closePath(); g.fillStyle = "#f6f4ee"; g.fill();
+    g.strokeStyle = "#111"; g.lineWidth = 13; g.lineCap = "butt"; g.beginPath(); g.moveTo(112, 192); g.bezierCurveTo(112, 150, 146, 158, 140, 116); g.stroke(); g.fillStyle = "#111"; g.beginPath(); g.moveTo(136, 84); g.lineTo(122, 120); g.lineTo(160, 116); g.fill();
+  });
+  const face = (map, o = {}) => new THREE.MeshStandardMaterial({ map, roughness: 0.5, emissive: "#ffffff", emissiveMap: map, emissiveIntensity: 0.07, ...o });
+  mats.signR = face(arrow(false)); mats.signL = face(arrow(true)); mats.signWarn = face(warn, { alphaTest: 0.5, side: THREE.DoubleSide });
+  geos.signPost = new THREE.CylinderGeometry(0.035, 0.035, 1.9, 6).translate(0, 0.95, 0);
+  geos.signFace = new THREE.BoxGeometry(0.78, 0.78, 0.03).translate(0, 1.55, 0.05);
+  geos.signTri = new THREE.PlaneGeometry(1.15, 1.15).translate(0, 2.05, 0.05);
+}
+function buildSigns(group, z0, z1) {
+  const spots = { signR: [], signL: [], signWarn: [] };
+  for (let z = z0; z > z1; z -= 22) {
+    const b = bend(z); if (Math.abs(b) < SHARP || tunnelAt(z, 20)) continue;
+    spots[b > 0 ? "signR" : "signL"].push([z, b > 0 ? -1 : 1]);                       // on the outside, pointing the way the road goes
+    if (Math.abs(bend(z + 22)) < SHARP) { const at = z + 75; if (!tunnelAt(at, 20)) spots.signWarn.push([at, 1]); }
+  }
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
+  const all = Object.values(spots).flat(); if (!all.length) return;
+  const put = (geo, mat, list) => {
+    if (!list.length) return;
+    const im = new THREE.InstancedMesh(geo, mat, list.length);
+    list.forEach(([z, side], i) => { const yaw = roadYaw(z), a = side * (RAIL + 0.75); im.setMatrixAt(i, m.compose(new THREE.Vector3(roadX(z) + Math.cos(yaw) * a, roadY(z) - 0.1, z - Math.sin(yaw) * a), q.setFromAxisAngle(up, yaw - side * 0.12), one)); });
+    im.castShadow = true; im.computeBoundingSphere(); group.add(im);
+  };
+  put(geos.signPost, mats.iron, all);
+  for (const k of ["signR", "signL"]) put(geos.signFace, mats[k], spots[k]);
+  put(geos.signTri, mats.signWarn, spots.signWarn);
+}
+
 /* Iron crash barriers along both edges of the whole road: a W-shaped beam on posts. */
 function buildRails(group, z0, z1) {
   const shape = [[0.07, 0.42], [-0.02, 0.48], [-0.02, 0.54], [0.07, 0.6], [-0.02, 0.66], [-0.02, 0.72], [0.07, 0.78]], pos = [], idx = [];
@@ -1795,6 +2066,7 @@ function buildTunnel(group, zMid) {
   group.add(lamp, shade, glow);
 }
 
+const groundAt = ground;
 function buildChunk(i) {
   const group = new THREE.Group();
   // Solid things the car can't drive through (circles {x,z,r} and boxes {x,z,hw,hd,yaw}), and sights Journey looks for.
@@ -1805,18 +2077,19 @@ function buildChunk(i) {
     c.r = Math.min(c.r, off - 2.5);
     if (c.r >= 0.2) solid.push(c);
   };
-  const z0 = -i * CHUNK, z1 = -(i + 1) * CHUNK, zMid = (z0 + z1) / 2, midX = roadX(zMid);
+  const z0 = -i * CHUNK, z1 = -(i + 1) * CHUNK, zMid = (z0 + z1) / 2, midX = landMid(zMid);
   const r = rng(i * 31 + 7);
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), v = new THREE.Vector3(), col = new THREE.Color();
 
   // Terrain
-  const W = 640, tg = new THREE.PlaneGeometry(W, CHUNK, 96, 34).rotateX(-Math.PI / 2);
-  const p = tg.attributes.position, colors = [], splat = [], snowA = [];
+  const tg = new THREE.PlaneGeometry(LAND_W, CHUNK, LAND_NX, LAND_NZ).rotateX(-Math.PI / 2);
+  const p = tg.attributes.position, colors = [], splat = [], snowA = [], reliefs = [];
   const tint = new THREE.Color(), dryTint = new THREE.Color("#d8c08a");
   for (let k = 0; k < p.count; k++) {
-    const x = p.getX(k) + midX, z = p.getZ(k) + zMid, h = ground(x, z);
+    const x = p.getX(k) + midX, z = p.getZ(k) + zMid, h = groundAt(x, z);
     p.setXYZ(k, x, h, z);
   }
+  const gridY = (a, b) => p.getY(b * (LAND_NX + 1) + a), ground = (x, z) => (z > z0 || z < z1 ? landAt(x, z) : onGrid(gridY, x, z, midX, zMid));      // from here on: the land as drawn
   tg.computeVertexNormals();
   const nrm = tg.attributes.normal;
   for (let k = 0; k < p.count; k++) {
@@ -1825,6 +2098,7 @@ function buildChunk(i) {
     const sand = Math.min(1 - rock * 0.6, Math.max(smooth(-1.2, -3.5, rel), P(z, "sandy")));                // shores; whole deserts
     const grass = Math.max(0, 1 - sand - rock);
     splat.push(grass, rock, sand);
+    reliefs.push(smooth(0.35, 0.9, rock / Math.max(1e-3, grass + rock + sand)) * smooth(26, 60, Math.abs(x - roadX(z)) / wide(z)) * smooth(0, 18, Math.min(z0 - z, z - z1)) * 2.2);
     const lt = P3(z, "tint");
     tint.setRGB(1, 1, 1).lerp(dryTint, smooth(-2, 16, rel) * 0.35 * (0.5 + 0.5 * Math.sin(x * 0.02 + z * 0.013)));   // drier, yellower grass up the hills
     colors.push(tint.r * lt[0], tint.g * lt[1], tint.b * lt[2]);
@@ -1832,6 +2106,7 @@ function buildChunk(i) {
   }
   tg.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
   tg.setAttribute("splat", new THREE.Float32BufferAttribute(splat, 3));
+  tg.setAttribute("relief", new THREE.Float32BufferAttribute(reliefs, 1));
   tg.setAttribute("snow", new THREE.Float32BufferAttribute(snowA, 1));
   const terrain = new THREE.Mesh(tg, mats.terrain);
   terrain.receiveShadow = true;
@@ -1848,9 +2123,9 @@ function buildChunk(i) {
       if (rel < -1.0 || rel > 20 || inHill(x, z)) continue;                                                // shore, lake, sea, high rock
       if (Math.abs(ground(x + 1.5, z) - h) > 0.9 || Math.abs(ground(x, z + 1.5) - h) > 0.9) continue;   // too steep
       if (P(z, "village") > 0.5 && off > 9) continue;                                      // gardens stop at the houses
-      const sc = 0.7 + r() * 0.8;
+      const sc = 0.7 + r() * 0.8, low = off > RAIL && off < FENCE + 14 ? 0.36 : 1;                          // kept short where the animals walk, so they can be seen
       q.setFromAxisAngle(v.set(0, 1, 0), r() * Math.PI * 2);
-      m4.compose(v.set(x, h - 0.03, z), q, s.set(sc, sc * (0.8 + r() * 0.5), sc));
+      m4.compose(v.set(x, h - 0.03, z), q, s.set(sc * (low < 1 ? 0.7 : 1), sc * (0.8 + r() * 0.5) * low, sc * (low < 1 ? 0.7 : 1)));
       grass.setMatrixAt(n, m4);
       const gh = P3(z, "grassHSL");
       col.setHSL(gh[0] + r() * 0.06, gh[1] + r() * 0.2, gh[2] + r() * 0.25);
@@ -1859,14 +2134,16 @@ function buildChunk(i) {
     grass.count = Math.round(n * Math.min(1, share));
     grass.receiveShadow = true;
     grass.frustumCulled = false;
+    grass.layers.set(1);                          // seen by the main view and the mirror only, not in small reflections
     group.add(grass);
     group.userData.grass = grass;
   }
 
   // Road with edge lines and centre dashes
   const road = new THREE.Mesh(ribbon(z0, z1, -ROAD_W / 2, ROAD_W / 2, 0.02), mats.road);
-  road.receiveShadow = true;
+  road.receiveShadow = true; road.userData.roadFlat = true;
   group.add(road);
+  buildSigns(group, z0, z1);
   const shoulderMat = mats.shoulder.clone();        // gravel in this landscape's colour: red dust in the desert, snow on the pass
   shoulderMat.color.multiply(new THREE.Color(...P3(zMid, "shoulder")));
   shoulderMat.userData.chunkOwned = true;
@@ -1886,9 +2163,14 @@ function buildChunk(i) {
   if (tunnelIn(i)) buildTunnel(group, zMid);
 
   // Lake (left) and sea (right)
-  if (maxP(z0, z1, "lakeL") > 0) group.add(new THREE.Mesh(ribbon(z0, z1, -900, -ROAD_W / 2 - 3.7, -3, null, 10), mats.water));
-  if (maxP(z0, z1, "seaR") > 0) group.add(new THREE.Mesh(ribbon(z0, z1, ROAD_W / 2 + 3.7, 1200, -4, null, 10), mats.water));
-  if (maxP(z0, z1, "seaL") > 0) group.add(new THREE.Mesh(ribbon(z0, z1, -1200, -ROAD_W / 2 - 3.7, -4, null, 10), mats.water));
+  const addWater = (side, far, lift) => {
+    const at = (z) => { const dx = roadX(z - 0.5) - roadX(z + 0.5), len = Math.hypot(dx, 1); return { x: roadX(z), y: roadY(z), nx: 1 / len, nz: dx / len }; };
+    const sheet = new THREE.Mesh(waterSheet(z0, z1, side, ROAD_W / 2 + 3.7, far, lift, at, (x, z, y) => (Math.abs(x - midX) > LAND_W / 2 - 8 ? 9 : y - ground(x, Math.min(z0, Math.max(z1, z))))), mats.water);
+    sheet.renderOrder = -0.5; group.add(sheet);
+  };
+  if (maxP(z0, z1, "lakeL") > 0) addWater(-1, 900, -3);
+  if (maxP(z0, z1, "seaR") > 0) addWater(1, 1200, -4);
+  if (maxP(z0, z1, "seaL") > 0) addWater(-1, 1200, -4);
 
   const village = maxP(z0, z1, "village");
   const underwater = (x, z) => inHill(x, z) || ground(x, z) < roadY(z) - 2.6;      // nothing grows or stands there (nor inside a tunnel's hill)
@@ -1971,6 +2253,10 @@ function buildChunk(i) {
     const age = Math.pow(r(), small ? 1.6 : 0.8), sc = 0.45 + age * 1.15, stretch = 0.75 + r() * 0.6, broad = 0.85 + r() * 0.4;
     const turn = r() * Math.PI, shade = r(), pick = cardFor(z);
     q.setFromEuler(new THREE.Euler((r() - 0.5) * 0.08, turn, (r() - 0.5) * 0.08));
+    if (!small) {                                               // no branch over the tarmac
+      const g = kinds[pick].geo; if (!g.boundingBox) g.computeBoundingBox();
+      const need = RAIL + 0.5 + g.boundingBox.max.x * sc * broad; if (Math.abs(across(x, z)) < need) x = roadX(z) + Math.sign(across(x, z)) * wide(z) * need;
+    }
     (small ? perFar : perTree)[pick].push([new THREE.Matrix4().compose(new THREE.Vector3(x, ground(x, z) - 0.3, z), q.clone(), new THREE.Vector3(sc * broad, sc * stretch, sc * broad)), shade]);
     addSolid({ x, z, r: 0.3 + 0.2 * sc * broad });                  // its trunk
   };
@@ -2011,13 +2297,21 @@ function buildChunk(i) {
     if (!list || n <= 0) return;
     const per = list.map(() => []);
     for (let t = 0; t < n; t++) {
-      const z = z0 - r() * CHUNK, coin = r() < 0.5 ? -1 : 1, d = near + Math.pow(r(), 1.4) * (far - near);
+      const z = z0 - r() * CHUNK, coin = r() < 0.5 ? -1 : 1; let d = near + Math.pow(r(), 1.4) * (far - near);
       const side = opts.seaSide ? (P(z, "seaR") >= P(z, "seaL") ? (P(z, "seaL") > 0.5 ? coin : 1) : -1) : coin;
-      const x = roadX(z) + side * wide(z) * (ROAD_W / 2 + d), sc = lo + r() * (hi - lo), pick = Math.floor(r() * list.length);
+      const sc = lo + r() * (hi - lo), pick = Math.floor(r() * list.length), reach = pieceRadius(list[pick]) * sc;
+      d = Math.max(d, RAIL - ROAD_W / 2 + 0.2 + reach);                                        // everything stays wholly behind the barrier, tree crowns too
+      const x = roadX(z) + side * wide(z) * (ROAD_W / 2 + d);
       const yaw = opts.alongRoad ? roadYaw(z) + Math.PI / 2 + (r() - 0.5) * 0.4 + (coin > 0 ? Math.PI : 0) : r() * Math.PI * 2;   // long cliffs run beside the road
       q.setFromEuler(new THREE.Euler((r() - 0.5) * tilt, yaw, (r() - 0.5) * tilt));
       if ((!opts.wet && underwater(x, z)) || inSquare(x, z)) continue;
-      const y = opts.wet ? Math.max(ground(x, z), roadY(z) - 4) : ground(x, z);
+      let y = opts.wet ? Math.max(ground(x, z), roadY(z) - 4) : ground(x, z);
+      if (LEANS.has(kind)) {                                  // on a slope a stone lies with the slope and is bedded in, or its lower half would hang in the air
+        const rad = Math.max(1, pieceRadius(list[pick]) * sc * 0.7), gx = (ground(x + rad, z) - ground(x - rad, z)) / (2 * rad), gz = (ground(x, z + rad) - ground(x, z - rad)) / (2 * rad), steep = Math.min(1.5, Math.hypot(gx, gz));
+        if (steep > 0.75) continue;                           // too steep for a loose stone to lie on
+        if (steep > 0.08) { q.premultiply(leanQ.setFromUnitVectors(UP, leanV.set(-gx, 1, -gz).normalize())); }
+      }
+      if (ROCKY_KINDS.has(kind)) y -= overhang(list[pick], x, y, z, q, sc, opts.wet ? (a, b) => Math.max(ground(a, b), roadY(b) - 4) : ground);
       per[pick].push([new THREE.Matrix4().compose(new THREE.Vector3(x, y - sink * sc, z), q.clone(), new THREE.Vector3(sc, sc, sc)), opts.tint ? P3(z, opts.tint) : null]);
       const cr = colliderRadius(kind, list[pick], sc);
       if (cr) addSolid({ x, z, r: cr });
@@ -2028,6 +2322,7 @@ function buildChunk(i) {
         const im = new THREE.InstancedMesh(part.geo, part.mat, per[k].length);
         per[k].forEach(([mm, tint], j) => { im.setMatrixAt(j, mm); if (tint) im.setColorAt(j, col.setRGB(...tint)); });
         im.computeBoundingSphere();
+        if (LOW_LYING.has(kind)) im.layers.set(1);
         im.castShadow = FULL_DETAIL || !HEAVY.has(kind);   // the laptop version skips shadows from the heaviest models
         im.receiveShadow = true;
         into.add(im);
@@ -2134,16 +2429,17 @@ function buildChunk(i) {
       for (let k = 0; k <= steps; k++) {
         const zz = z + dir * k * step, along = Math.atan2(roadX(zz + 1) - roadX(zz - 1), 2), half = rw * (1 - 0.6 * k / steps) / 2;
         const meander = Math.sin(k * 0.35 + z) * 2.5, cxx = roadX(zz) + side * (off + meander);
+        if (Math.abs(ground(cxx + half, zz) - ground(cxx - half, zz)) > half * 0.8) { ridx.length = Math.max(0, k - 1) * 6; break; }      // no river lies across a steep slope: it ends here
         for (const e of [-1, 1]) {
           const ex = cxx + e * half * Math.cos(along), ez = zz - e * half * Math.sin(along) * 0;
-          rpos.push(ex, ground(ex, ez) + 0.45, ez); ruv.push((e + 1) / 2, k * step / 6);   // a little above the land, which is coarser than this
+          rpos.push(ex, ground(ex, ez) + 0.45, ez); ruv.push((e + 1) / 2, k * step / 6);
         }
         if (k < steps) { const a0 = k * 2; ridx.push(a0, a0 + 2, a0 + 1, a0 + 1, a0 + 2, a0 + 3); }
       }
       const rg = new THREE.BufferGeometry();
       rg.setAttribute("position", new THREE.Float32BufferAttribute(rpos, 3)); rg.setAttribute("uv", new THREE.Float32BufferAttribute(ruv, 2));
       rg.setIndex(ridx); rg.computeVertexNormals();
-      group.add(new THREE.Mesh(rg, mats.riverBed), new THREE.Mesh(rg, mats.river));
+      if (ridx.length) group.add(new THREE.Mesh(rg, mats.riverBed), new THREE.Mesh(rg, mats.river));
       break;
     }
   }
@@ -2211,7 +2507,8 @@ function buildChunk(i) {
       const corners = [[hw, hd], [-hw, hd], [hw, -hd], [-hw, -hd]].map(([a1, b1]) => ground(x + a1 * ca + b1 * sa, z - a1 * sa + b1 * ca));
       const low = Math.min(...corners), high = Math.max(...corners);
       if (high - low > 6) continue;                                             // too steep to build on
-      m4.compose(s.set(x, low - 0.6, z), q, v.set(w, h + 0.6 + (high - low), d));
+      const foot = 0.8 + (high - low) * 0.4;                                     // how deep the walls go in: more on a slope
+      m4.compose(s.set(x, low - foot, z), q, v.set(w, h + foot + (high - low), d));
       solid.push({ x, z, hw: w / 2, hd: d / 2, yaw: roadYaw(z) + jitter });
       if (stone) stones.setMatrixAt(nS++, m4);
       else { walls.setMatrixAt(nW, m4); walls.setColorAt(nW, col.set(plaster[pick])); nW++; }
@@ -2229,8 +2526,9 @@ function buildChunk(i) {
     for (let z = z0 - 40; z > z1; z -= 70) {                     // a hydrant and a bench by the pavement every so often
       if (P(z, "village") < 0.6) continue;
       const side = r() < 0.5 ? -1 : 1, yaw = roadYaw(z) + (side > 0 ? -Math.PI / 2 : Math.PI / 2);
-      hydrants.push([roadX(z) + side * wide(z) * (ROAD_W / 2 + 2.6), roadY(z), z + 6, yaw, 1]);
-      benches.push([roadX(z) - side * wide(z) * (ROAD_W / 2 + 3.0), roadY(z), z - 10, yaw + Math.PI, 1]);
+      const zh = z + 6, zb = z - 10;                               // each measured from the road where it stands, or a bend would bring it onto the tarmac
+      hydrants.push([roadX(zh) + side * wide(zh) * (ROAD_W / 2 + 2.6), roadY(zh), zh, yaw, 1]);
+      benches.push([roadX(zb) - side * wide(zb) * (ROAD_W / 2 + 3.4), roadY(zb), zb, yaw + Math.PI, 1]);
     }
     props("hydrant", hydrants);
     props("bench", benches);
@@ -2271,9 +2569,24 @@ function pieceRadius(piece) {
     const b = new THREE.Box3();
     for (const pt of piece.parts) { pt.geo.computeBoundingBox(); b.union(pt.geo.boundingBox); }
     const sz = b.getSize(new THREE.Vector3());
-    piece.rXZ = Math.max(sz.x, sz.z) / 2;
+    piece.rXZ = Math.max(sz.x, sz.z) / 2; piece.tall = sz.y;
   }
   return piece.rXZ;
+}
+/** How far a stone must go down so that no part of its underside hangs clear of the land (its scan is uneven below). */
+const underV = new THREE.Vector3();
+function overhang(piece, x, y, z, q, sc, land) {
+  if (!piece.under) {                                         // the lowest point of the stone in each of 7 x 7 squares, seen from below
+    const R = pieceRadius(piece) * 1.001, low = new Map();
+    for (const { geo } of piece.parts) { const p = geo.attributes.position; for (let i = 0; i < p.count; i++) {
+      const X = p.getX(i), Y = p.getY(i), Z = p.getZ(i), k = Math.floor((X / R + 1) * 3.5) * 7 + Math.floor((Z / R + 1) * 3.5), at = low.get(k);
+      if (!at || Y < at[1]) low.set(k, [X, Y, Z]);
+    } }
+    piece.under = [...low.values()].filter((a) => a[1] < piece.tall * 0.45);
+  }
+  let gap = 0;
+  for (const [X, Y, Z] of piece.under) { underV.set(X * sc, Y * sc, Z * sc).applyQuaternion(q); gap = Math.max(gap, y + underV.y - land(x + underV.x, z + underV.z)); }
+  return Math.min(gap, piece.tall * sc * 0.6);
 }
 function colliderRadius(kind, piece, sc) {
   if (TREE_KINDS.has(kind)) return 0.35 + 0.12 * sc;          // the trunk, not the branches
@@ -2510,15 +2823,17 @@ const traffic = [];
 const laneAt = (t) => t.lane * (LANE + t.row * LANE_W);
 function initTraffic() {
   for (let i = 0; i < TRAFFIC_MODELS.length; i++) {
-    const t = { mesh: buildTrafficCar(i), lane: i % 2 ? 1 : -1, row: (i >> 1) % 3, speed: 0, z: 0, x: 0 };
+    const t = { model: TRAFFIC_MODELS[i], mesh: buildTrafficCar(i), lane: i % 2 ? 1 : -1, row: (i >> 1) % 3, speed: 0, z: 0, x: 0 };
     scene.add(t.mesh);
     traffic.push(t);
   }
   startTraffic();
 }
+/** 1 normal, a half when light, none on an empty road or in a time trial. */
+const trafficShare = () => (trial || race.on() || party.net.status === "on" || settings.traffic === "off" ? 0 : settings.traffic === "light" ? 0.5 : 1);
 function startTraffic() {
   sincePass = 99;
-  traffic.forEach((t, i) => { if (t.lane === 1) spawnTraffic(t, -(150 + i * 55)); else rest(t); });
+  traffic.forEach((t, i) => { if (t.lane === 1 && trafficShare() > (i % 4 ? 0.5 : 0)) spawnTraffic(t, state.z - (150 + i * 55)); else rest(t); });
 }
 /** Out of sight, waiting for its turn. */
 function rest(t) { if (t.wrecked) { t.wrecked = false; wreckLook(t.mesh, false); standUp(t); } t.idle = true; t.mesh.visible = false; t.speed = 0; }
@@ -2537,6 +2852,7 @@ const ONCOMING_FROM = 560;
 let sincePass = 99, nextGap = 12;
 function sendOncoming(dt) {
   sincePass += dt;
+  if (!trafficShare()) return;
   const you = state.speed * Math.cos(state.yaw - roadYaw(state.z)), eta = (d, v) => d / Math.max(5, you + v);
   let last = -sincePass;
   for (const t of traffic.filter((o) => o.lane === -1 && !o.idle && !o.wrecked && o.z < state.z).sort((a, b) => b.z - a.z)) {
@@ -2546,7 +2862,7 @@ function sendOncoming(dt) {
   }
   if (eta(ONCOMING_FROM, 15) - last < nextGap) return;
   const t = traffic.find((o) => o.lane === -1 && o.idle);
-  if (t) { spawnTraffic(t, state.z - ONCOMING_FROM); nextGap = 10.5 + Math.random() * 9; }
+  if (t) { spawnTraffic(t, state.z - ONCOMING_FROM); nextGap = (10.5 + Math.random() * 9) / trafficShare(); }
 }
 /** How much road is clear ahead of a traffic car in its own lane: to the next car, and to you if you're in its lane. */
 function laneGaps(t) {
@@ -2568,11 +2884,12 @@ function laneGaps(t) {
 function updateTraffic(dt) {
   sendOncoming(dt);
   for (const t of traffic) {
-    if (t.idle) continue;
+    if (t.idle || t.rival) continue;
+    let room = 22;
     if (t.wrecked) t.speed = 0;
     else {
       // drivers brake for whatever is ahead (about 0.6 g), then wait; they pull away gently once it's clear
-      const { cars, you } = laneGaps(t), gap = Math.min(cars, you);
+      const { cars, you } = laneGaps(t), gap = Math.min(cars, you); room = gap;
       const want = gap < 3 ? 0 : Math.min(t.cruise, Math.sqrt(2 * 6 * (gap - 3)));
       t.speed = want < t.speed ? Math.max(want, t.speed - 10 * dt) : Math.min(want, t.speed + 2.2 * dt);
       // never into the back of anything: cars going your way stop short of you, and every car stops short of the car ahead
@@ -2591,6 +2908,7 @@ function updateTraffic(dt) {
     t.x = roadX(t.z) + laneAt(t) * wide(t.z);
     t.mesh.position.set(t.x, roadY(t.z), t.z);
     t.mesh.rotation.y = yaw + (t.lane === 1 ? 0 : Math.PI);
+    t.mesh.userData.throwRoom?.(room);
     for (const w of t.mesh.userData.wheels) w.spin.rotation.x += (t.speed * dt) / t.mesh.userData.wheelR;
   }
 }
@@ -2611,7 +2929,7 @@ function checkCollisions(dt) {
     const wrongSide = across(state.x, state.z) < 0.6;   // your centre is near or over the middle line
     if (t.lane === -1 && wrongSide && closing > CRASH_SPEED && !state.wrecked && !t.wrecked) { wreckPlayer(); wreckTraffic(t); }
     else if (!state.wrecked && !t.wrecked && closing > 0.8 && bumpCooldown <= 0) {
-      damagePlayer(t.lane === 1 ? Math.min(0.25, 0.08 + closing / 60) : 0.1);
+      damagePlayer(t.rival ? Math.min(0.2, 0.02 + closing / 90) : t.lane === 1 ? Math.min(0.25, 0.08 + closing / 60) : 0.1);
       flashWarn(inputMode === "touch" ? "DENT · TAP FIX" : "DENT · K TO REPAIR", 1500); bumpCooldown = 1;
     }
     // separate them, the shorter way
@@ -2630,7 +2948,7 @@ function checkCollisions(dt) {
 /* =====================================================================
    Driving
    ===================================================================== */
-const state = { wrecked: false, damage: 0, x: 0, z: 0, y: 0, yaw: 0, speed: 0, slide: 0, steer: 0, dist: 0, time: 0, cam: "chase", paused: true, running: false, biome: -1, carIdx: 0, throttle: false, color: CAR_COLORS[0] };
+const state = { wrecked: false, damage: 0, x: 0, z: 0, y: 0, yaw: 0, speed: 0, slide: 0, steer: 0, dist: 0, time: 0, cam: "chase", paused: true, running: false, biome: -1, carIdx: 0, throttle: false, color: CAR_COLORS[0], finish: "" };
 const keys = new Set();
 
 function resetToRoad(atZ = state.z) {
@@ -2679,10 +2997,10 @@ function updateLamps() {
   const u = car.userData;
   if (!u.beam) return;
   // How dark it is: the time of day, heavy weather, or being inside a tunnel.
-  const want = Math.max({ late: 0.75, night: 1 }[settings.time] || 0, 0.75 * Math.min(1, Math.max(0, 1 - wx.sun)), tunnelAt(state.z) ? 0.8 : 0);
+  const want = Math.max({ late: 0.75, night: 1 }[hourNow()] || 0, 0.75 * Math.min(1, Math.max(0, 1 - wx.sun)), tunnelAt(state.z) ? 0.8 : 0);
   lamps.dark += (want - lamps.dark) * 0.05;
   setBeams(u, lamps.head && (lamps.high ? "high" : "low"), state.braking, lamps.dark); setGlow(lamps.dark);
-  for (const m of u.headMats) m.emissiveIntensity = lamps.head ? m.userData.on : 0;
+  for (const m of u.headMats) m.emissiveIntensity = lamps.head ? m.userData.on * (m.userData.head ? (lamps.high ? 5 : 3.6) : 1) : 0;
   if (lamps.blink === "left" || lamps.blink === "right") {           // self-cancel after the wheel comes back
     const dir = lamps.blink === "left" ? 1 : -1;
     if (state.steer * dir > 0.5) lamps.turned = true;
@@ -2742,7 +3060,7 @@ function physics(dt) {
     state.steer *= 0.9;
     state.x += -Math.sin(state.yaw) * state.speed * dt; state.z += -Math.cos(state.yaw) * state.speed * dt;
     state.time += dt;
-    const ty = onRoad ? roadY(state.z) : Math.max(roadY(state.z) - 3.4, ground(state.x, state.z) + 0.15);
+    const ty = onRoad ? roadY(state.z) : Math.max(roadY(state.z) - 3.4, landAt(state.x, state.z) + 0.15);
     state.y += (ty - state.y) * Math.min(1, dt * 12);
     box.rpm += (IDLE * 0.4 - box.rpm) * Math.min(1, dt * 3);
     return onRoad;
@@ -2770,7 +3088,8 @@ function physics(dt) {
   const yawRate = Math.sign(turnRate) * Math.min(Math.abs(turnRate), gripRate * (hand ? 1.6 : 1)) * Math.sign(state.speed);
   state.yaw += yawRate * dt;
   state.lat = yawRate * state.speed;                                                    // sideways pull, for body roll
-  const slideTarget = hand && Math.abs(state.speed) > 12 ? state.steer * 0.45 : 0;
+  const sport = settings.handling === "sport" && up && onRoad && state.speed > 13 ? state.steer * 0.2 * gasAmount / Math.max(0.6, wx.grip) : 0;       // Sport: the back steps out under power
+  const slideTarget = hand && Math.abs(state.speed) > 12 ? state.steer * 0.45 : sport;
   state.slide += (slideTarget - state.slide) * Math.min(1, dt * 4);
 
   state.x += -Math.sin(state.yaw) * state.speed * dt;
@@ -2778,13 +3097,13 @@ function physics(dt) {
   state.dist += Math.abs(state.speed) * dt; countOdometer(Math.abs(state.speed) * dt);
   state.time += dt;
 
-  const targetY = onRoad ? roadY(state.z) : Math.max(roadY(state.z) - 3.4, ground(state.x, state.z) + 0.15);
+  const targetY = onRoad ? roadY(state.z) : Math.max(roadY(state.z) - 3.4, landAt(state.x, state.z) + 0.15);
   state.y += (targetY - state.y) * Math.min(1, dt * 12);
   return onRoad;
 }
 
 function placeCar(dt) {
-  car.position.set(state.x, state.y, state.z);
+  car.position.set(state.x, state.y + 0.034, state.z);           // on top of the tarmac, which lies a little above the road's line
   car.rotation.y = state.yaw;
   const { body, wheels } = car.userData;
   if (car.userData.bodyY === undefined) car.userData.bodyY = body.position.y;
@@ -2797,7 +3116,7 @@ function placeCar(dt) {
   body.rotation.z += (Math.max(-0.05, Math.min(0.05, -(state.lat || 0) * 0.0035)) - body.rotation.z) * Math.min(1, dt * 5);   // about 2° of lean per g
   const fx = state.x - Math.sin(state.yaw) * 2, fz = state.z - Math.cos(state.yaw) * 2;
   const ahead = Math.abs(across(fx, fz)) < ROAD_W / 2 + 0.8 ? roadY(fz) : ground(fx, fz);
-  car.rotation.x = Math.max(-0.4, Math.min(0.4, Math.atan2(ahead - state.y, 2) * 0.8));
+  car.rotation.x = Math.max(-0.4, Math.min(0.4, Math.atan2(ahead - state.y, 2)));
   // The body dips under braking and squats under power, like real suspension.
   const accel = dt > 0 ? (state.speed - car.userData.lastSpeed) / dt : 0;
   car.userData.lastSpeed = state.speed;
@@ -2877,10 +3196,32 @@ function setCamera(mode) {
   state.cam = mode; cine.until = 0; look.yaw = look.pitch = 0;
   flashWarn(CAM_NAMES[mode], 1400);
 }
+/* Photo mode: ready-made camera places (dragging still turns it), the light, and a lens that blurs what is behind the car. */
+const PHOTO_VIEWS = [["Chase", 0, 0.05, 6.5], ["Three-quarter", 2.5, 0.02, 6], ["Side", 1.57, 0, 6.2], ["Nose", 3.14, 0, 5.4], ["Rear quarter", 0.62, -0.05, 5.6], ["From above", 0.5, 0.7, 9]];
+const LENSES = [["Deep focus", 0, 0], ["f/2.8", 0.00016, 0.0045], ["f/1.4", 0.0005, 0.01]];
+const photo = { view: 0, lens: 0, time: null, pass: null };
+function photoView(d) {
+  photo.view = (photo.view + d + PHOTO_VIEWS.length) % PHOTO_VIEWS.length;
+  const [name, yaw, pitch, dist] = PHOTO_VIEWS[photo.view];
+  look.yaw = yaw; look.pitch = pitch; look.dist = dist * Math.max(1, (car?.userData.length || 4.6) / 4.7);
+  $("photoView").textContent = name;
+}
+function photoLight() { const T = Object.keys(TIMES); settings.time = T[(T.indexOf(settings.time) + 1) % T.length]; applyTime(); }
+async function photoLens(i) {
+  photo.lens = i; $("photoLens").querySelector("b").textContent = LENSES[i][0]; $("photoFocus").hidden = !i;
+  if (i && !photo.pass) {
+    const { BokehPass } = await import("three/addons/postprocessing/BokehPass.js");
+    photo.pass = new BokehPass(scene, camera, { focus: 6, aperture: 0, maxblur: 0 });
+    composer.insertPass(photo.pass, air ? 2 : 1);
+  }
+  if (photo.pass) { photo.pass.enabled = state.photo && photo.lens > 0; photo.pass.uniforms.aperture.value = LENSES[photo.lens][1]; photo.pass.uniforms.maxblur.value = LENSES[photo.lens][2]; }
+}
 function setPhoto(on) {
   state.photo = on;
-  look.yaw = 0; look.pitch = 0.1; look.dist = 6.5;
   document.body.classList.toggle("photo", on);
+  if (on) { photo.time = settings.time; photo.view = 0; photoView(0); }
+  else if (photo.time) { if (settings.time !== photo.time) { settings.time = photo.time; applyTime(); } look.yaw = look.pitch = 0; placeCamera(0, true); }
+  photoLens(on ? photo.lens : 0);
   keys.clear();
   updateSound();
 }
@@ -3095,7 +3436,11 @@ function initMusic(ctx) {
   lp.connect(out); lp.connect(delay); delay.connect(fb).connect(delay); delay.connect(out); out.connect(ctx.destination);
   music.out = out; music.in = lp; music.ctx = ctx; music.next = ctx.currentTime + 0.5;
 }
-const CHORDS = [[57, 60, 64, 67], [53, 57, 60, 64], [48, 55, 59, 64], [55, 59, 62, 66]];   // Am7, Fmaj7, Cmaj7, G6-ish
+const TRACKS = {                                          // four chords each; how long a chord lasts (s), and how often a high note is heard
+  evening: { chords: [[57, 60, 64, 67], [53, 57, 60, 64], [48, 55, 59, 64], [55, 59, 62, 66]], len: 8, notes: 0.7 },          // Am7, Fmaj7, Cmaj7, G6-ish
+  open: { chords: [[50, 57, 61, 66], [57, 61, 64, 68], [59, 62, 66, 69], [55, 59, 62, 66]], len: 7, notes: 0.95 },             // Dmaj7, Amaj7, Bm7, Gmaj7
+  night: { chords: [[52, 59, 62, 67], [48, 55, 59, 64], [57, 60, 64, 71], [47, 54, 57, 62]], len: 10, notes: 0.4 },            // Em7, Cmaj7, Am9, Bm7
+};
 const hz = (n) => 440 * Math.pow(2, (n - 69) / 12);
 function tone(f, t, len, vol, type) {
   const ctx = music.ctx, o = ctx.createOscillator(), g = ctx.createGain();
@@ -3108,17 +3453,17 @@ function updateMusic() {
   if (!music.ctx) return;
   music.out.gain.setTargetAtTime(music.on && !sound.muted && !state.paused ? 0.05 * settings.musicVol : 0, music.ctx.currentTime, 0.4);
   while (music.next < music.ctx.currentTime + 1) {
-    const t = music.next, ch = CHORDS[music.step % 4];
-    for (const n of ch) tone(hz(n - 12), t, 8.5, 0.16, "triangle");
-    for (let k = 0; k < 3; k++) if (Math.random() < 0.7) tone(hz(ch[Math.floor(Math.random() * 4)] + 12), t + 1 + k * 2.2 + Math.random(), 3, 0.12, "sine");
-    music.step++; music.next += 8;
+    const t = music.next, T = TRACKS[settings.track] || TRACKS.evening, ch = T.chords[music.step % 4];
+    for (const n of ch) tone(hz(n - 12), t, T.len + 0.5, 0.16, "triangle");
+    for (let k = 0; k < 3; k++) if (Math.random() < T.notes) tone(hz(ch[Math.floor(Math.random() * 4)] + 12), t + 1 + k * 2.2 + Math.random(), 3, 0.12, "sine");
+    music.step++; music.next += T.len;
   }
 }
 
 /* =====================================================================
    Settings (kept between visits): time of day, speed units, picture quality, mirror, volumes
    ===================================================================== */
-const settings = Object.assign({ mode: "free", weather: "random", route: "all", time: "dusk", units: "kmh", quality: "ultra", mirror: true, carVol: 1, musicVol: 1, showFps: false, autoRes: true },
+const settings = Object.assign({ mode: "free", weather: "random", route: "all", time: "golden", units: "kmh", quality: "ultra", mirror: true, carVol: 1, musicVol: 1, track: "evening", fpsLimit: 0, handling: "tour", vibration: true, showFps: false, autoRes: true, air: true, cabin: "auto", fullscreen: true, reflections: true, motionBlur: true, traffic: "normal", instruments: "full", minimap: true, wheelSide: "right", touchSize: "normal", touchSee: 1, raceLen: 5000, raceRivals: 5, raceLevel: "normal", raceLand: 0, driver: "" },
   JSON.parse(localStorage.getItem("rfr-settings") || "{}"));
 // Older saved choices -> the 5 resolutions (Sharpest was the full device resolution)
 if (!localStorage.getItem("rfr-res5")) settings.quality = { auto: "ultra", high: "ultra", balanced: "medium", fast: "low" }[settings.quality] ?? settings.quality;
@@ -3126,6 +3471,8 @@ if (!JSON.parse(localStorage.getItem("rfr-settings") || "{}").quality && TOUCH) 
 localStorage.setItem("rfr-res5", "1");
 if (settings.weather === "auto" && !localStorage.getItem("rfr-wx-random")) settings.weather = "random";   // the new default, once
 localStorage.setItem("rfr-wx-random", "1");
+if (settings.look !== 2) { settings.look = 2; if (settings.time === "dusk") settings.time = "golden"; }          // the new afternoon light, once, for those who had the old standard one
+state.color = CAR_COLORS.includes(settings.paint) ? settings.paint : null; state.finish = isFinish(settings.finish) ? settings.finish : "";      // the paint you chose last time
 const saveSettings = () => localStorage.setItem("rfr-settings", JSON.stringify(settings));
 const speedIn = (ms) => Math.round(Math.abs(ms) * (settings.units === "mph" ? 2.23694 : 3.6));
 const unitLabel = () => (settings.units === "mph" ? "MPH" : "KM/H");
@@ -3145,15 +3492,15 @@ function countFrames(now) {
    (the screen scales it to fit), and it climbs back to full sharpness as soon as there is room again. */
 function adaptResolution() {
   if (!settings.autoRes || !state.running || state.paused || state.photo || document.hidden) { perf.slow = perf.fast = 0; return; }
-  const fps = perf.fpsShown;
-  if (fps < 28) { perf.slow++; perf.fast = 0; } else if (fps >= 56) { perf.fast++; perf.slow = 0; } else perf.slow = perf.fast = 0;
+  const fps = perf.fpsShown, goal = settings.fpsLimit === 30 ? 0.5 : 1;          // a frame limit is not a slow device
+  if (fps < 28 * (goal < 1 ? 0.85 : 1)) { perf.slow++; perf.fast = 0; } else if (fps >= 56 * goal) { perf.fast++; perf.slow = 0; } else perf.slow = perf.fast = 0;
   if (perf.slow >= 3 && perf.scale > 0.8) { perf.scale = Math.max(0.8, perf.scale - 0.1); perf.slow = 0; applyQuality(); }
   else if (perf.fast >= 8 && perf.scale < 1) { perf.scale = Math.min(1, perf.scale + 0.1); perf.fast = 0; applyQuality(); }
 }
 function applyQuality() {
   // Resolution: how many pixels are drawn for each pixel of the window. The screen scales the picture to fit.
-  let pr = { ultra: Math.min(devicePixelRatio, 2), high: Math.min(devicePixelRatio, 1.5), medium: 1, low: 1, verylow: 1 }[settings.quality] ?? 1;
-  pr = Math.max(Math.min(pr, 0.9), pr * (settings.autoRes ? perf.scale : 1));
+  let pr = { ultra: Math.min(devicePixelRatio, 2), high: Math.min(devicePixelRatio, 1.5), medium: 1, low: 1, verylow: 1 }[inspect.on ? "ultra" : settings.quality] ?? 1;
+  pr = Math.max(Math.min(pr, 0.9), pr * (settings.autoRes && !inspect.on ? perf.scale : 1));
   renderer.setPixelRatio(pr);
   renderer.setSize(viewW(), viewH());
   composer.setPixelRatio(pr);
@@ -3163,23 +3510,84 @@ function applyQuality() {
 
 /* Time of day. The sky photo is a dusk; later times dim it, cool the light, bring out stars and switch the lamps on. */
 const TIMES = {
-  dusk:  { sky: 1,    env: 0.8,  sun: 3.2,  sunCol: "#ffc89a", hemi: 0.35, fog: 1,    glow: 1,   stars: 0,   exp: 0.55, lights: false },
-  late:  { sky: 0.3,  env: 0.3,  sun: 0.9,  sunCol: "#ff9a6a", hemi: 0.16, fog: 0.4,  glow: 0.4, stars: 0.35, exp: 0.7, lights: true },
-  night: { sky: 0.035, env: 0.12, sun: 0.4, sunCol: "#8fa8e0", hemi: 0.2, fog: 0.06, glow: 0,   stars: 1,   exp: 0.95, lights: true },
+  day:   { sky: 1,    env: 1.2, sun: 4.6,  sunCol: "#fff2df", hemi: 0.5, fog: 1,     glow: 0.2, stars: 0,   exp: 1.08, lights: false, beam: 0.22, haze: 0.4 },
+  golden: { sky: 1.15, env: 1, sun: 5.6, sunCol: "#ffd59c", hemi: 0.42, fog: 1.05, glow: 0.8, stars: 0,   exp: 0.8,  lights: false, beam: 0.5, haze: 0.7, warm: [1.16, 0.97, 0.7] },
+  sunset: { sky: 0.95, env: 0.7,  sun: 3.6, sunCol: "#ff8a48", hemi: 0.3, fog: 0.95, glow: 1.3, stars: 0,   exp: 0.68, lights: false, beam: 0.6, haze: 0.9 },
+  dusk:  { sky: 1,    env: 0.8,  sun: 3.2,  sunCol: "#ffc89a", hemi: 0.35, fog: 1,    glow: 1,   stars: 0,   exp: 0.55, lights: false, beam: 0.5, haze: 0.5, warm: [1.08, 0.98, 0.82] },
+  blue:  { sky: 0.4, env: 0.55, sun: 0.7,  sunCol: "#8ea6e6", hemi: 0.3, fog: 0.4, glow: 0.12, stars: 0.22, exp: 0.72, lights: true, beam: 0.25, haze: 2.2 },
+  late:  { sky: 0.3,  env: 0.3,  sun: 0.9,  sunCol: "#ff9a6a", hemi: 0.16, fog: 0.4,  glow: 0.4, stars: 0.35, exp: 0.7, lights: true, beam: 0.4, haze: 1.6 },
+  night: { sky: 0.035, env: 0.12, sun: 0.4, sunCol: "#8fa8e0", hemi: 0.2, fog: 0.06, glow: 0,   stars: 1,   exp: 0.95, lights: true, beam: 0, haze: 1.4 },
 };
+// how the film is coloured at each hour: shade, light, colour strength, contrast
+const GRADES = { day: [[0.98, 1, 1.03], [1.02, 1, 0.98], 1.1, 1.04], golden: [[0.99, 0.97, 0.98], [1.14, 1.02, 0.8], 1.14, 1.06], sunset: [[0.92, 0.84, 1.16], [1.42, 0.86, 0.66], 1.32, 1.08], dusk: [[0.97, 0.98, 1.06], [1.05, 1, 0.95], 1.12, 1.03],
+  blue: [[0.9, 0.97, 1.12], [1.08, 1, 0.94], 0.98, 1.05],
+  late: [[0.95, 0.97, 1.08], [1.05, 1, 0.96], 1.08, 1], night: [[0.95, 0.98, 1.06], [1, 1, 1], 1.02, 1] };
 let hemi = null, stars = null;
 const FOG0 = new THREE.Color(), FOG_RAW0 = new THREE.Color();
 let fogSaved = false;                                    // the sky photo's own horizon colours, kept before any dimming
+/** A clear midday sky, made here the first time it is wanted: blue overhead, pale at the horizon, a white sun high on the right. */
+let dayMade = null, sunset0 = null;
+function daySky() {
+  if (dayMade) return dayMade;
+  const W = 1024, H = 512, a = new Uint16Array(W * H * 4), h16 = THREE.DataUtils.toHalfFloat, dir = new THREE.Vector3(0.72, 0.86, 0.42).normalize(), one = h16(1);
+  for (let y = 0; y < H; y++) {
+    const lat = (0.5 - (y + 0.5) / H) * Math.PI, up = Math.sin(lat), k = Math.pow(1 - Math.max(0, up), 3.2), low = Math.min(1, Math.max(0, -up * 7));
+    for (let x = 0; x < W; x++) {
+      const phi = ((x + 0.5) / W - 0.5) * Math.PI * 2, c = Math.max(0, Math.cos(phi) * Math.cos(lat) * dir.x + up * dir.y + Math.sin(phi) * Math.cos(lat) * dir.z);
+      const glow = Math.pow(c, 48) * 0.9 + Math.pow(c, 6) * 0.12, disc = c > 0.9994 ? 90 : 0, i = (y * W + x) * 4;
+      const sky = [0.13 + 0.62 * k, 0.3 + 0.52 * k, 0.72 + 0.26 * k], land = [0.24, 0.24, 0.22];
+      for (let j = 0; j < 3; j++) a[i + j] = h16(sky[j] * (1 - low) + land[j] * low + (glow + disc) * [1, 0.96, 0.88][j] * (1 - low));
+      a[i + 3] = one;
+    }
+  }
+  const tex = new THREE.DataTexture(a, W, H, THREE.RGBAFormat, THREE.HalfFloatType, THREE.EquirectangularReflectionMapping, THREE.RepeatWrapping, THREE.ClampToEdgeWrapping, THREE.LinearFilter, THREE.LinearFilter);
+  tex.colorSpace = THREE.LinearSRGBColorSpace; tex.flipY = true; tex.needsUpdate = true;
+  const pm = new THREE.PMREMGenerator(renderer), env = pm.fromEquirectangular(tex).texture; pm.dispose();
+  return dayMade = { tex, env, dir, raw: new THREE.Color(0.72, 0.8, 0.94), fog: new THREE.Color("#c3d3e4") };
+}
+/** The blue hour: the sun has just gone below the horizon ahead, and its light reaches only the high air. */
+let blueMade = null;
+function blueSky() {
+  if (blueMade) return blueMade;
+  const a = Math.atan2(sunset0.dir.z, sunset0.dir.x), down = -4.5 * Math.PI / 180, { tex, low } = scatterSky(new THREE.Vector3(Math.cos(a) * Math.cos(down), Math.sin(down), Math.sin(a) * Math.cos(down)));
+  const pm = new THREE.PMREMGenerator(renderer), env = pm.fromEquirectangular(tex).texture; pm.dispose();
+  const film = (v) => { v *= 0.72; v = (v * (2.51 * v + 0.03)) / (v * (2.43 * v + 0.59) + 0.14); return Math.min(1, Math.max(0, v)); };
+  return blueMade = { tex, env, dir: new THREE.Vector3(Math.cos(a) * 0.94, 0.34, Math.sin(a) * 0.94).normalize(), raw: low, fog: new THREE.Color(film(low.r), film(low.g), film(low.b)).convertLinearToSRGB() };
+}
+/* Choosing a car: always clear daylight, the sharpest picture and full reflections, whatever is set for driving; that comes back
+   on leaving. Nothing around the car moves here, so its surroundings and the shadows are drawn once and kept, not on every picture. */
+const inspect = { on: false, wx: null, car: null, fresh: 0 };
+const hourNow = () => (inspect.on ? "day" : party.sky?.time || settings.time);
+function setInspect(on) {
+  if (inspect.on === on || !car) return;
+  inspect.on = on; car.visible = true;
+  if (on) inspect.wx = { ...wx }; else Object.assign(wx, inspect.wx);
+  wetRoad.filled = false;
+  if (on && !reflect.big) reflect.big = makeReflectRt(256);
+  reflect.rt = on ? reflect.big : reflect.small; reflect.face = 6; reflect.next = 0; if (on) reflect.big.done = false;
+  wetRoad.rt.dispose(); wetRoad.rt.samples = on ? 4 : 0; wetRoad.rt.setSize(on ? 1600 : 640, on ? 900 : 320); wetRoad.drawn = false;      // smooth edges on the mirrored car, too
+  renderer.shadowMap.autoUpdate = !on; renderer.shadowMap.needsUpdate = true; inspect.fresh = 0;
+  applyTime(); applyQuality();
+}
+function keepShadows(u) {
+  if (inspect.car !== car) { inspect.car = car; inspect.fresh = 0; }
+  if (inspect.fresh++ < 4 || (u.openings || []).some((p) => Math.abs(p.want - p.a) > 0.0005)) renderer.shadowMap.needsUpdate = true;
+}
 function applyTime() {
-  const t = TIMES[settings.time] || TIMES.dusk;
+  const t = TIMES[hourNow()] || TIMES.dusk;
   if (!fogSaved) { FOG0.copy(FOG); FOG_RAW0.copy(FOG_RAW); fogSaved = true; }
   scene.backgroundIntensity = t.sky;
   scene.environmentIntensity = t.env;
   scene.userData.baseSky = t.sky; scene.userData.baseEnv = t.env;
   sun.intensity = t.sun; sun.color.set(t.sunCol); sun.userData.base = sun.color.clone(); sun.userData.baseI = t.sun;
   hemi.intensity = t.hemi;
-  FOG.copy(FOG0).multiplyScalar(t.fog); FOG_RAW.copy(FOG_RAW0).multiplyScalar(t.fog);   // the clouds read FOG_RAW too
+  sunset0 ||= { dir: SUN_DIR.clone(), env: scene.environment, bg: scene.background };
+  const day = hourNow() === "day" ? daySky() : hourNow() === "blue" ? blueSky() : null;
+  SUN_DIR.copy(day ? day.dir : sunset0.dir); scene.background = day ? day.tex : sunset0.bg; scene.environment = day ? day.env : sunset0.env;
+  FOG.copy(day ? day.fog : FOG0).multiplyScalar(t.fog); FOG_RAW.copy(day ? day.raw : FOG_RAW0).multiplyScalar(t.fog);   // the clouds read FOG_RAW too
+  if (t.warm) for (const c of [FOG, FOG_RAW]) { c.r *= t.warm[0]; c.g *= t.warm[1]; c.b *= t.warm[2]; }                    // golden hour: the far air turns to honey
   setLens(fxOn);
+  const look3 = GRADES[hourNow()] || GRADES.dusk, L3 = lensPass.uniforms; L3.uShade.value.setRGB(...look3[0]); L3.uLit.value.setRGB(...look3[1]); L3.uTone.value.set(look3[2], look3[3]);
   clouds.material.uniforms.uGlow.value = t.glow;
   mountains.material.color.setScalar(Math.max(0.08, t.fog));
   stars.material.opacity = t.stars; stars.visible = t.stars > 0;
@@ -3203,7 +3611,7 @@ function initStars() {
 const mirror = { rt: null, cam: null, scene: null, ortho: null, el: null };
 function initMirror() {
   mirror.rt = new THREE.WebGLRenderTarget(640, 200, { type: THREE.HalfFloatType, samples: 2 });
-  mirror.cam = new THREE.PerspectiveCamera(32, 640 / 200, 0.2, 1500);
+  mirror.cam = new THREE.PerspectiveCamera(32, 640 / 200, 0.2, 1500); mirror.cam.layers.enable(1);
   const tex = mirror.rt.texture;
   tex.repeat.x = -1; tex.offset.x = 1;                 // a mirror shows the world reversed
   tex.wrapS = THREE.RepeatWrapping;
@@ -3270,7 +3678,7 @@ function countOdometer(m) {
   const id = CARS[state.carIdx].id; odo[id] = (odo[id] || 0) + m;
   if (performance.now() > (countOdometer.next || 0)) { countOdometer.next = performance.now() + 5000; try { localStorage.setItem("rfr-odometer", JSON.stringify(odo)); } catch { /* private window */ } }
 }
-const clockText = () => { const t = ({ dusk: 19 * 60 + 40, late: 20 * 60 + 25, night: 22 * 60 + 10 }[settings.time] || 0) + Math.floor(state.time / 60); return String(Math.floor(t / 60) % 24).padStart(2, "0") + ":" + String(t % 60).padStart(2, "0"); };
+const clockText = () => { const t = ({ day: 12 * 60 + 30, golden: 17 * 60 + 5, sunset: 19 * 60 + 15, dusk: 19 * 60 + 40, blue: 20 * 60 + 5, late: 20 * 60 + 25, night: 22 * 60 + 10 }[settings.time] || 0) + Math.floor(state.time / 60); return String(Math.floor(t / 60) % 24).padStart(2, "0") + ":" + String(t % 60).padStart(2, "0"); };
 /** The centre screen: a map of the real road ahead with the other cars on it, the clock, the weather, the place and the distance driven. */
 function drawCentre(s, now) {
   if (now < s.next) return;
@@ -3365,6 +3773,7 @@ const wx = { ...WEATHERS.clear, kind: "clear", settle: 0, flash: 0, nextFlash: 0
 /* Random (the default): any of the six, changing every couple of minutes and from one stretch of road to the next.
    Auto: only the weathers that suit each landscape's climate. */
 function weatherWanted() {
+  if (party.sky) return party.sky.weather;                        // in a friend's private drive: their weather
   if (settings.weather && settings.weather !== "auto" && settings.weather !== "random") return settings.weather;
   const idx = Math.floor((-state.z + BIOME_OFFSET) / BIOME_LEN), land = ROUTE[mod(idx, ROUTE.length)];
   const list = settings.weather === "auto" ? CLIMATE[land] : Object.keys(WEATHERS);
@@ -3392,8 +3801,9 @@ function initWeather() {
   wx.kind = weatherWanted(); Object.assign(wx, WEATHERS[wx.kind]);
 }
 function updateWeather(dt) {
-  const want = weatherWanted();
-  if (want !== wx.kind) { wx.kind = want; if (state.running) flashWarn(WEATHERS[want].name, 2500); }
+  const want = inspect.on ? "clear" : weatherWanted();
+  if (inspect.on) { Object.assign(wx, WEATHERS.clear, { settle: 0 }); wx.kind = "clear"; }
+  else if (want !== wx.kind) { wx.kind = want; if (state.running) flashWarn(WEATHERS[want].name, 2500); }
   const target = WEATHERS[wx.kind], k = Math.min(1, dt * 0.4);                      // weather changes over a few seconds
   for (const key of ["cover", "rain", "snow", "fog", "sun", "sky", "wet", "wind", "grip", "storm"]) wx[key] += (target[key] - wx[key]) * k;
   wx.settle = Math.max(0, Math.min(1, wx.settle + dt * (wx.snow > 0.5 ? 1 / 90 : -1 / 60)));   // snow builds up, then melts
@@ -3424,11 +3834,14 @@ function updateWeather(dt) {
   if (scene.userData.baseSky !== undefined) { scene.backgroundIntensity = scene.userData.baseSky * wx.sky; scene.environmentIntensity = scene.userData.baseEnv * (0.4 + 0.6 * wx.sky); }
   for (const c of impostors) c.mat.color.setScalar(scene.environmentIntensity / 0.8);             // the far trees are pictures taken at dusk: dim them with the light around them
   // wet roads: darker and shiny; snow: whitening roads and land
+  // some water always stays on the road, except where it is dry country; rain fills the hollows
+  if (inspect.on) wetRoad.u.uWater.value = 0.86;
+  else wetRoad.u.uWater.value += (Math.max(0.52 * (1 - P(state.z, "sandy")) * (1 - 0.6 * P(state.z, "snow")), wx.wet) * (1 - 0.7 * wx.settle) - wetRoad.u.uWater.value) * (wetRoad.filled ? Math.min(1, dt * 0.6) : 1); wetRoad.filled = true;
   mats.road.roughness = 1 - 0.62 * wx.wet;
   mats.road.color.setRGB(0.48, 0.48, 0.48).multiplyScalar(1 - 0.3 * wx.wet).lerp(tmpColor.setRGB(0.85, 0.87, 0.9), wx.settle * 0.45);
   mats.terrain.userData.snowAll.value = wx.settle * 0.75;
   mats.grass.userData.gust.value = wx.wind;
-  for (const f of flocks) f.im.visible = settings.time !== "night" && wx.rain + wx.snow < 0.3;   // birds shelter from rain and snow
+  for (const f of flocks) f.im.visible = hourNow() !== "night" && wx.rain + wx.snow < 0.3;   // birds shelter from rain and snow
   const gloomy = wx.sun < 0.3 && state.running;
   if (gloomy && !lamps.gloomy) lamps.head = true;                                                // it has just turned gloomy: headlights on (L still works)
   lamps.gloomy = gloomy;
@@ -3497,7 +3910,7 @@ function updateFoxes(dt) {
     }
     const nx = f.x + Math.sin(f.yaw) * f.speed * dt, nz = f.z + Math.cos(f.yaw) * f.speed * dt;
     if (Math.abs(across(nx, nz)) > ROAD_W / 2 + 3 && !inHill(nx, nz)) { f.x = nx; f.z = nz; } else f.yaw = Math.atan2(f.x - roadX(f.z), f.z - state.z);   // always behind the barrier
-    f.m.position.set(f.x, ground(f.x, f.z), f.z);
+    f.m.position.set(f.x, landAt(f.x, f.z), f.z);
     f.m.rotation.y = f.yaw;
     f.mixer.update(dt * (f.speed > 3 ? 1.2 : 1));
   }
@@ -3506,7 +3919,7 @@ function updateFoxes(dt) {
 /* Your own animals (models/my-animals), looking exactly as they are. They live behind the barriers and never come onto the road:
    they stroll about, stop to look round, and run further off when a car comes close. The files have no skeleton, so the legs are
    swung as the animal is drawn: an easy lope, front legs then hind legs. The legs of a pair are joined in the models, so they go nearly together. */
-const critters = [];
+const critters = []; let critterTurn = 0;
 const FENCE = RAIL + 2;                  // the nearest an animal's middle comes to the road's centre (m)
 function walkable(m, inner) {            // one animal's own copy of its surface, with its own stride (the pictures are shared)
   const u = { uStep: { value: 0 }, uGo: { value: 0 }, uTall: { value: 1 } };
@@ -3545,12 +3958,13 @@ async function initCritters() {
     box.setFromObject(inner).getCenter(c);
     const k = a.height / (box.max.y - box.min.y);
     inner.scale.setScalar(k); inner.position.set(-c.x * k, -box.min.y * k, -c.z * k);
-    inner.traverse((o) => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; if (o.material.map) o.material.map.anisotropy = 8; } });
+    inner.traverse((o) => { if (o.isMesh) { o.receiveShadow = true; o.layers.set(1); if (o.material.map) o.material.map.anisotropy = 8; } });
     for (let i = 0; i < (a.count || 1); i++) {
       const body = inner.clone(true), g = new THREE.Group().add(body), u = walkable(body, body);
       u.uTall.value = a.height;
       g.visible = false; scene.add(g);
-      critters.push({ g, a, u, x: 0, z: 0, yaw: 0, speed: 0, go: null, rest: 0, ok: false, wait: i * 1.5 });
+      const skin = []; body.traverse((o) => { if (o.isMesh) skin.push(o); });
+      critters.push({ g, a, u, skin, x: 0, z: 0, yaw: 0, speed: 0, go: null, rest: 0, ok: false, wait: i * 0.04, late: 0 });
     }
   } catch (e) { console.warn("Couldn't load " + a.id, e); }
 }
@@ -3560,24 +3974,30 @@ function grazing(x, z, side) {
   let clear = true; solidContacts(x, z, 0.8, () => { clear = false; });
   return clear;
 }
-function updateCritters(dt) {
-  for (const f of critters) {
-    const far = Math.hypot(f.x - state.x, f.z - state.z);
-    if (!f.ok || far > 300 || f.z - state.z > 60) {                  // appear somewhere ahead, behind a barrier
+const SEES = { ultra: 1, high: 1, medium: 0.85, low: 0.7, verylow: 0.55 };
+function updateCritters(frame) {
+  critterTurn++;
+  for (let n = 0; n < critters.length; n++) {
+    const f = critters[n], far = Math.hypot(f.x - state.x, f.z - state.z), view = (70 + f.a.height * 75) * (SEES[settings.quality] || 1);     // small ones are lost from sight sooner
+    let dt = frame;
+    if (f.ok && far > 60) { f.late += frame; if ((critterTurn + n) % 3) continue; dt = Math.min(0.15, f.late); f.late = 0; }      // far away they take a step every third frame
+    if (far > 700) f.seen = false;                                   // the car was put somewhere else: they are there already
+    if (!f.ok || far > view + 90 || f.z - state.z > 25) {                  // appear somewhere ahead, behind a barrier
       f.g.visible = f.ok = false;
       if ((f.wait -= dt) > 0) continue;
       f.wait = 0.3;
       let x, z, side, found = false;
       for (let k = 0; k < 5 && !found; k++) {
-        z = state.z - (f.seen ? 110 : 25) - Math.random() * 170; side = Math.random() < 0.5 ? -1 : 1; x = roadX(z) + side * wide(z) * (FENCE + 1 + (f.a.near || 4) * 0.5 + Math.random() * (f.a.spread || 6));
-        found = (!f.a.lands || f.a.lands.includes(BIOMES[biomeMix(z)[0][0]].name)) && grazing(x, z, side);
+        z = state.z - (f.seen ? view : 4) - Math.random() * (f.seen ? 70 : view); side = Math.random() < 0.5 ? -1 : 1; x = roadX(z) + side * wide(z) * (FENCE + 1 + (f.a.near || 4) * 0.5 + Math.random() ** 1.5 * (f.a.spread || 6));
+        found = (!f.a.lands || f.a.lands.includes(BIOMES[biomeMix(z)[0][0]].name)) && grazing(x, z, side) && !critters.some((o) => o !== f && o.ok && Math.abs(o.x - x) + Math.abs(o.z - z) < 1.5 + f.a.height + o.a.height);
       }
       if (!found) continue;
       f.seen = true;
-      Object.assign(f, { ok: true, x, z, side, home: [x, z], speed: 0, go: null, rest: Math.random() * 2, yaw: Math.random() * 6.28 });
+      Object.assign(f, { ok: true, x, z, side, home: [x, z], speed: 0, go: null, rest: Math.random(), yaw: Math.random() * 6.28, run: 1 }); f.y = f.y0 = f.y1 = landAt(x, z);
     }
-    f.g.visible = far < 110;
+    f.g.visible = far < view;
     if (!f.g.visible) continue;
+    for (const o of f.skin) o.castShadow = far < 40;
     const size = f.a.height, scared = far < 16 && Math.abs(state.speed) > 4;
     if (scared && !f.fled) {                                         // off, away from the road
       f.fled = true;
@@ -3590,7 +4010,7 @@ function updateCritters(dt) {
     let want = 0;
     if (f.go) {
       const dx = f.go[0] - f.x, dz = f.go[1] - f.z, d = Math.hypot(dx, dz);
-      if (d < 0.5) { f.go = null; f.fast = false; f.rest = 1 + Math.random() * 4; }
+      if (d < 0.5) { f.go = null; f.fast = false; f.rest = 0.5 + Math.random() * 2.5; }
       else {
         const turn = Math.atan2(Math.sin(Math.atan2(dx, dz) - f.yaw), Math.cos(Math.atan2(dx, dz) - f.yaw));
         f.yaw += Math.sign(turn) * Math.min(Math.abs(turn), dt * (f.fast ? 5 : 2.2));
@@ -3598,11 +4018,14 @@ function updateCritters(dt) {
       }
     }
     f.speed += (want - f.speed) * Math.min(1, dt * 4);
-    const nx = f.x + Math.sin(f.yaw) * f.speed * dt, nz = f.z + Math.cos(f.yaw) * f.speed * dt;
-    if (grazing(nx, nz, f.side)) { f.x = nx; f.z = nz; } else { f.go = null; f.rest = 0.2; f.speed = 0; }
+    const sx = Math.sin(f.yaw), cz = Math.cos(f.yaw);
+    if (f.run >= 0.5 && f.speed > 0.01) {                              // looks at the ground half a metre ahead, once every half metre
+      if (grazing(f.x + sx * 0.6, f.z + cz * 0.6, f.side)) { f.run = 0; f.y0 = f.y; f.y1 = landAt(f.x + sx * 0.5, f.z + cz * 0.5); } else { f.go = null; f.rest = 0.2; f.speed = 0; }
+    }
+    f.x += sx * f.speed * dt; f.z += cz * f.speed * dt; f.run += f.speed * dt; f.y = f.y0 + (f.y1 - f.y0) * Math.min(1, f.run * 2);
     f.u.uStep.value += dt * f.speed / size * 5.2; f.u.uGo.value += (Math.min(1, f.speed / (0.5 + size * 0.4)) * (f.fast ? 1.25 : 0.85) - f.u.uGo.value) * Math.min(1, dt * 6);
     const go = f.u.uGo.value, step = f.u.uStep.value;
-    f.g.position.set(f.x, ground(f.x, f.z) + Math.abs(Math.sin(step)) * size * 0.025 * go, f.z);
+    f.g.position.set(f.x, f.y + Math.abs(Math.sin(step)) * size * 0.025 * go, f.z);
     f.g.rotation.set(Math.sin(step * 2) * 0.02 * go, f.yaw, Math.sin(step) * 0.025 * go + Math.sin(state.time * 1.7 + f.home[0]) * 0.006, "YXZ");
   }
 }
@@ -3644,25 +4067,26 @@ function updateBirds(t) {
 /* Real reflections: a small camera at the car photographs its surroundings into a cube a few times a second, and the
    paint, glass and chrome reflect that — the trees, the road, the hills and the cars actually around it, not just the sky. */
 const reflect = { rt: null, cam: null, next: 0, face: 6 };
+const makeReflectRt = (size) => new THREE.WebGLCubeRenderTarget(size, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
 function initReflections() {
-  reflect.rt = new THREE.WebGLCubeRenderTarget(FULL_DETAIL ? 256 : 128, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+  reflect.rt = reflect.small = makeReflectRt(FULL_DETAIL ? 256 : 128);
   reflect.cam = new THREE.CubeCamera(0.5, 900, reflect.rt);
   scene.add(reflect.cam);
 }
-const reflectionsOff = () => settings.quality === "low" || settings.quality === "verylow" || LOW_MEM;
+const reflectionsOff = () => !inspect.on && (settings.quality === "low" || settings.quality === "verylow" || LOW_MEM);
 /** Live reflections on the car, or (when they're off) the sky photo every other surface reflects — never an empty picture. */
-function useReflections(g, live = !reflectionsOff()) {
+function useReflections(g, live = !reflectionsOff() && reflect.rt.done ? reflect.rt.texture : null) {
   g.userData.liveReflections = live;
-  g.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (m.isMeshStandardMaterial && !o.userData.lamp) { m.envMap = live ? reflect.rt.texture : null; m.needsUpdate = true; } });
+  g.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (m.isMeshStandardMaterial && !o.userData.lamp) { m.envMap = live; m.needsUpdate = true; } });
 }
 function updateReflections() {
   const now = performance.now();
-  const live = !reflectionsOff();
+  const live = !reflectionsOff() && reflect.rt.done ? reflect.rt.texture : null;             // until all six pictures are drawn once, the paint mirrors the sky photo
   if (car.userData.liveReflections !== live) { useReflections(car, live); reflect.next = 0; }   // resolution changed in the menu
-  if (!live) return;
+  if (reflectionsOff()) return;
   if (reflect.face >= 6) {                                          // a new round of six pictures, from where the car is now
     if (now < reflect.next) return;
-    reflect.next = now + (FULL_DETAIL ? 90 : 160);
+    reflect.next = inspect.on ? Infinity : now + (FULL_DETAIL ? 90 : 160);
     reflect.face = 0;
     reflect.cam.position.set(car.position.x, car.position.y + 0.7, car.position.z);
     reflect.cam.updateMatrixWorld(true);
@@ -3677,16 +4101,40 @@ function updateReflections() {
   renderer.render(scene, reflect.cam.children[f]);
   rt.texture.generateMipmaps = mips;
   renderer.setRenderTarget(prevRt);
-  if (f === 5) rt.texture.needsPMREMUpdate = true;
+  if (f === 5) { rt.texture.needsPMREMUpdate = true; rt.done = true; }
   car.visible = shown; renderer.shadowMap.autoUpdate = auto;
 }
 
+/* Choosing a car. The last one asked for always wins: a slow download that is no longer wanted is put away when it arrives, and
+   in the Garage the road stands empty until the chosen car is there, so the name and the car shown always belong together. */
+let wantCar = -1, fetching = null;
+const chosenCar = () => (wantCar >= 0 ? wantCar : state.carIdx);
+function chooseCar(idx) {
+  wantCar = idx; menu.refresh();
+  let failed = "";
+  return fetching ||= (async () => {
+    while (wantCar >= 0) {
+      const i = wantCar, model = CARS[i].model;
+      try { if (!templates[model]) await loadCarModel(model); } catch (e) {
+        console.warn("Car not loaded:", CARS[i].name, e);
+        if (wantCar === i) { wantCar = -1; flashWarn("Couldn't load " + CARS[i].name, 3000); failed = "Couldn't load " + CARS[i].name + ". Check the connection and choose it again."; }
+        continue;
+      }
+      if (wantCar === i) { wantCar = -1; setCar(i); } else if (i !== state.carIdx) freeTemplate(model);
+    }
+  })().finally(() => { fetching = null; menu.refresh(); if (failed) $("menuHelp").textContent = failed; });
+}
+function freeTemplate(name, seen = new Set()) {
+  if (!templates[name] || [...friends.values()].some((f) => f.model === name)) return;
+  templates[name].traverse((o) => { if (o.isMesh) { o.geometry.dispose(); [].concat(o.material).forEach((x) => seen.add(x)); } });
+  for (const m of seen) { for (const v of Object.values(m)) if (v && v.isTexture) { v.dispose(); if (OWN_CARS.has(name) && v.image instanceof ImageBitmap) v.image.close(); } m.dispose(); }
+  delete templates[name];
+}
 function setCar(idx, rebuild) {
   const model = CARS[idx].model;
   if (!templates[model]) {                 // fetch it first (a few MB), then come back
-    flashWarn("Loading " + CARS[idx].name + "…", 4000);
-    loadCarModel(model).then(() => setCar(idx)).catch(() => flashWarn("Couldn't load that car", 3000));
-    return;
+    if (!menu.isOpen()) flashWarn("Loading " + CARS[idx].name + "…", 4000);
+    return chooseCar(idx);
   }
   state.carIdx = idx;
   if (car) {
@@ -3695,19 +4143,17 @@ function setCar(idx, rebuild) {
     const old = car.userData.spec.model;
     if (old !== model) {                   // free the previous car's graphics memory
       const seen = new Set();
-      templates[old].traverse((o) => { if (o.isMesh) { o.geometry.dispose(); [].concat(o.material).forEach((x) => seen.add(x)); } });
       // also the parts made for this car only: indicator lamps, the instrument display, the shadow under it
       car.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); [].concat(o.material).forEach((x) => seen.add(x)); } });
-      for (const m of seen) { for (const v of Object.values(m)) if (v && v.isTexture) { v.dispose(); if (OWN_CARS.has(old) && v.image instanceof ImageBitmap) v.image.close(); } m.dispose(); }   // decoded pictures too: the large ones would fill the memory after a few cars
-      delete templates[old];
+      freeTemplate(old, seen);
     }
   }
   car = buildPlayerCar(CARS[idx]);
   scene.add(car);
   useReflections(car);
   reflect.next = 0;
-  $("hudCar").textContent = CARS[idx].name.toUpperCase();
-  $("cars").querySelectorAll(".car-btn").forEach((b, i) => b.setAttribute("aria-pressed", String(i === idx)));
+  $("hudCar").textContent = CARS[idx].name;
+  menu.refresh();
   if (state.running) { placeCar(0); placeCamera(0, true); }
 }
 
@@ -3782,7 +4228,8 @@ function click(f) {
    HUD, menu, loop
    ===================================================================== */
 const $ = (id) => document.getElementById(id);
-const menu = $("menu");
+const dial = createDial($("hudDial"), REDLINE), miniMap = createMap($("hudMap"), { state, traffic, get friends() { return friends; }, roadX, P });
+const distText = (m, digits = 1) => (settings.units === "mph" ? (m / 1609.344).toFixed(digits) + " mi" : (m / 1000).toFixed(digits) + " km");
 const fmtTime = (t) => Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0");
 let warnUntil = 0;
 function flashWarn(text, ms) { $("hudWarn").textContent = text; warnUntil = performance.now() + ms; }
@@ -3790,14 +4237,13 @@ function flashWarn(text, ms) { $("hudWarn").textContent = text; warnUntil = perf
 function updateHud(onRoad) {
   $("hudSpeed").textContent = speedIn(state.speed);
   $("hudUnit").textContent = unitLabel();
-  const r = box.rpm / LIMIT;
-  $("tachArc").style.strokeDashoffset = String(251 * (1 - r));
-  $("tachArc").classList.toggle("red", box.rpm > REDLINE);
+  dial(box.rpm);
   $("hudGear").textContent = state.speed < -0.3 ? "R" : state.speed < 0.5 && !state.throttle ? "N" : box.gear;
-  $("hudRpm").textContent = (Math.round(box.rpm / 100) / 10).toFixed(1);
   $("hudMode").textContent = box.manual ? "MANUAL" : "AUTO";
   $("hudHead").classList.toggle("on", lamps.head);
-  $("hudDist").textContent = (state.dist / 1000).toFixed(2);
+  $("hudDist").textContent = distText(state.dist);
+  $("hudNextIn").textContent = distText(BIOME_LEN - mod(-state.z + BIOME_OFFSET, BIOME_LEN));
+  if (settings.minimap && settings.instruments !== "off") miniMap(performance.now());
   $("hudTime").textContent = fmtTime(state.time);
   const bumping = performance.now() < warnUntil;
   if (!bumping) $("hudWarn").textContent = "OFF ROAD";
@@ -3811,35 +4257,336 @@ function updateHud(onRoad) {
   const b = biomeIndex(state.z);
   if (b !== state.biome) {
     state.biome = b;
+    $("hudPlace").textContent = BIOMES[b].name;
+    $("hudNextRow").hidden = ROUTE.length < 2;
+    $("hudNext").textContent = BIOMES[ROUTE[mod(ROUTE.indexOf(b) + 1, ROUTE.length)]].name;
     const el = $("banner");
     el.innerHTML = `<small>${BIOMES[b].tag}</small>${BIOMES[b].name}`;
     el.hidden = true; void el.offsetWidth; el.hidden = false;   // restart the fade animation
   }
 }
 
-function initSettingsUI() {
-  const low = $("setLowMem");
-  low.checked = LOW_MEM; low.disabled = FULL_DETAIL;
-  low.addEventListener("input", () => { localStorage.setItem("rfr-lowmem", low.checked ? "1" : "0"); location.reload(); });
-  for (const el of document.querySelectorAll("[data-setting]")) {
-    const key = el.dataset.setting;
-    if (el.type === "range") el.value = settings[key] * 100;
-    else if (el.type === "checkbox") el.checked = !!settings[key];
-    else el.value = settings[key];
-    el.addEventListener("input", () => {
-      settings[key] = el.type === "range" ? el.value / 100 : el.type === "checkbox" ? el.checked : el.value;
-      saveSettings();
-      if (key === "time" && state.running) applyTime();
-      if (key === "route") setRoute(settings.route);
-      if ((key === "quality" || key === "autoRes") && state.running) { perf.scale = 1; perf.slow = perf.fast = 0; applyQuality(); }
-      if (key === "showFps") $("hudFps").hidden = !settings.showFps;
-      if (key === "mode" && state.running) applyMode();
-    });
+/* Settings: every one is read and changed here, whoever asks (the menu, a key or a button on the screen). */
+if (settings.manual) box.manual = true;
+if (settings.sound === false) sound.muted = true;
+const LIVE = { effects: () => (state.running ? fxOn : settings.effects !== false), manual: () => box.manual, cam: () => state.cam, sound: () => !sound.muted, lowMem: () => LOW_MEM };
+const getSetting = (key) => (LIVE[key] ? LIVE[key]() : settings[key]);
+function setSetting(key, v) {
+  if (key === "lowMem") { localStorage.setItem("rfr-lowmem", v ? "1" : "0"); location.reload(); return; }
+  if (key === "cam") { setCamera(v); if (state.running && state.paused) placeCamera(0, true); return; }
+  settings[key] = v; saveSettings();
+  if (key === "effects") setLens(v);
+  if (key === "manual") box.manual = v;
+  if (key === "sound") { sound.muted = !v; updateSound(); }
+  if (key === "fullscreen") { if (v) fullScreen.enter(); else fullScreen.exit(); }
+  if (state.running) {
+    if (key === "time") applyTime();
+    if (key === "mode") applyMode();
+    if (key === "traffic") startTraffic();
+    if (key === "quality" || key === "autoRes") { perf.scale = 1; perf.slow = perf.fast = 0; applyQuality(); }
   }
-  $("hudFps").hidden = !settings.showFps;
-  const fx = $("setFx"); fx.checked = fxOn; fx.addEventListener("input", () => setLens(fx.checked));
-  const man = $("setManual"); man.checked = box.manual; man.addEventListener("input", () => { box.manual = man.checked; });
+  applyHud();
 }
+/** What is shown over the road, and how the touch controls sit, as chosen in Settings. */
+function applyHud() {
+  const b = document.body.classList, root = document.documentElement;
+  b.toggle("hud-simple", settings.instruments === "simple"); b.toggle("hud-none", settings.instruments === "off");
+  b.toggle("no-map", !settings.minimap || settings.instruments === "simple");
+  root.classList.toggle("pedals-left", settings.wheelSide === "left");
+  root.style.setProperty("--tp", { small: 0.82, large: 1.18 }[settings.touchSize] || 1);
+  root.style.setProperty("--see", settings.touchSee);
+  $("hudFps").hidden = !settings.showFps;
+  $("hudSound").setAttribute("aria-pressed", String(!sound.muted));
+}
+
+/* Where you are: starting a new drive anywhere on the route, one place you can save, and the last drive, kept so it can go on. */
+const stored = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+let openAfterLoad = null, resumeDrive = null, trial = null, trialNext = 0;
+const landStart = (i) => (i ? -(i * BIOME_LEN - BIOME_OFFSET + 220) : 0);               // just past the border, where the new landscape is fully itself
+function goTo(z) {
+  resetToRoad(z); state.biome = -1; look.yaw = look.pitch = 0;
+  updateChunks(); startTraffic();
+  placeCar(0); placeCamera(0, true);
+}
+function keepDrive() { if (state.running && !trial && !race.on() && state.dist > 50) localStorage.setItem("rfr-drive", JSON.stringify({ z: state.z, route: settings.route, car: CARS[state.carIdx].model, dist: state.dist, time: state.time })); }
+addEventListener("pagehide", keepDrive);
+function play() { menu.close(); playBtn.click(); }
+/* Places worth starting at: the landscape, how far into it (m), and what is there. */
+const SCENIC = [[0, 860, "Tunnel in the pines"], [1, 520, "Along the lake shore"], [2, 560, "Village street"], [3, 520, "Road above the sea"], [4, 480, "Canyon walls"], [5, 480, "Snow under the peaks"], [6, 480, "Falling leaves"], [7, 520, "Heather hills"], [8, 480, "Golden plain"], [9, 480, "Water on both sides"]];
+/** A new drive in landscape i; `into` is how far into it, or nothing for its beginning. */
+function startAt(i, into) {
+  if (party.net.status === "on" && settings.route !== "all") { settings.route = "all"; saveSettings(); setRoute("all"); }
+  const one = settings.route !== "all"; stopTrial(); race.stop();
+  if (one) { settings.route = String(i); saveSettings(); }
+  const at = into ? BIOME_OFFSET - into - (one ? 0 : i * BIOME_LEN) : one ? 0 : landStart(i);
+  if (!state.running) { resumeDrive = { z: at }; return play(); }
+  if (one) setRoute(settings.route);
+  state.dist = 0; state.time = 0;
+  goTo(at); setPaused(false);
+}
+{
+  const d = stored("rfr-drive"), b = $("continueBtn");
+  b.hidden = !d;
+  if (d) $("continueAt").textContent = distText(d.dist);
+  b.addEventListener("click", () => {
+    settings.route = d.route ?? "all"; resumeDrive = d; modeChosen = true;
+    const i = CARS.findIndex((c) => c.model === d.car); if (i >= 0) state.carIdx = i;
+    play();
+  });
+}
+
+/* Time trial: a standing start on an empty road, against your own best over the same distance. */
+const trialTime = (t) => Math.floor(t / 60) + ":" + (t % 60).toFixed(1).padStart(4, "0");
+const trialBests = () => stored("rfr-trials") || {};
+function startTrial(len) {
+  if (!state.running) { trialNext = len; return play(); }
+  if (settings.route !== "all") { settings.route = "all"; saveSettings(); setRoute("all"); }
+  race.stop();
+  trial = { len, go: 0, splits: [], best: trialBests()[len] };
+  repairAll(); state.dist = 0; state.time = 0; goTo(0); trial.go = 3.4; trial.shown = 0;
+  $("trialName").textContent = `Time trial · ${len / 1000} km`;
+  $("hudTrial").hidden = false;
+  race.setGates(-6, -len);
+  setPaused(false);
+}
+function stopTrial() { if (!trial) return; trial = null; race.clearGates(); $("hudTrial").hidden = true; if (state.running) startTraffic(); }
+function updateTrial() {
+  if (!trial) return;
+  const t = state.time - trial.go, gap = $("trialGap");
+  if (t < 0) {                                                       // held at the line until the count is over
+    state.speed = 0; state.z = 0; state.dist = 0;
+    $("trialTime").textContent = String(Math.min(3, Math.ceil(-t))); gap.textContent = "Get ready"; gap.className = "";
+    return;
+  }
+  const k = Math.floor(-state.z / 100);
+  while (trial.splits.length <= k) trial.splits.push(t);
+  $("trialTime").textContent = trialTime(t);
+  const was = trial.best?.splits[k];
+  if (was !== undefined && k > 0) { const d = trial.splits[k] - was; gap.textContent = (d < 0 ? "−" : "+") + Math.abs(d).toFixed(1); gap.className = d < 0 ? "ahead" : "behind"; }
+  else gap.textContent = distText(Math.max(0, trial.len + state.z)) + " to go";
+  if (-state.z >= trial.len) {
+    const first = !trial.best, won = first || t < trial.best.time, len = trial.len;
+    if (won) localStorage.setItem("rfr-trials", JSON.stringify({ ...trialBests(), [len]: { time: t, car: CARS[state.carIdx].name, splits: trial.splits.map((x) => Math.round(x * 100) / 100) } }));
+    stopTrial(); party.send({ t: "best", len, time: t });
+    const el = $("banner"); el.innerHTML = `<small>${won ? "New personal best" : `Best ${trialTime(trialBests()[len].time)}`}</small>${trialTime(t)}`;
+    el.hidden = true; void el.offsetWidth; el.hidden = false;
+  }
+}
+
+/* Road race: rivals from the garage of road cars, or the friends in your private drive. */
+const placeMe = () => `<small>${place(race.order().findIndex((o) => o.you) + 1)} of ${race.order().length}</small>`;
+const race = createRace({
+  THREE, state, traffic, roadX, roadY, roadYaw, wide, across, rail: RAIL, inTunnel: (z) => !!tunnelAt(z, 4), time: trialTime, dist: distText, get scene() { return scene; },
+  friends: () => [...friends.values()], me: () => party.net.id, lane: (row) => LANE + row * LANE_W, grip: () => wx.grip,
+  top: (t) => CARS.find((c) => c.model === t.model)?.max || 80, pull: (t) => (CARS.find((c) => c.model === t.model)?.acc || 18) * 0.5, carName: (t) => (t ? carName(t.model) : CARS[state.carIdx].name),
+  show(small, big, line) { $("trialName").textContent = small; $("trialTime").textContent = big; $("trialGap").textContent = line; $("trialGap").className = ""; $("hudTrial").hidden = false; },
+  hide() { $("hudTrial").hidden = true; },
+  finished(t) {
+    const r = race.now(), won = race.order().findIndex((o) => o.you) + 1, key = r.len + "-" + r.level, all = stored("rfr-races") || {}, was = all[key];
+    if (r.friends) party.send({ t: "fin", time: t });
+    else if (!was || won < was.place || (won === was.place && t < was.time)) localStorage.setItem("rfr-races", JSON.stringify({ ...all, [key]: { place: won, of: race.order().length, time: t, car: CARS[state.carIdx].name } }));
+    showBanner(placeMe() + trialTime(t));
+    setTimeout(() => { if (race.now() === r && state.running && !menu.isOpen()) { setPaused(true); menu.open("results"); } }, 2600);
+  },
+});
+function showBanner(html) { const el = $("banner"); el.innerHTML = html; el.hidden = true; void el.offsetWidth; el.hidden = false; }
+function onAllRoads() { if (settings.route !== "all") { settings.route = "all"; saveSettings(); setRoute("all"); } }
+let raceNext = null;
+function startRace(o) {
+  if (!state.running) { raceNext = o; return play(); }
+  stopTrial(); race.stop(); onAllRoads(); repairAll();
+  for (const f of friends.values()) f.time = undefined;
+  const from = landStart(o.land); state.dist = 0; state.time = 0; goTo(from);
+  race.start({ level: settings.raceLevel, rivals: settings.raceRivals, ...o, from });
+  for (const t of traffic) if (!t.rival) rest(t);
+  setPaused(false);
+}
+
+/* Private drive: friends on the same road, each driving on their own device. Every car is drawn a moment late, between the last two
+   places heard from it, so it moves smoothly. */
+const friends = new Map();
+const party = Object.assign(createNet({
+  change: () => menu.refresh(),
+  joined(id, me) {
+    if (me) { onAllRoads(); stopTrial(); race.stop(); startTraffic(); if (id) party.sky = { time: settings.time, weather: "clear" }; sayHi(); party.near = !!id; applyTime(); if (menu.screen() === "friends") menu.refresh(); return; }
+    party.sendTo(id, hello()); party.sendTo(id, skyNow());
+  },
+  message(id, m) {
+    let f = friends.get(id);
+    if (m.t === "hi") {
+      const fresh = !f; if (!f) friends.set(id, f = { id, z: 0, x: 0, speed: 0, seen: [] });
+      Object.assign(f, { name: m.name, color: m.color, finish: isFinish(m.finish) ? m.finish : "" });
+      const spec = CARS.find((c) => c.model === m.car); f.want = spec || null; f.carName = spec?.name || m.carName || "Another car";
+      if (fresh) { flashWarn(f.name + " joined", 2500); if (party.net.role === "guest") sayHi(); }
+      dressFriend(f); menu.refresh(); return;
+    }
+    if (m.t === "sky") { party.sky = { time: TIMES[m.time] ? m.time : "golden", weather: WEATHERS[m.weather] ? m.weather : "clear" }; if (state.running) applyTime(); return; }
+    if (m.t === "race") return startRace({ len: m.len, land: m.land, friends: m.grid });
+    if (!f) return;
+    if (m.t === "at") { f.seen.push({ at: performance.now(), p: m.p }); if (f.seen.length > 12) f.seen.shift(); if (party.near && id === 0) { party.near = false; goTo(m.p[2] + 14); } }
+    if (m.t === "fin") { f.time = m.time; if (menu.screen() === "results") menu.refresh(); else flashWarn(f.name + " finished: " + trialTime(m.time), 2500); }
+    if (m.t === "best") flashWarn(`${f.name}: ${m.len / 1000} km in ${trialTime(m.time)}`, 4000);
+  },
+  left(id) { const f = friends.get(id); if (!f) return; dropFriend(f); flashWarn(f.name + " left", 2500); menu.refresh(); },
+  closed(why) { endParty(); flashWarn(why, 4000); },
+}), { sky: null, near: false });
+const hello = () => { const c = CARS[state.carIdx]; return { t: "hi", name: cleanName(settings.driver) || "Driver", car: c.model, carName: c.name, color: state.color, finish: state.finish }; };
+const sayHi = () => party.send(hello());
+const skyNow = () => ({ t: "sky", time: settings.time, weather: wx.kind });
+function endParty() { const r = race.now(); if (r?.friends) race.stop(); for (const f of friends.values()) dropFriend(f); party.sky = null; party.near = false; if (state.running) { wx.kind = weatherWanted(); applyTime(); startTraffic(); } }
+function dropFriend(f) {
+  friends.delete(f.id); if (f.mesh) scene.remove(f.mesh); f.tag?.material.map.dispose(); f.tag?.material.dispose();
+  if (f.model && f.model !== CARS[state.carIdx].model && f.model !== CARS[wantCar]?.model) freeTemplate(f.model);
+}
+let dressing = Promise.resolve();
+/** Puts a friend in their own car. A car this copy of the game doesn't have (your own models stay on your device) is shown as another one. */
+function dressFriend(f) {
+  dressing = dressing.then(async () => {
+    if (!friends.has(f.id) || !scene) return;
+    const spec = f.want, look = [spec?.model, f.color, f.finish, f.name].join(); if (f.look === look) return;
+    f.look = look;
+    let g = null;
+    if (spec) try { if (!templates[spec.model]) await loadCarModel(spec.model); if (friends.has(f.id)) g = buildFriendCar(spec); } catch (e) { console.warn("Friend's car not loaded:", spec.name, e); }
+    if (!friends.has(f.id)) return;
+    const was = f.model; if (f.mesh) scene.remove(f.mesh);
+    f.model = g ? spec.model : null; if (!g) g = buildTrafficCar(1);
+    f.mesh = g; if (g.userData.paint !== undefined) paintCar(g, f.color, f.finish);
+    g.visible = false; scene.add(g);
+    if (was && was !== f.model && was !== CARS[state.carIdx].model) freeTemplate(was);
+    f.tag?.material.map.dispose(); f.tag = nameTag(f.name); f.tag.position.y = g.userData.height + 0.75; g.add(f.tag);
+  }).catch((e) => console.warn("Friend's car:", e));
+}
+function buildFriendCar(spec) {
+  const g = new THREE.Group(), model = modelInstance(templates[spec.model]), size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
+  if (!spec.own) fitBadges(model, spec.name);
+  g.add(model, blobShadow(size.z, size.x)); const throwRoom = carGlow(g, size), { paint, brakeMats } = ownPaintwork(model, spec);
+  g.userData = { throwRoom, spec, paint, brakeMats, body: g, length: size.z, width: size.x, height: size.y, wheels: model.userData.wheels, wheelR: model.userData.wheelR };
+  return g;
+}
+function nameTag(name) {
+  const c = document.createElement("canvas"); c.width = 512; c.height = 96; const x = c.getContext("2d");
+  x.font = '600 52px Bahnschrift, "DIN Alternate", sans-serif'; const wide = Math.min(500, x.measureText(name).width + 56);
+  x.fillStyle = "rgba(10,16,34,.72)"; x.fillRect(256 - wide / 2, 6, wide, 80); x.fillStyle = "#f6a62a"; x.fillRect(256 - wide / 2, 6, 8, 80);
+  x.fillStyle = "#fff"; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText(name, 260, 49, 440);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, fog: false, toneMapped: false })); s.renderOrder = 5; s.userData.lamp = true; return s;
+}
+const turn = (a, b, k) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k;
+function updateFriends(dt) {
+  const when = performance.now() - 150;
+  for (const f of friends.values()) {
+    if (!f.mesh || !f.seen.length) continue;
+    const S = f.seen; while (S.length > 2 && S[1].at <= when) S.shift();
+    const a = S[0], b = S[1] || a, k = b === a ? 0 : Math.max(0, (when - a.at) / (b.at - a.at)), q = Math.min(k, 1), late = Math.min(0.3, Math.max(0, (when - b.at) / 1000)), P = (i) => a.p[i] + (b.p[i] - a.p[i]) * q;
+    const yaw = turn(a.p[3], b.p[3], q), sp = P(5); f.speed = sp;
+    f.x = P(0) - Math.sin(yaw) * sp * late; f.z = P(2) - Math.cos(yaw) * sp * late;
+    const g = f.mesh, u = g.userData; g.visible = true;
+    g.position.set(f.x, P(1) + 0.034, f.z); g.rotation.set(P(4), yaw + P(7), 0, "YXZ");
+    for (const w of u.wheels) { w.spin.rotation.x += (sp * dt) / u.wheelR; if (w.steer.userData.front) w.steer.rotation.y = P(6) * 0.45; }
+    for (const m of u.brakeMats || []) m.emissiveIntensity = b.p[8] & 1 ? 6 : 0.9;
+    const d = camera.position.distanceTo(g.position), s = Math.min(9, 2.2 * Math.max(1, d / 16)); f.tag.scale.set(s, s * 0.1875, 1); f.tag.visible = d > 5 && d < 700;
+  }
+}
+let skySent = "", hiSent = "";
+setInterval(() => {
+  if (party.net.status !== "on" || !state.running || !car) return;
+  const r = (v, n = 1000) => Math.round(v * n) / n, h = JSON.stringify(hello());
+  party.send({ t: "at", p: [r(state.x), r(state.y), r(state.z), r(Math.atan2(Math.sin(state.yaw), Math.cos(state.yaw)), 1e4), r(car.rotation.x, 1e4), r(state.paused ? 0 : state.speed), r(state.steer), r(state.slide), (state.braking ? 1 : 0)] });
+  if (h !== hiSent) { hiSent = h; party.send(JSON.parse(h)); }
+  if (party.net.role === "host") { const s = JSON.stringify(skyNow()); if (s !== skySent) { skySent = s; party.send(JSON.parse(s)); } }
+}, 80);
+let partyNext = null;
+/** Opens or joins a private drive; from the welcome screen the road is loaded first. */
+function openParty(code) {
+  if (!state.running) { partyNext = { code }; return play(); }
+  if (code == null) party.host(); else party.join(code);
+}
+const inviteLink = () => location.origin + location.pathname + "?join=" + party.net.code;
+
+/* The picture behind the menus: the car stands in the open part of the screen, beside the panel; in the Garage the camera
+   walks slowly round it, and dragging turns it. */
+const garage = { zoom: 1, yaw: 0.72, rise: 1.15, touched: 0, shift: 0, at: 0 };
+function menuCamera(t) {
+  const dt = Math.min(0.1, (t - garage.at) / 1000 || 0), show = menu.showroom(); garage.at = t;
+  const inside = ["hood", "cockpit", "bumper"].includes(state.cam), want = menu.isOpen() && (show || !inside) ? Math.min(0.3, menu.panelShare() / 2) : 0;
+  const before = garage.shift;
+  garage.shift += (want - before) * Math.min(1, dt * 9);
+  if (Math.abs(want - garage.shift) < 0.002) garage.shift = want;
+  const W = viewW(), H = viewH();
+  const lift = show && W < H * 0.8 ? 0.25 : 0;                          // an upright phone: the car stands above the panel, not beside it
+  if (garage.shift || lift) camera.setViewOffset(W, H, -garage.shift * W, lift * H, W, H); else if (camera.view?.enabled) camera.clearViewOffset();
+  if (car && inspect.on !== show) setInspect(show);
+  if (!show || !car) return before !== garage.shift;
+  const u = car.userData;
+  if (u.shownFor !== "garage") { u.shownFor = "garage"; car.traverse((o) => { if (o.isMesh && !o.userData.lamp) o.visible = true; }); }
+  if (performance.now() - garage.touched > 3000) garage.yaw += dt * 0.1;
+  camera.fov = 34; camera.near = 0.1;
+  const free = 1 - garage.shift * 2, half = Math.tan((camera.fov * Math.PI) / 360), d = Math.max((u.length * 1) / (2 * half * (W / H) * free), (u.height * 1.6) / (2 * half)) * garage.zoom, a = state.yaw + garage.yaw;
+  camera.position.set(car.position.x + Math.sin(a) * d, car.position.y + garage.rise, car.position.z + Math.cos(a) * d);
+  camera.lookAt(car.position.x, car.position.y + u.height * 0.42, car.position.z);
+  if (car.visible !== (wantCar < 0)) { car.visible = wantCar < 0; inspect.fresh = 0; }
+  moveOpenings(u.openings, dt); keepShadows(u);
+  return true;
+}
+addEventListener("wheel", (e) => {                                   // closer to the car, or further off
+  if (!menu.showroom() || e.target.closest?.(".m-panel")) return;
+  garage.zoom = Math.max(0.5, Math.min(1.35, garage.zoom * (1 + Math.sign(e.deltaY) * 0.07))); garage.touched = performance.now();
+}, { passive: true });
+/** From the car's own numbers and the same sums the drive uses. */
+function carFacts(c) {
+  const mph = settings.units === "mph", goal = mph ? 26.82 : 27.78;
+  let v = 0, t = 0, gear = 1, wait = 0;
+  while (v < goal && t < 30) {
+    const top = c.max * GEAR_TOP[gear - 1];
+    if (IDLE + (LIMIT - IDLE) * v / top > 7400 && gear < 7) { gear++; wait = 0.18; }
+    v += (c.acc * (wait > 0 ? 0.1 : GEAR_PULL[gear - 1]) * (1 - v / (c.max * 1.05)) - (0.35 + v * 0.004) * 0.5) * 0.02;
+    wait -= 0.02; t += 0.02;
+  }
+  return { top: speedIn(c.max) + " " + (mph ? "mph" : "km/h"), sprintName: mph ? "0–60 mph" : "0–100 km/h", sprint: t.toFixed(1) + " s", grip: Math.max(0.1, Math.min(1, (c.turn - 1.1) / 0.85)) };
+}
+
+const menu = createMenu({
+  state, settings, CARS, COLORS: CAR_COLORS, get: getSetting, set: setSetting, canFullScreen: fullScreen.can, fullDetail: FULL_DETAIL, carFacts,
+  running: () => state.running, distance: () => distText(state.dist), placeName: () => (state.biome >= 0 ? BIOMES[state.biome].name : ""), landHere: () => (state.running ? biomeIndex(state.z) : 0),
+  isCarLocked: (m) => !!(state.running && journey?.isCarLocked(m)), isColorLocked: (h) => !!(state.running && journey?.isColorLocked(h)),
+  events: { race, party, friends, trialTime, distText, startRace, openParty, inviteLink, cleanCode, cleanName, leaveParty() { party.leave(); endParty(); }, raceBest: (len, level) => (stored("rfr-races") || {})[len + "-" + level],
+    raceTogether(len, land) { const grid = [0, ...friends.keys()].sort((a, b) => a - b); party.send({ t: "race", len, land, grid }); startRace({ len, land, friends: grid }); },
+    gotoFriend(id) { const f = friends.get(id); if (!f) return; race.stop(); goTo(f.z + 14); setPaused(false); }, endRace() { race.stop(); startTraffic(); setPaused(false); } },
+  leave() { if (race.now()?.over) { race.stop(); startTraffic(); }
+    if (state.running) { setPaused(false); fullScreen.enter(); } else { menu.close(); $("posterCar").textContent = CARS[state.carIdx]?.name || ""; $("settingsBtn").focus({ preventScroll: true }); } },
+  onScreen() { if (state.running && car && !menu.showroom() && car.userData.shownFor === "garage") placeCamera(0, true); },
+  pickCar(i) { if (state.running) return chooseCar(i); state.carIdx = i; }, chosen: chosenCar, loading: () => wantCar >= 0,              // chosen on the welcome screen: used when the drive starts
+  setColor: setCarColor, setFinish: setCarFinish, FINISHES,
+  partOpen(kind) { const p = state.running && wantCar < 0 && car?.userData.openings?.find((o) => o.kind === kind); return p ? !!p.want : null; },
+  part(kind) { const list = car.userData.openings.filter((p) => p.kind === kind), open = list[0]?.want ? 0 : 1; if (!list.length) { $("menuHelp").textContent = "This model has no separate " + kind + " to open."; return; } for (const p of list) p.want = open; },
+  atlas(tab) { setPaused(false); journey.open(tab); },
+  photo() { setPaused(false); setPhoto(true); },
+  onRoad() { goBack(); setPaused(false); },
+  restart() { if (trial) return startTrial(trial.len); if (race.on() && !race.now().friends) { const r = race.now(); return startRace({ len: r.len, land: r.land }); } race.stop(); state.dist = 0; state.time = 0; goTo(0); setPaused(false); },
+  route() {
+    const heights = []; for (let k = 0; k <= 200; k++) heights.push(roadY(-(k / 200) * BIOME_LEN * 10));
+    const lap = BIOME_LEN * 10;
+    return { heights, at: mod(-state.z, lap) / lap, length: distText(lap), mark: (f) => distText(lap * f).replace(/ .*/, ""), tunnels: BIOMES.map((b, i) => (i * BIOME_LEN + BIOME_LEN * 0.7 - BIOME_OFFSET) / lap), places: BIOMES.map((b, i) => ({ name: b.name, f: -landStart(i) / lap, text: distText(-landStart(i)) })) };
+  },
+  setRoute(v) { if (party.net.status === "on") return; settings.route = v; saveSettings(); stopTrial(); race.stop(); if (state.running) { setRoute(v); } },
+  startAt, scenic: () => SCENIC.map(([land, d, name]) => ({ name, land: BIOMES[land].name, text: distText(land * BIOME_LEN + d - BIOME_OFFSET) })), startScenic: (i) => startAt(SCENIC[i][0], SCENIC[i][1]), savedPlace() { const p = stored("rfr-place"); return p && { text: distText(p.dist), place: "Saved in " + p.name + "." }; },
+  savePlace() { localStorage.setItem("rfr-place", JSON.stringify({ z: state.z, route: settings.route, dist: state.dist, name: BIOMES[biomeIndex(state.z)].name })); },
+  gotoSaved() {
+    const p = stored("rfr-place"); if (!p) return;
+    stopTrial(); race.stop(); if (party.net.status === "on" && p.route !== "all") return flashWarn("That place is on another route", 2500); const other = settings.route !== p.route; settings.route = p.route; saveSettings();
+    if (!state.running) { resumeDrive = p; return play(); }
+    if (other) setRoute(p.route);
+    state.dist = p.dist; goTo(p.z); setPaused(false);
+  },
+  startTrial, trialOn: () => !!trial, stopTrial() { stopTrial(); setPaused(false); }, trialBest(len) { const b = trialBests()[len]; return b && { text: trialTime(b.time), car: b.car }; },
+});
+const goBack = () => { resetToRoad(); placeCar(0); placeCamera(0, true); };
+$("posterCar").textContent = CARS[state.carIdx]?.name || "";
+$("photoCam").addEventListener("click", () => photoView(1));
+$("photoLight").addEventListener("click", photoLight);
+$("photoLens").addEventListener("click", () => photoLens((photo.lens + 1) % LENSES.length));
+$("photoSave").addEventListener("click", savePhoto);
+$("photoExit").addEventListener("click", () => setPhoto(false));
 
 /** Drive one landscape forever, or all ten in turn ("all"). Rebuilds the world and starts at the beginning of the route. */
 function setRoute(v) {
@@ -3858,16 +4605,16 @@ function setRoute(v) {
   scene.fog.density = 0.0016 * P(state.z, "fog");
 }
 
-/** The menu from the welcome screen, before driving: the same settings, car and colour; Done goes back. */
-function openWelcomeSettings(open) {
-  document.body.classList.toggle("pre-game", true);
-  $("menuTitle").textContent = "Settings";
-  $("resumeBtn").textContent = "Done";
-  menu.hidden = !open;
-  if (open) $("resumeBtn").focus(); else $("settingsBtn").focus();
-}
+/** A phone's own back button or gesture closes an open menu instead of leaving the game: opening one adds a step for it to undo. */
+function holdBack() { try { if (!history.state?.rfrMenu) history.pushState({ rfrMenu: 1 }, ""); } catch {} }
+if (history.state?.rfrMenu) history.replaceState(null, "");     // left over from before a reload
+addEventListener("popstate", () => {
+  if (menu.isOpen()) { if (menu.back()) holdBack(); }
+  else document.querySelector(".jr-atlas:not([hidden]) .jr-close")?.click();
+});
+
 /** Pause without the menu (Journey's atlas and letters). */
-function pauseQuiet(p) { state.paused = p; keys.clear(); updateSound(); }
+function pauseQuiet(p) { if (p) holdBack(); state.paused = p; keys.clear(); updateSound(); }
 /** Free Ride or Journey: the same drive; Journey adds its goals on top. Can be switched any time in Settings. */
 function applyMode() {
   const on = settings.mode === "journey";
@@ -3878,67 +4625,37 @@ function applyMode() {
   renderCarButtons();
 }
 function setPaused(p) {
-  document.body.classList.remove("pre-game");
-  $("menuTitle").textContent = "Paused";
-  $("resumeBtn").textContent = "Resume";
   document.body.classList.toggle("paused", p);
-  if (p) { $("setFx").checked = fxOn; $("setManual").checked = box.manual; }
   state.paused = p;
-  menu.hidden = !p;
   keys.clear();
-  if (p) $("resumeBtn").focus();
+  if (p) { holdBack(); document.body.classList.add("menu-over-road"); keepDrive(); menu.open("main"); } else menu.close();
   updateSound();
 }
-
-function renderCarButtons() {
-  $("cars").innerHTML = CARS.map((c, i) => {
-    const locked = journey?.isCarLocked(c.model);
-    return `<button type="button" class="car-btn${locked ? " locked" : ""}" data-i="${i}" aria-pressed="${i === state.carIdx}">${locked ? "🔒 " : ""}${c.user ? "" : `<img class="car-badge" src="${badgeURL(c.name)}" alt="">`}${c.name}<small>${locked ? "Unlock in the Atlas (J)" : c.note}</small></button>`;
-  }).join("");
-  $("colors").querySelectorAll(".swatch").forEach((sw) => sw.classList.toggle("locked", !!journey?.isColorLocked(sw.dataset.c || null)));
-}
-renderCarButtons();
-$("cars").addEventListener("click", (e) => {
-  const b = e.target.closest("[data-i]"); if (!b) return;
-  const i = Number(b.dataset.i);
-  if (journey?.isCarLocked(CARS[i].model)) { setPaused(false); return journey.open("garage"); }
-  if (state.running) return setCar(i);
-  state.carIdx = i;                                    // chosen on the welcome screen: used when the drive starts
-  $("cars").querySelectorAll(".car-btn").forEach((x, k) => x.setAttribute("aria-pressed", String(k === i)));
-});
-$("colors").innerHTML = CAR_COLORS.map((c, i) => c
-  ? `<button type="button" class="swatch" style="background:${c}" data-c="${c}" aria-label="Car colour ${i}" aria-pressed="false"></button>`
-  : `<button type="button" class="swatch swatch-own" data-c="" aria-label="The car's own colour" title="Own colour" aria-pressed="true"></button>`).join("");
+const renderCarButtons = () => menu.refresh();
 function setCarColor(hex) {
-  state.color = hex;
+  state.color = settings.paint = hex; saveSettings();
   if (car) paintCar(car, state.color);
-  $("colors").querySelectorAll(".swatch").forEach((sw) => sw.setAttribute("aria-pressed", String((sw.dataset.c || null) === hex)));
 }
-$("colors").addEventListener("click", (e) => {
-  const b = e.target.closest("[data-c]"); if (!b) return;
-  const hex = b.dataset.c || null;
-  if (journey?.isColorLocked(hex)) { setPaused(false); return journey.open("garage"); }
-  setCarColor(hex);
-});
-$("resumeBtn").addEventListener("click", () => { if (state.running) setPaused(false); else openWelcomeSettings(false); });
-$("settingsBtn").addEventListener("click", () => openWelcomeSettings(true));
+function setCarFinish(kind) {
+  state.finish = settings.finish = isFinish(kind) ? kind : ""; saveSettings();
+  if (car) { paintCar(car, state.color); inspect.fresh = 0; }
+}
 $("hudMenuBtn").addEventListener("click", () => { if (state.running && !state.photo) setPaused(true); });
-$("resetBtn").addEventListener("click", () => { resetToRoad(); placeCar(0); placeCamera(0, true); setPaused(false); });
-$("restartBtn").addEventListener("click", () => {
-  resetToRoad(0); state.dist = 0; state.time = 0; state.biome = -1;
-  updateChunks(); startTraffic();
-  placeCar(0); placeCamera(0, true); setPaused(false);
-});
+$("hudSound").addEventListener("click", (e) => { setSetting("sound", sound.muted); e.currentTarget.blur(); });
+document.querySelector(".poster .center").addEventListener("click", (e) => { const b = e.target.closest("[data-menu]"); if (!b) return;
+  if (b.dataset.menu === "garage") { openAfterLoad = "garage"; modeChosen = true; play(); return; }        // the Garage shows the car itself, so the road is loaded first
+  holdBack(); menu.open(b.dataset.menu); });
 
 const GAME_KEYS = ["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space", "KeyQ", "KeyE", "KeyB", "KeyG", "Slash"];
 addEventListener("keydown", (e) => {
   if (!state.running) {
-    if (e.code === "Escape" && $("loader").hidden) openWelcomeSettings(menu.hidden);
     return;
   }
   if (state.photo) {                       // photo mode: only its own keys
     if (e.code === "KeyO" || e.code === "Escape") setPhoto(false);
     if (e.code === "Enter") savePhoto();
+    if (e.code === "KeyC") photoView(1);
+    if (e.code === "KeyL") photoLight();
     if (e.code === "KeyP") setLens(!fxOn);
     return;
   }
@@ -3950,7 +4667,7 @@ addEventListener("keydown", (e) => {
   if (e.code === "KeyC") setCamera(CAM_MODES[(CAM_MODES.indexOf(state.cam) + (e.shiftKey ? CAM_MODES.length - 1 : 1)) % CAM_MODES.length]);
   if (/^Digit[1-7]$/.test(e.code)) setCamera(CAM_MODES[Number(e.code[5]) - 1]);
   if (e.code === "KeyO") setPhoto(true);
-  if (e.code === "Backquote") { settings.showFps = !settings.showFps; saveSettings(); $("hudFps").hidden = !settings.showFps; const cb = document.querySelector('[data-setting="showFps"]'); if (cb) cb.checked = settings.showFps; }
+  if (e.code === "Backquote") { setSetting("showFps", !settings.showFps); }
   if (e.code === "KeyT") { box.manual = !box.manual; flashWarn(box.manual ? "Manual gears — X up, Z down" : "Automatic gears", 1600); }
   if (e.code === "KeyX" && box.manual) shift(box.gear + 1);
   if (e.code === "KeyZ" && box.manual) shift(box.gear - 1);
@@ -3968,7 +4685,7 @@ addEventListener("keydown", (e) => {
   if (e.code === "KeyH") document.body.classList.toggle("no-hud");
   if (e.code === "KeyN") { music.on = !music.on; flashWarn(music.on ? "Music on" : "Music off", 1200); }
   if (e.code === "KeyR") { resetToRoad(); placeCar(0); placeCamera(0, true); }
-  if (e.code === "KeyM") { sound.muted = !sound.muted; updateSound(); }
+  if (e.code === "KeyM") setSetting("sound", sound.muted);
   if (e.code === "KeyF") flipUserCar();
   if (e.code === "KeyP") { setLens(!fxOn); flashWarn(fxOn ? "Camera effects on" : "Camera effects off (faster)", 1500); }
 });
@@ -3981,7 +4698,18 @@ addEventListener("keyup", (e) => keys.delete(e.code));
 const pad = { steer: 0, gas: 0, brake: 0, on: false, prev: [] };
 const wheel = { steer: 0, held: false, angle: 0 };     // the on-screen steering wheel (touch screens)
 const PAD_TAPS = { 14: "KeyK", 15: "KeyJ", 1: "KeyR", 2: "KeyL", 3: "KeyC", 4: "Comma", 5: "Period", 9: "Escape", 12: "KeyX", 13: "KeyZ", 8: "KeyH" };
+const PAD_MENU = { 0: "Enter", 1: "Escape", 4: "KeyQ", 5: "KeyE", 9: "Escape", 12: "ArrowUp", 13: "ArrowDown", 14: "ArrowLeft", 15: "ArrowRight" };
 const PAD_HOLDS = { 0: "Space", 11: "KeyG" };
+/** The controller trembles on rough ground and in a slide, and jolts in a crash. */
+let shakeAt = 0, hurt = 0;
+function shake(gp) {
+  const now = performance.now(), hit = (state.damage || 0) - hurt; hurt = state.damage || 0;
+  if (!settings.vibration || !state.running || state.paused || !gp.vibrationActuator?.playEffect || (now < shakeAt && hit <= 0)) return;
+  const v = Math.abs(state.speed), rough = v > 4 && Math.abs(across(state.x, state.z)) > ROAD_W / 2 + 0.8 ? 0.35 : 0, slip = v > 12 ? Math.min(0.5, Math.abs(state.slide)) : 0, k = hit > 0 ? Math.min(1, 0.5 + hit * 2) : Math.max(rough, slip);
+  if (k < 0.06) return;
+  shakeAt = now + 110;
+  gp.vibrationActuator.playEffect("dual-rumble", { duration: hit > 0 ? 260 : 130, strongMagnitude: k, weakMagnitude: k * 0.7 }).catch(() => {});
+}
 function pollPad() {
   const gp = [...(navigator.getGamepads?.() || [])].find((g) => g && g.connected && g.mapping === "standard") ||
              [...(navigator.getGamepads?.() || [])].find((g) => g && g.connected);
@@ -3991,11 +4719,13 @@ function pollPad() {
   }
   const val = (i) => gp.buttons[i]?.value || 0;
   const dz = (v) => (Math.abs(v) < 0.15 ? 0 : (v - Math.sign(v) * 0.15) / 0.85);
+  shake(gp);
   pad.steer = -dz(gp.axes[0] || 0); pad.gas = val(7); pad.brake = val(6);
   if (pad.gas > 0.1 || pad.brake > 0.1 || pad.steer || gp.buttons.some((b) => b.pressed)) { pad.on = true; setInput("pad"); }
   for (const [i, code] of Object.entries(PAD_HOLDS)) { if (val(i) > 0.5) keys.add(code); else if (pad.prev[i]) keys.delete(code); }
   gp.buttons.forEach((b, i) => {
-    if (b.pressed && !pad.prev[i] && PAD_TAPS[i]) {
+    if (b.pressed && !pad.prev[i] && menu.isOpen()) { if (PAD_MENU[i]) menu.press(PAD_MENU[i]); }
+    else if (b.pressed && !pad.prev[i] && PAD_TAPS[i]) {
       if (PAD_TAPS[i] === "Escape") { if (state.running) setPaused(!state.paused); }
       else dispatchEvent(new KeyboardEvent("keydown", { code: PAD_TAPS[i] }));
     }
@@ -4058,15 +4788,18 @@ function initTouchControls() {
     dispatchEvent(new KeyboardEvent("keydown", { code: b.dataset.tap }));
   });
 }
-addEventListener("blur", () => { keys.clear(); if (state.running && !state.paused) setPaused(true); });
+addEventListener("blur", () => { keys.clear(); if (state.running && !state.paused && !state.photo) setPaused(true); });
 
 let last = 0;
+// how far the wind bends each kind of plant, a metre up (m)
+const SWAYS = { conifer: 0.0005, youngtree: 0.0012, broadleaf: 0.0012, bigtree: 0.0005, deserttree: 0.001, palm: 0.0012, sapling: 0.004, bush: 0.02, shrub2: 0.02, fern: 0.05, wildflower: 0.12 };
 // Mouse: drag to look around, wheel to zoom the orbit and photo cameras.
-addEventListener("pointerdown", (e) => { if (state.running && !state.paused && e.target === renderer?.domElement) { look.drag = true; look.px = e.clientX; look.py = e.clientY; } });
+addEventListener("pointerdown", (e) => { if (state.running && (!state.paused || menu.showroom()) && (e.target === renderer?.domElement || e.target === $("menu"))) { look.drag = true; look.px = e.clientX; look.py = e.clientY; } });
 addEventListener("pointerup", () => { look.drag = false; });
 addEventListener("pointermove", (e) => {
   if (!look.drag) return;
   const dx = ROTATED ? e.clientY - look.py : e.clientX - look.px, dy = ROTATED ? look.px - e.clientX : e.clientY - look.py;
+  if (menu.showroom()) { garage.yaw -= dx * 0.008; garage.rise = Math.max(0.15, Math.min(3, garage.rise + dy * 0.01)); garage.touched = performance.now(); look.px = e.clientX; look.py = e.clientY; return; }
   look.yaw -= dx * 0.006;
   look.pitch = Math.max(-0.5, Math.min(1.2, look.pitch + dy * 0.004));
   look.px = e.clientX; look.py = e.clientY;
@@ -4074,8 +4807,12 @@ addEventListener("pointermove", (e) => {
 addEventListener("wheel", (e) => { if (state.running) look.dist = Math.max(4, Math.min(30, look.dist * (e.deltaY > 0 ? 1.1 : 0.9))); }, { passive: true });
 
 let pausedFrames = 0;
+let drawn = 0;
 function frame(t) {
-  if (state.paused && !state.photo && (pausedFrames++ % 8)) { last = t; pollPad(); requestAnimationFrame(frame); return; }
+  if (settings.fpsLimit && !state.paused && t - drawn < 1000 / settings.fpsLimit - 3) { requestAnimationFrame(frame); return; }
+  drawn = t;
+  const turning = menuCamera(t);
+  if (state.paused && !state.photo && (pausedFrames++ % (party.net.status === "wait" ? 60 : turning ? 1 : 8))) { last = t; pollPad(); requestAnimationFrame(frame); return; }
   if (!state.paused) pausedFrames = 0;
   countFrames(t);
   pollPad();
@@ -4096,9 +4833,11 @@ function frame(t) {
       car.userData.dirt = Math.min(1, (car.userData.dirt || 0) + dt * Math.abs(state.speed) / 900);
       applyDirt(car);
     }
+    updateTrial(); race.update(dt);
     updateHud(onRoad);
     updateSound();
   } else if (state.photo) placeCamera(dt, false);
+  updateFriends(dt);
   sun.target.position.copy(car.position);                           // keep the shadow square centred on the car
   sun.position.copy(car.position).addScaledVector(SUN_DIR, 200);
   if (mats.water) mats.water.normalMap.offset.set(t * 0.00002, t * 0.000035);   // drifting ripples
@@ -4125,15 +4864,21 @@ function frame(t) {
   }
   journey?.update(dt, t / 1000);
   updateWeather(Math.min(0.05, dt));
+  updateAir(dt);
   updateCarMirrors();
+  updateWetRoad();
+  if (photo.pass?.enabled) photo.pass.uniforms.focus.value = camera.position.distanceTo(car.position) - 0.8;
+  wetRoad.u.uReflOn.value = wetRoad.show;                           // only the main view knows its place in the mirrored picture
   if (fxOn) {
     lensPass.uniforms.uTime.value = t / 1000;
-    lensPass.uniforms.uBlur.value = Math.max(0, Math.abs(state.speed) - 25) / 50;
+    lensPass.uniforms.uBlur.value = !settings.motionBlur || state.photo ? 0 : Math.max(0, Math.abs(state.speed) - 25) / 50;
     composer.render();
   }
   else renderer.render(scene, camera);
+  wetRoad.u.uReflOn.value = 0;
   renderMirror();
   updateReflections();
+  if (t > (keepDrive.next || 0) && !state.paused) { keepDrive.next = t + 10000; keepDrive(); }
   if (car.userData.cluster && ["hood", "cockpit"].includes(state.cam)) drawCluster(car.userData.cluster);
   requestAnimationFrame(frame);
 }
@@ -4143,6 +4888,10 @@ function start() {
   initCarMaterials();
   initWorldMaterials();
   mats.water.normalMap.repeat.set(0.6, 0.6);
+  livingWater(mats.water); livingWater(mats.riverBed, true); peelingPaint(mats.wall); tileColours(mats.roof); roomsBehind(mats.window);
+  for (const [kind, give] of Object.entries(SWAYS)) for (const piece of pieces[kind] || []) for (const part of piece.parts) sway(part.mat, give, mats.grass.userData.time, mats.grass.userData.gust);
+  glowFlies = fireflies(scene);
+  cabin = new THREE.PointLight("#ffd9a8", 0, 1.9, 1.6); scene.add(cabin);
   buildImpostors();
   initTyreEffects();
   initClouds();
@@ -4154,11 +4903,12 @@ function start() {
   initWeather();
   journey = createJourney({
     THREE, scene, state, settings, across, BIOMES, CARS, CAR_COLORS, wx, foxes, chunks, SUN_DIR, CHUNK, ROAD_W, LANE, BIOME_LEN, BIOME_OFFSET,
-    biomeIndex, roadX, roadY, roadYaw, ground, getRoute: () => ROUTE, getCamera: () => camera, getCar: () => car, getAudio: () => sound.ctx,
+    biomeIndex, roadX, roadY, roadYaw, ground: landAt, getRoute: () => ROUTE, getCamera: () => camera, getCar: () => car, getAudio: () => sound.ctx,
     setCar, setColor: setCarColor, renderCarButtons, pauseQuiet,
   });
   journey.setEnabled(settings.mode === "journey");            // before the first stretches of road are built
   initMirror();
+  initWetRoad();
   initReflections();
   applyQuality();
   applyTime();
@@ -4176,21 +4926,28 @@ function start() {
   placeCar(0);
   placeCamera(0, true);
   initSound();
+  sound.muted = settings.sound === false;
+  if (resumeDrive) { goTo(resumeDrive.z); state.dist = resumeDrive.dist || 0; state.time = resumeDrive.time || 0; resumeDrive = null; }
   $("poster").hidden = true;
-  menu.hidden = true;
-  document.body.classList.remove("pre-game");
-  applyMode();
+  menu.close();
+  applyMode(); applyHud();
   $("hud").hidden = false;
   state.running = true;
   state.paused = false;
-  requestAnimationFrame((t) => { last = t; frame(t); });
+  requestAnimationFrame((t) => {
+    last = t; frame(t);
+    if (trialNext) { startTrial(trialNext); trialNext = 0; }
+    if (raceNext) { startRace(raceNext); raceNext = null; }
+    if (partyNext) { setPaused(true); menu.go("events"); menu.go("friends"); openParty(partyNext.code); partyNext = null; }
+    if (openAfterLoad) { setPaused(true); menu.open(openAfterLoad); openAfterLoad = null; }
+  });
 }
 
 // Testing aid: open the page with #debug to reach the game state from the browser console.
-if (location.hash === "#debug") window.__rfr = { get journey() { return journey; }, togglePart, updateParts, updateCritters, across, tunnelAt, checkRails, wreckTraffic, resetToRoad, updateChunks, physics, updateTraffic, checkCollisions, repairAll, wreckPlayer, foxes, critters, roadX, roadY, roadYaw, LANE, CARS, wx, WEATHERS, setRoute, setCar, settings, applyTime, applyQuality, mirror, drawCluster, box, lamps, updateHud, updateLamps, signal, fx, updateTyreEffects, physics, keys, state, pieces, resetToRoad, placeCar, placeCamera, updateChunks, updateTraffic, biomeIndex, traffic, chunks,
+if (location.hash === "#debug") window.__rfr = { critters, updateCritters, landAt, roadX, roadY, RAIL, get journey() { return journey; }, get car() { return car; }, get composer() { return composer; }, menu, inspect, garage, wetRoad, chooseCar, setCarColor, setCarFinish, startTrial, race, party, friends, startRace, setPhoto, perf, togglePart, updateParts, updateCritters, across, tunnelAt, checkRails, wreckTraffic, resetToRoad, updateChunks, physics, updateTraffic, checkCollisions, repairAll, wreckPlayer, foxes, critters, roadX, roadY, roadYaw, LANE, CARS, wx, WEATHERS, setRoute, setCar, settings, applyTime, applyQuality, mirror, drawCluster, box, lamps, updateHud, updateLamps, signal, fx, updateTyreEffects, physics, keys, state, pieces, resetToRoad, placeCar, placeCamera, updateChunks, updateTraffic, biomeIndex, traffic, chunks,
   get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; } };
 
-initSettingsUI();
+applyHud();
 const playBtn = $("playBtn");
 if (FULL_DETAIL) { $("detailLink").href = "./"; $("detailLink").textContent = "Back to the laptop version"; }
 else {                                     // offer full detail only where its large models are actually present
@@ -4226,7 +4983,6 @@ function showModePick() {
 $("modePick").addEventListener("click", (e) => {
   const b = e.target.closest("[data-mode]"); if (!b || modeChosen) return;
   settings.mode = b.dataset.mode; saveSettings();
-  const sel = document.querySelector('[data-setting="mode"]'); if (sel) sel.value = settings.mode;
   modeChosen = true;
   $("modePick").hidden = true; $("loader").classList.remove("picking");
   $("loadText").textContent = "Starting the engine…";
@@ -4256,7 +5012,7 @@ function finishLoading() {
       renderer?.domElement.remove(); renderer = null;     // a half-made picture would only get in the way of the next try
       $("loader").hidden = true; $("poster").hidden = false; wantPlay = false;
       $("loadMsg").textContent = whyNo3D();
-      playBtn.lastChild.textContent = " Try again";
+      playBtn.querySelector(".m-label").textContent = "Try again";
       return;
     }
     const L = $("loader");
@@ -4279,8 +5035,8 @@ function whyNo3D() {
 }
 playBtn.addEventListener("click", () => {
   if (state.running || wantPlay) return;
-  goLandscape();
-  menu.hidden = true;
+  fullScreen.enter();
+  menu.close();
   wantPlay = true; shownAt = performance.now();
   $("loadMsg").textContent = "";
   $("loader").hidden = false;

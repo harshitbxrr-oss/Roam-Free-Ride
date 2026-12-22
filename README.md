@@ -48,6 +48,12 @@ The page needs the internet once to load the Three.js engine from a CDN.
 - Ten cars — **Viper, Venom, Cobra, Python, Mamba, Apex, Valkyrie, Phoenix, Orion, Titan** — each with its own emblem (drawn in code) and number plate. In Journey the Viper is free and the rest are earned with Miles. Two more, a McLaren 620R and a Shelby Daytona Coupe, are free from the start
 - Twenty more cars built for this game in Blender — **Maelstrom, Leviathan, Behemoth, Seabreeze, Hammerhead, Thunderjack, Blackout, Ronin, Kitsune, Raiden, Shinobi, Wyvern, Nimbus, Fenrir, Tesseract, Levanter, Hydra, Quasar, Nemesis, Minotaur** — each its own design with its own emblem and plate; a car's file is fetched only when you pick it (`crafted.js`)
 - Supercars with working wheels, steering wheel, mirrors, 7-speed gearbox, head, tail, brake and reverse lights, indicators and horn; live dials with an odometer for each car, a centre screen with a map of the road ahead (where the car has one), and doors, bonnet, boot and wipers that move where the model has them as separate parts
+- **Garage** — every car in daylight, turn and zoom it, open its doors, bonnet and boot, paint it in any of the colours and give it a glossy, metallic or carbon-fibre finish; "Factory" always brings back the original
+- **Time trial**, **road race** against the other cars, and **private drive** — share a code and drive the same road with friends (`race.js`, `net.js`)
+- **Route map** with the height of the road, tunnels and ten scenic places to start from, a saved drive, and photo mode with lens and focus
+- Golden and blue hour, light shafts, height fog, soft shadows, wet reflections, moving water and glowing lamps (`effects.js`), scaled to the picture quality you choose
+- Nothing stands on the road: animals and scenery stay behind the barriers. If you add your own animals in `models/my-animals`, up to 70 of them roam beside the road
+- Settings for frame limit, handling, controller vibration and music
 - Dusk, late dusk and night; five resolution settings; low graphics memory mode for laptops and phones
 
 ## What is and isn't in this repository

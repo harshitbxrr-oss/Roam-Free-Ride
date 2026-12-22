@@ -1,6 +1,7 @@
 // Loads the models you added yourself (models/my-cars, models/my-animals) exactly as they are: the files are never changed.
 import * as THREE from "three";
-import { partKind, findWheel } from "./parts.js";
+import { partKind, findWheel, cutPanel } from "./parts.js";
+import { blackTyres, finishCopy, finishShader, BARE_FIBRE } from "./finish.js";
 
 let fbx = null;
 const BLANK = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==";
@@ -136,7 +137,10 @@ export function standCar(m, spec) {
   }
   const out = new THREE.Group();
   const tyre = new RegExp(spec.tyre || "tyre|tire", "i");
-  out.add(flatten(W, findHubs(W, tyre), tyre, spec));
+  const body = flatten(W, findHubs(W, tyre), tyre, spec); out.add(body);
+  blackTyres(body, tyre);
+  // a door moulded into the body opens along the door line drawn on it (corners in cars.json); shut, nothing looks different
+  if (spec.doors?.cut) for (const side of [1, -1]) cutPanel(body, { name: side > 0 ? "Door_L" : "Door_R", side, outlines: spec.doors.cut });
   return out;
 }
 
@@ -298,4 +302,71 @@ function flatten(W, hubs, tyre, spec) {
   }
   root.userData.rigged = !!hubs;
   return root;
+}
+
+/* Paint chosen in the Garage. The car's own materials are never changed: a repainted copy of the bodywork takes their place
+   while a colour is chosen, and the originals go back for "Factory paint". Where the paint is part of a picture, only the
+   shades of the paint itself take the new colour; badges, stripes, trim and shadows drawn in the picture stay as they are. */
+// from: the paint's own shade; dark: its black or bare-carbon panels are bodywork too; glow: a light of its own is part of the colour and goes with it
+export const OWN_PAINT = {
+  "1960-chevrolet-corvette-c1": { mats: /^body$/, from: "#ffffff" }, "1967-chevrolet-corvette-sting-ray-427": { mats: /^body$/, from: "#ffffff" },
+  "1970-buick-gsx": { mats: /^body$/, from: "#ffffff" }, "1987-buick-regal-gnx": { mats: /^body$/, from: "#ffffff" },
+  "2009-bugatti-veyron-164": { mats: /^body(_2)?$/, from: "#480404", dark: true }, "2011-bugatti-veyron-164-super-sport": { mats: /^(body(_2)?|carbon_fiber)$/, from: "#ff1800", dark: true },
+  "2009-pagani-zonda-r": { mats: /^(paint_satin_black|carbon_4step_(gloss|matt))$/, from: "#0c0c0d", dark: true },
+  "2019-ajlani-drakuma": { mats: /^carpaint_custom02/, from: "#dd8800" },
+  "2021-toyota-gr-supra-a91-cf-edition": { mats: /PaintTNR/ }, "2024-kuhl-gr-supra-90r-gtwr-spec-d": { mats: /PaintTNR/ },
+  "2025-kuhl-racing-a90-gr-supra-spec-d": { mats: /PaintTNR/ }, "2025-toyota-gr-supra-adro-widebody-kit": { mats: /PaintTNR/ },
+  "2024-lotus-evija-x": { mats: /^Ext$/, from: "#202020" },
+  "2025-tushek-aeon-e": { mats: /^carpaint_(custom01|roof)$/, from: "#f4f4f4", glow: true }, "2026-tushek-aeon-r-concept": { mats: /^paint_(yellow_)?shader/ },
+  "koenigsegg-jesko-attack": { mats: /^carpaint/, from: "#441678" }, "lamborghini-aventador-roadster-wwwvecarzcom": { mats: /^car_paint$/, from: "#cccccc" },
+  "lamborghini-terzo-millenio": { mats: /^carpaint(?!_carbon)/, from: "#022f88" }, "mclaren-620r-250-followers": { mats: /^body$/, from: "#050505", dark: true },
+  "pagani-huayra-bc": { mats: /^carpaint/, from: "#e88404" }, "pininfarina-h2-speed": { mats: /^carpaint/, from: "#d88404" },
+  "shelby-cobra-daytona-coupe-200-followers": { mats: /^Flipflop blueblack1?$/ },
+};
+const painted = new WeakMap();
+function repainted(THREE, m, from, hex, finish, spec) {
+  let all = painted.get(m); if (!all) painted.set(m, all = {});
+  let p = all[finish];
+  if (!p) {
+    p = all[finish] = finish ? finishCopy(THREE, m, finish) : m.clone(); p.name = m.name; const glow = spec.glow && p.emissive?.clone();
+    if (glow) p.userData.glow = glow;
+    const own = p.userData.ownColour = { value: 0 };
+    const u = p.userData.paintTo = { value: new THREE.Color() }, k = { value: new THREE.Color(from) }, before = m.onBeforeCompile;
+    p.onBeforeCompile = (sh, r) => {
+      before?.call(m, sh, r);
+      sh.uniforms.uPaintTo = u; sh.uniforms.uPaintFrom = k; sh.uniforms.uOwnColour = own;
+      if (finish) finishShader(sh, finish);
+      sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nuniform vec3 uPaintTo, uPaintFrom; uniform float uOwnColour;")
+        .replace("#include <map_fragment>", `#include <map_fragment>
+          {
+            const vec3 L = vec3(0.2126, 0.7152, 0.0722);
+            float lum = dot(diffuseColor.rgb, L), shade = lum / max(dot(uPaintFrom, L), 0.002);
+            float off = distance(sqrt(max(diffuseColor.rgb, 0.0)), sqrt(uPaintFrom * shade));
+            float other = smoothstep(0.1, 0.24, off);${spec.dark ? `
+            float black = 1.0 - smoothstep(0.02, 0.09, max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b))); other = min(other, 1.0 - black); shade = mix(shade, 1.0, black);` : ""}
+            shade = min(shade, 1.25);
+            diffuseColor.rgb = mix(uPaintTo * shade, diffuseColor.rgb, max(other, uOwnColour));${finish ? "\n            finMask = 1.0 - other;" : ""}
+          }`);
+    };
+    p.customProgramCacheKey = () => "own-paint" + finish + (spec.dark ? "dark" : "") + (m.customProgramCacheKey?.() || "");
+  }
+  p.userData.ownColour.value = hex ? 0 : 1; if (hex) p.userData.paintTo.value.set(hex);
+  if (p.userData.glow) hex ? p.emissive.set(0) : p.emissive.copy(p.userData.glow);
+  return p;
+}
+/** All the pieces of bodywork on a car, found once per car. */
+export function bodywork(root, id) {
+  const spec = OWN_PAINT[id] || { mats: /^(body|car_?paint|paint)/i }, list = [];
+  root.traverse((o) => {
+    if (!o.isMesh || o.userData.lamp) return;
+    [].concat(o.material).forEach((m, i) => { if (spec.mats.test(m.name) && !(spec.not?.test(o.name))) list.push({ o, i, m, spec, from: spec.from || (m.map ? "#ffffff" : "#" + m.color.getHexString()) }); });
+  });
+  return list;
+}
+export function paintOwn(THREE, list, hex, finish = "") {
+  if (finish === "fibre" && !hex) hex = BARE_FIBRE;
+  for (const { o, i, m, from, spec } of list) {
+    const use = hex || finish ? repainted(THREE, m, from, hex, finish, spec) : m;
+    if (Array.isArray(o.material)) { o.material = o.material.slice(); o.material[i] = use; } else o.material = use;
+  }
 }

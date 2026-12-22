@@ -10,7 +10,7 @@ You need [Node.js](https://nodejs.org). In this folder:
 node serve.js
 ```
 
-Then open **http://127.0.0.1:8765** in Chrome, Edge or Firefox, press **Play Roam Free Ride**, and choose **Free Ride** or **Journey** once the game has loaded. You can switch any time in Settings.
+Then open **http://127.0.0.1:8765** in Chrome, Edge or Firefox, press **Play Roam Free Ride**. When the game has loaded, the start menu opens over the road: choose Free ride, Journey, Private drive, Road race or Time trial there, change the car, or open Settings. You can switch any time from the menu.
 
 To play on a phone or tablet on the same Wi-Fi, start it with `node serve.js --lan` and open the address it prints. Touch screens get an on-screen steering wheel and pedals; game controllers work too.
 
@@ -54,13 +54,14 @@ The page needs the internet once to load the Three.js engine from a CDN.
 - Golden and blue hour, light shafts, height fog, soft shadows, wet reflections, moving water and glowing lamps (`effects.js`), scaled to the picture quality you choose
 - Nothing stands on the road: animals and scenery stay behind the barriers. If you add your own animals in `models/my-animals`, up to 70 of them roam beside the road
 - Settings for frame limit, handling, controller vibration and music
+- Loading pictures of every car and landscape, captured in the game itself: 3840×2160 on large screens, 1920×1080 on phones (`slides/`, `slides/hd/`)
 - Dusk, late dusk and night; five resolution settings; low graphics memory mode for laptops and phones
 
 ## What is and isn't in this repository
 
 Only the files the normal version needs are here. Not included:
 
-- **The full-detail models** (about 2.4 GB) and 4K textures — too big for GitHub. The "Full-detail version" link only appears when they are present.
+- **The full-detail models** (about 2.4 GB) and 4K textures — too big for GitHub. The "Full detail" setting only appears when they are present.
 - **The Ferrari 458 model** — its original page is gone and its licence could not be confirmed, so it is not used or published.
 
 The McLaren 620R and Shelby Daytona Coupe models are licensed **CC BY-NC 4.0**: they may be shared with credit, but not used commercially. Remove `models/my-cars/shared.json` and the two car folders before any commercial use.

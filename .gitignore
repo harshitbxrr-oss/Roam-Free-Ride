@@ -25,13 +25,18 @@
 !/Roam Free Ride/race.js
 !/Roam Free Ride/net.js
 !/Roam Free Ride/effects.js
+!/Roam Free Ride/boom.js
+!/Roam Free Ride/sounds/
 !/Roam Free Ride/ui.css
 !/Roam Free Ride/icon.svg
 !/Roam Free Ride/slides/
 /Roam Free Ride/slides/car-0.jpg
 # loading pictures of your own cars stay here with the cars; only the two shared ones go up
 /Roam Free Ride/slides/own-*
+/Roam Free Ride/slides/hd/own-*
 !/Roam Free Ride/slides/own-mclaren-620r.webp
+!/Roam Free Ride/slides/hd/own-mclaren-620r.webp
+!/Roam Free Ride/slides/hd/own-shelby-daytona-coupe.webp
 !/Roam Free Ride/slides/own-shelby-daytona-coupe.webp
 !/Roam Free Ride/models/
 

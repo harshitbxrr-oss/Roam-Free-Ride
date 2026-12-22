@@ -278,13 +278,18 @@ export function roomsBehind(m) {
         else { c = paper; vec2 p = vec2(h.x / size.x, h.y / size.y); float frame = step(abs(p.x - 0.12), 0.16) * step(abs(p.y - 0.62), 0.14), art = step(abs(p.x - 0.12), 0.13) * step(abs(p.y - 0.62), 0.11);
           c = mix(c, vec3(0.16, 0.1, 0.06), frame); c = mix(c, mix(vec3(0.25, 0.4, 0.5), vec3(0.7, 0.5, 0.2), en(p * 14.0 + id * 9.0)), art);
           float sofa = step(p.y, 0.3) * step(abs(p.x + 0.12), 0.3); c = mix(c, mix(vec3(0.34, 0.14, 0.12), vec3(0.16, 0.25, 0.22), step(0.4, id)), sofa); }
-        float on = step(0.3, vColor.r); vec3 lamp = vec3(0.0, size.y - 0.35, -size.z * 0.5); float fall = 1.0 / (0.55 + dot(h - lamp, h - lamp) * 0.32);
+        #ifdef USE_COLOR
+        vec3 paneTint = vColor.rgb;
+        #else
+        vec3 paneTint = vec3(0.035, 0.045, 0.06);                       // a pane with no colour of its own: dark glass
+        #endif
+        float on = step(0.3, paneTint.r); vec3 lamp = vec3(0.0, size.y - 0.35, -size.z * 0.5); float fall = 1.0 / (0.55 + dot(h - lamp, h - lamp) * 0.32);
         vec3 room = c * mix(uOut * (0.16 + 0.5 * exp(h.z * 0.9)), vec3(1.0, 0.62, 0.3) * fall * 2.1, on);
         room += vec3(2.6, 1.7, 0.85) * on * smoothstep(0.17, 0.13, length(cross(d, lamp - o)));                                                    // the lamp itself
         float drape = step(0.62 + 0.16 * eh(vec2(id, 8.0)), abs(f.x)); room = mix(room, mix(vec3(0.7, 0.62, 0.5), vec3(0.5, 0.2, 0.16), step(0.6, id)) * (0.7 + 0.3 * sin(f.x * 60.0)) * mix(uOut * 0.3, vec3(0.85, 0.5, 0.25), on), drape);
         float glass = 0.05 + 0.75 * pow(1.0 - abs(d.z), 4.0); room = mix(room, uOut, glass);
         float bar = max(step(0.88, max(abs(f.x), abs(f.y))), max(step(abs(f.x), 0.05), step(abs(f.y - 0.1), 0.04))); room = mix(room, uOut * 0.62, bar);        // the painted frame
-        float away = smoothstep(90.0, 200.0, length(vEye - vAt)); diffuseColor.rgb = mix(room, vColor, away); }`);
+        float away = smoothstep(90.0, 200.0, length(vEye - vAt)); diffuseColor.rgb = mix(room, paneTint, away); }`);
   });
 }
 

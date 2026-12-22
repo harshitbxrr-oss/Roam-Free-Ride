@@ -25,8 +25,6 @@ kbd{display:inline-block;min-width:22px;padding:0 5px;margin-right:3px;border:1.
 .play-btn:hover{background:var(--accent-hover)}
 .play-btn:disabled{opacity:.6;cursor:progress}
 .load-msg{margin:12px 0 0;font-size:14px;opacity:.85;min-height:1.4em}
-.detail-link{display:inline-block;margin-top:6px;font-size:13px;color:inherit;opacity:.75;text-underline-offset:3px}
-.detail-link:hover,.detail-link:focus-visible{opacity:1}
 .keys{display:flex;flex-wrap:wrap;gap:8px 22px;font-size:14px;font-weight:600}
 
 /* ---------- HUD ---------- */
@@ -157,20 +155,6 @@ html.input-touch .keys.touch-only,html.input-pad .keys.pad-only{display:flex !im
 body.needs-repair .tp-fix{display:inline-flex;background:rgba(190,60,30,.7);border-color:#ff9a6a}
 body.journey .tp-journey{display:inline-flex}
 /* ---------- choosing the mode after loading ---------- */
-.mode-pick{position:absolute;inset:0;z-index:2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px;
-  background:rgba(8,10,20,.45);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}
-.mode-pick h2{margin:0;font-size:clamp(22px,3vw,34px);font-weight:900;font-style:italic;text-shadow:0 2px 12px rgba(0,0,0,.5)}
-.mode-cards{display:flex;gap:18px;flex-wrap:wrap;justify-content:center;max-width:900px}
-.mode-card{flex:1 1 300px;max-width:400px;text-align:left;padding:22px 24px;border-radius:20px;border:1px solid rgba(255,255,255,.22);cursor:pointer;
-  background:rgba(14,18,34,.62);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);color:#fff;font:inherit;transition:transform .15s ease,border-color .15s ease}
-.mode-card:hover,.mode-card:focus-visible{transform:translateY(-3px);border-color:var(--gold);outline:none}
-.mode-card.last{border-color:rgba(244,163,76,.7)}
-.mode-card small{display:block;font-size:11px;font-weight:800;letter-spacing:.25em;color:var(--gold);margin-bottom:6px}
-.mode-card b{display:block;font-size:26px;font-weight:900;font-style:italic;margin-bottom:8px}
-.mode-card span{display:block;font-size:14px;line-height:1.45;opacity:.88}
-.mode-note{margin:0;font-size:13px;opacity:.75}
-.loader.picking .load-bar,.loader.picking .slide-cap{opacity:0}
-@media (max-height:500px){.mode-card{padding:14px 16px}.mode-card b{font-size:20px}.mode-card span{font-size:12px}.mode-pick{gap:10px}}
 
 /* ---------- Journey HUD ---------- */
 .jr-hud{position:absolute;left:28px;top:118px;display:flex;flex-direction:column;gap:6px;max-width:min(420px,60vw);pointer-events:none}
@@ -262,7 +246,6 @@ html.input-touch .jr-hud{top:calc(max(12px,env(safe-area-inset-top)) + 92px);lef
 .swatch.locked{opacity:.4}
 @media (max-height:500px){.jr-panel{padding:14px}.jr-head h2{font-size:20px}}
 
-.loader.picking .slide-cap{animation:none !important;opacity:0 !important}
 /* touch screens: the warning and Journey's messages sit below the row of buttons along the top */
 html.input-touch .hud-warn{top:calc(max(10px,env(safe-area-inset-top)) + 56px)}
 html.input-touch .jr-toasts{top:calc(max(10px,env(safe-area-inset-top)) + 92px)}

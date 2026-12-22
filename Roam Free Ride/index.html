@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<link rel="preload" as="image" href="slides/cover.webp" fetchpriority="high">
+<link rel="preload" as="image" href="slides/cover.webp" imagesrcset="slides/hd/cover.webp 1920w, slides/cover.webp 3840w" imagesizes="100vw" fetchpriority="high">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="modulepreload" href="game.js">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -24,18 +24,11 @@
 <body>
 <main class="stage" id="stage" aria-label="Roam Free Ride">
   <div class="poster has-slides" id="poster">
-    <div class="slides" aria-hidden="true"><img class="on" src="slides/cover.webp" alt="" fetchpriority="high"></div>
+    <div class="slides" aria-hidden="true"><img class="on" src="slides/cover.webp" srcset="slides/hd/cover.webp 1920w, slides/cover.webp 3840w" sizes="100vw" alt="" fetchpriority="high"></div>
     <div class="logo"><b>ROAM</b><small>FREE RIDE</small></div>
     <div class="center">
-      <button type="button" class="m-row m-primary play-btn" id="playBtn"><svg class="m-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg><span class="m-label">Play Roam Free Ride</span></button>
-      <button type="button" class="m-row" id="continueBtn" hidden><svg class="m-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-7-6.5-7-11.5a7 7 0 0 1 14 0C19 14.5 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg><span class="m-label">Continue last drive</span><span class="m-value" id="continueAt"></span></button>
-      <button type="button" class="m-row" data-menu="garage" aria-haspopup="dialog"><svg class="m-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 16v-4l2-5.5h12l2 5.5V16zM4 12h16M6 16v2.5M18 16v2.5"/></svg><span class="m-label">Garage</span><span class="m-value" id="posterCar"></span></button>
-      <button type="button" class="m-row" data-menu="events" aria-haspopup="dialog"><svg class="m-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 21V4M6 4.5c4-2 7 2 12 0V13c-5 2-8-2-12 0"/></svg><span class="m-label">Race &amp; friends</span></button>
-      <button type="button" class="m-row" data-menu="route" aria-haspopup="dialog"><svg class="m-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="19" r="2"/><circle cx="18" cy="5" r="2"/><path d="M8 19h7a3.5 3.5 0 0 0 0-7H9a3.5 3.5 0 0 1 0-7h7"/></svg><span class="m-label">Route</span></button>
-      <button type="button" class="m-row" id="settingsBtn" data-menu="settings" aria-haspopup="dialog"><svg class="m-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4v6M6 14v6M12 4v10M12 18v2M18 4v3M18 11v9"/><path d="M3.5 12h5M9.5 16h5M15.5 9h5"/></svg><span class="m-label">Settings</span></button>
-      <button type="button" class="m-row" data-menu="controls" aria-haspopup="dialog"><svg class="m-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="1.5"/><path d="M7 10h.01M11 10h.01M15 10h.01M7 14h10"/></svg><span class="m-label">Controls</span></button>
       <p class="load-msg" id="loadMsg" aria-live="polite"></p>
-      <a class="detail-link" id="detailLink" href="?full">Full-detail version (powerful graphics card, 2.4 GB)</a>
+      <button type="button" class="m-row m-primary play-btn" id="playBtn"><svg class="m-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg><span class="m-label">Play Roam Free Ride</span></button>
     </div>
     <div class="keys pad-only" aria-hidden="true">
       <span><kbd>RT</kbd>Drive</span>
@@ -77,20 +70,6 @@
       <div class="load-row"><span id="loadText">Loading the world…</span><span id="loadPct">0%</span></div>
       <div class="load-track"><div class="load-fill" id="loadFill"></div></div>
       <div class="load-tip" id="loadTip"></div>
-    </div>
-    <div class="mode-pick" id="modePick" hidden>
-      <h2>How do you want to ride?</h2>
-      <div class="mode-cards">
-        <button type="button" class="mode-card" data-mode="free">
-          <small>THE OPEN ROAD</small><b>Free Ride</b>
-          <span>Every car and colour. No goals, no counting — just you, the road and the sky.</span>
-        </button>
-        <button type="button" class="mode-card" data-mode="journey">
-          <small>THE LOST ATLAS</small><b>Journey</b>
-          <span>Finish a cartographer's atlas: find viewpoints and rare skies, answer postcard requests, earn Miles, unlock cars. Never any pressure.</span>
-        </button>
-      </div>
-      <p class="mode-note">You can switch any time in Settings, under Driving.</p>
     </div>
   </div>
   <div class="mirror-frame" id="mirrorFrame" hidden aria-hidden="true"></div>
@@ -187,7 +166,7 @@
       <p class="m-help" id="menuHelp" aria-live="polite"></p>
     </div>
     <div class="m-status" id="menuStatus"></div>
-    <div class="m-keys" id="menuKeys" aria-hidden="true"></div>
+    <div class="m-keys" id="menuKeys"></div>
   </div>
 </main>
 
@@ -200,10 +179,12 @@
       "Wet roads have less grip — brake earlier in the rain.", "Press O for photo mode, then Enter to save a picture.",
       "T switches to manual gears: X shifts up, Z down.", "Drive slowly past a fox and watch it run.", "Waterfalls hide in the forests, the mountains and by the lake."];
     const mix = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-    const land = mix(lands.map((n, i) => ["slides/land-" + i + ".webp", n, "Landscape " + (i + 1) + " of 10"]));
+    // The pictures are 3840 x 2160; a screen too small to show that gets the same picture at 1920 x 1080, which arrives sooner.
+    const DIR = Math.max(screen.width, screen.height) * (window.devicePixelRatio || 1) > 1920 && !matchMedia("(pointer: coarse)").matches ? "slides/" : "slides/hd/";
+    const land = mix(lands.map((n, i) => [DIR + "land-" + i + ".webp", n, "Landscape " + (i + 1) + " of 10"]));
     let cars = [], turn = 0, il = 0, ic = 0;
     // The game tells us its cars as soon as it knows them, so a car with no picture on this copy is simply passed over.
-    window.RFR_slideCars = (all) => { cars = mix(all.map((c) => ["slides/" + (c.own ? "own-" : "car-") + c.name.toLowerCase().replace(/[^a-z0-9]+/g, "-") + ".webp", c.name, "Car"])); };
+    window.RFR_slideCars = (all) => { cars = mix(all.map((c) => [DIR + (c.own ? "own-" : "car-") + c.name.toLowerCase().replace(/[^a-z0-9]+/g, "-") + ".webp", c.name, "Car"])); };
     const pick = () => (turn++ % 3 === 0 || !cars.length ? land[il++ % land.length] : cars[ic++ % cars.length]);      // one place, two cars
     const box = document.getElementById("slides"), cap = document.getElementById("slideCap"), loader = document.getElementById("loader"), tip = document.getElementById("loadTip");
     const imgs = [0, 1].map(() => { const im = new Image(); im.alt = ""; box.appendChild(im); return im; });

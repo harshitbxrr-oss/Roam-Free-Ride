@@ -53,6 +53,7 @@ import { CRAFTED, isCrafted, craftedFile, craftedPlate } from "./crafted.js";
   };
 }
 import { fitWheel, moveWheel } from "./steering.js";
+import { boom, prepareBoom } from "./boom.js";
 import { makeBeams, setBeams, lampPlaces, makeRays, streetPools, carGlow, setGlow } from "./lights.js";
 import { createJourney } from "./journey.js";
 import { AirPass, scatterSky, livingWater, waterSheet, waterU, roomU, peelingPaint, tileColours, roomsBehind, sway, fireflies } from "./effects.js";
@@ -2699,9 +2700,11 @@ function puff(pos, col, a, life, up, spread) {
 let crashShake = 0;
 function crashBurst(pos) {
   for (let k = 0; k < 14; k++) puff(pos, k < 6 ? FIRE : SMOKE_DARK, k < 6 ? 0.9 : 0.6, 0.6 + Math.random() * 1.2, 2.5, 1.6);
-  crashShake = 1;
-  crashSound(1);
+  const far = pos.distanceTo(car.position);
+  crashShake = Math.max(crashShake, 1 / (1 + far / 30));
+  if (sound.ctx && !sound.muted) boom(sound.ctx, sound.ctx.destination, settings.carVol, far);
 }
+/** A bump that only dents: a short dull knock. */
 function crashSound(k) {
   if (!sound.ctx || sound.muted || !sound.noiseBuf) return;
   const ctx = sound.ctx, t = ctx.currentTime;
@@ -4187,6 +4190,7 @@ function initSound() {
     sound.rain = rainG; sound.noiseBuf = buf;
     Object.assign(sound, { ctx, gain, filter, osc: [a, b], roar, roarF, wind, squeal });
     initMusic(ctx);
+    prepareBoom(ctx);
     // horn: two slightly sour tones, like a real dual horn
     const horn = ctx.createGain(); horn.gain.value = 0;
     const hf = ctx.createBiquadFilter(); hf.type = "lowpass"; hf.frequency.value = 2200;
@@ -4273,6 +4277,7 @@ const LIVE = { effects: () => (state.running ? fxOn : settings.effects !== false
 const getSetting = (key) => (LIVE[key] ? LIVE[key]() : settings[key]);
 function setSetting(key, v) {
   if (key === "lowMem") { localStorage.setItem("rfr-lowmem", v ? "1" : "0"); location.reload(); return; }
+  if (key === "fullDetail") { location.href = v ? "?full" : "./"; return; }
   if (key === "cam") { setCamera(v); if (state.running && state.paused) placeCamera(0, true); return; }
   settings[key] = v; saveSettings();
   if (key === "effects") setLens(v);
@@ -4301,7 +4306,7 @@ function applyHud() {
 
 /* Where you are: starting a new drive anywhere on the route, one place you can save, and the last drive, kept so it can go on. */
 const stored = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
-let openAfterLoad = null, resumeDrive = null, trial = null, trialNext = 0;
+let resumeDrive = null, trial = null, trialNext = 0;
 const landStart = (i) => (i ? -(i * BIOME_LEN - BIOME_OFFSET + 220) : 0);               // just past the border, where the new landscape is fully itself
 function goTo(z) {
   resetToRoad(z); state.biome = -1; look.yaw = look.pitch = 0;
@@ -4310,6 +4315,7 @@ function goTo(z) {
 }
 function keepDrive() { if (state.running && !trial && !race.on() && state.dist > 50) localStorage.setItem("rfr-drive", JSON.stringify({ z: state.z, route: settings.route, car: CARS[state.carIdx].model, dist: state.dist, time: state.time })); }
 addEventListener("pagehide", keepDrive);
+/** Starts the drive that was asked for: loads the world first if it is not here yet. */
 function play() { menu.close(); playBtn.click(); }
 /* Places worth starting at: the landscape, how far into it (m), and what is there. */
 const SCENIC = [[0, 860, "Tunnel in the pines"], [1, 520, "Along the lake shore"], [2, 560, "Village street"], [3, 520, "Road above the sea"], [4, 480, "Canyon walls"], [5, 480, "Snow under the peaks"], [6, 480, "Falling leaves"], [7, 520, "Heather hills"], [8, 480, "Golden plain"], [9, 480, "Water on both sides"]];
@@ -4324,16 +4330,13 @@ function startAt(i, into) {
   state.dist = 0; state.time = 0;
   goTo(at); setPaused(false);
 }
-{
-  const d = stored("rfr-drive"), b = $("continueBtn");
-  b.hidden = !d;
-  if (d) $("continueAt").textContent = distText(d.dist);
-  b.addEventListener("click", () => {
-    settings.route = d.route ?? "all"; resumeDrive = d; modeChosen = true;
-    const i = CARS.findIndex((c) => c.model === d.car); if (i >= 0) state.carIdx = i;
-    play();
-  });
-}
+/** The drive that was under way when the game was last closed. */
+function lastDrive() { const d = stored("rfr-drive"); return d && { text: distText(d.dist), go() {
+  stopTrial(); race.stop();
+  if (settings.route !== (d.route ?? "all")) { settings.route = d.route ?? "all"; saveSettings(); setRoute(settings.route); }
+  const i = CARS.findIndex((c) => c.model === d.car); if (i >= 0 && i !== chosenCar() && !(settings.mode === "journey" && journey?.isCarLocked(d.car))) chooseCar(i);
+  state.dist = d.dist; state.time = d.time || 0; goTo(d.z); setPaused(false);
+} }; }
 
 /* Time trial: a standing start on an empty road, against your own best over the same distance. */
 const trialTime = (t) => Math.floor(t / 60) + ":" + (t % 60).toFixed(1).padStart(4, "0");
@@ -4508,7 +4511,7 @@ const inviteLink = () => location.origin + location.pathname + "?join=" + party.
 const garage = { zoom: 1, yaw: 0.72, rise: 1.15, touched: 0, shift: 0, at: 0 };
 function menuCamera(t) {
   const dt = Math.min(0.1, (t - garage.at) / 1000 || 0), show = menu.showroom(); garage.at = t;
-  const inside = ["hood", "cockpit", "bumper"].includes(state.cam), want = menu.isOpen() && (show || !inside) ? Math.min(0.3, menu.panelShare() / 2) : 0;
+  const inside = ["hood", "cockpit", "bumper"].includes(state.cam), want = menu.isOpen() && (show || !inside) ? Math.min(0.3, menu.panelShare() && Math.max(show ? 0.24 : 0.22, menu.panelShare() / 2)) : 0;
   const before = garage.shift;
   garage.shift += (want - before) * Math.min(1, dt * 9);
   if (Math.abs(want - garage.shift) < 0.002) garage.shift = want;
@@ -4521,7 +4524,7 @@ function menuCamera(t) {
   if (u.shownFor !== "garage") { u.shownFor = "garage"; car.traverse((o) => { if (o.isMesh && !o.userData.lamp) o.visible = true; }); }
   if (performance.now() - garage.touched > 3000) garage.yaw += dt * 0.1;
   camera.fov = 34; camera.near = 0.1;
-  const free = 1 - garage.shift * 2, half = Math.tan((camera.fov * Math.PI) / 360), d = Math.max((u.length * 1) / (2 * half * (W / H) * free), (u.height * 1.6) / (2 * half)) * garage.zoom, a = state.yaw + garage.yaw;
+  const free = 1 - garage.shift * 2, half = Math.tan((camera.fov * Math.PI) / 360), d = Math.max((u.length * 1.27) / (2 * half * (W / H) * free), (u.height * 1.9) / (2 * half)) * garage.zoom, a = state.yaw + garage.yaw;
   camera.position.set(car.position.x + Math.sin(a) * d, car.position.y + garage.rise, car.position.z + Math.cos(a) * d);
   camera.lookAt(car.position.x, car.position.y + u.height * 0.42, car.position.z);
   if (car.visible !== (wantCar < 0)) { car.visible = wantCar < 0; inspect.fresh = 0; }
@@ -4546,14 +4549,14 @@ function carFacts(c) {
 }
 
 const menu = createMenu({
-  state, settings, CARS, COLORS: CAR_COLORS, get: getSetting, set: setSetting, canFullScreen: fullScreen.can, fullDetail: FULL_DETAIL, carFacts,
+  state, settings, CARS, COLORS: CAR_COLORS, get: getSetting, set: setSetting, canFullScreen: fullScreen.can, fullDetail: FULL_DETAIL, canFullDetail: () => fullHere, carFacts, lastDrive,
   running: () => state.running, distance: () => distText(state.dist), placeName: () => (state.biome >= 0 ? BIOMES[state.biome].name : ""), landHere: () => (state.running ? biomeIndex(state.z) : 0),
   isCarLocked: (m) => !!(state.running && journey?.isCarLocked(m)), isColorLocked: (h) => !!(state.running && journey?.isColorLocked(h)),
   events: { race, party, friends, trialTime, distText, startRace, openParty, inviteLink, cleanCode, cleanName, leaveParty() { party.leave(); endParty(); }, raceBest: (len, level) => (stored("rfr-races") || {})[len + "-" + level],
     raceTogether(len, land) { const grid = [0, ...friends.keys()].sort((a, b) => a - b); party.send({ t: "race", len, land, grid }); startRace({ len, land, friends: grid }); },
     gotoFriend(id) { const f = friends.get(id); if (!f) return; race.stop(); goTo(f.z + 14); setPaused(false); }, endRace() { race.stop(); startTraffic(); setPaused(false); } },
   leave() { if (race.now()?.over) { race.stop(); startTraffic(); }
-    if (state.running) { setPaused(false); fullScreen.enter(); } else { menu.close(); $("posterCar").textContent = CARS[state.carIdx]?.name || ""; $("settingsBtn").focus({ preventScroll: true }); } },
+    if (state.running) { setPaused(false); fullScreen.enter(); } else { menu.close(); playBtn.focus({ preventScroll: true }); } },
   onScreen() { if (state.running && car && !menu.showroom() && car.userData.shownFor === "garage") placeCamera(0, true); },
   pickCar(i) { if (state.running) return chooseCar(i); state.carIdx = i; }, chosen: chosenCar, loading: () => wantCar >= 0,              // chosen on the welcome screen: used when the drive starts
   setColor: setCarColor, setFinish: setCarFinish, FINISHES,
@@ -4581,7 +4584,6 @@ const menu = createMenu({
   startTrial, trialOn: () => !!trial, stopTrial() { stopTrial(); setPaused(false); }, trialBest(len) { const b = trialBests()[len]; return b && { text: trialTime(b.time), car: b.car }; },
 });
 const goBack = () => { resetToRoad(); placeCar(0); placeCamera(0, true); };
-$("posterCar").textContent = CARS[state.carIdx]?.name || "";
 $("photoCam").addEventListener("click", () => photoView(1));
 $("photoLight").addEventListener("click", photoLight);
 $("photoLens").addEventListener("click", () => photoLens((photo.lens + 1) % LENSES.length));
@@ -4624,11 +4626,11 @@ function applyMode() {
   if (on && journey?.isColorLocked(state.color)) setCarColor(null);
   renderCarButtons();
 }
-function setPaused(p) {
+function setPaused(p, screen = "main") {
   document.body.classList.toggle("paused", p);
   state.paused = p;
   keys.clear();
-  if (p) { holdBack(); document.body.classList.add("menu-over-road"); keepDrive(); menu.open("main"); } else menu.close();
+  if (p) { holdBack(); document.body.classList.add("menu-over-road"); keepDrive(); menu.open(screen); } else menu.close();
   updateSound();
 }
 const renderCarButtons = () => menu.refresh();
@@ -4642,9 +4644,7 @@ function setCarFinish(kind) {
 }
 $("hudMenuBtn").addEventListener("click", () => { if (state.running && !state.photo) setPaused(true); });
 $("hudSound").addEventListener("click", (e) => { setSetting("sound", sound.muted); e.currentTarget.blur(); });
-document.querySelector(".poster .center").addEventListener("click", (e) => { const b = e.target.closest("[data-menu]"); if (!b) return;
-  if (b.dataset.menu === "garage") { openAfterLoad = "garage"; modeChosen = true; play(); return; }        // the Garage shows the car itself, so the road is loaded first
-  holdBack(); menu.open(b.dataset.menu); });
+
 
 const GAME_KEYS = ["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space", "KeyQ", "KeyE", "KeyB", "KeyG", "Slash"];
 addEventListener("keydown", (e) => {
@@ -4927,6 +4927,7 @@ function start() {
   placeCamera(0, true);
   initSound();
   sound.muted = settings.sound === false;
+  const asked = resumeDrive || trialNext || raceNext || partyNext;      // opened from a friend's link: straight to what was asked for
   if (resumeDrive) { goTo(resumeDrive.z); state.dist = resumeDrive.dist || 0; state.time = resumeDrive.time || 0; resumeDrive = null; }
   $("poster").hidden = true;
   menu.close();
@@ -4939,7 +4940,7 @@ function start() {
     if (trialNext) { startTrial(trialNext); trialNext = 0; }
     if (raceNext) { startRace(raceNext); raceNext = null; }
     if (partyNext) { setPaused(true); menu.go("events"); menu.go("friends"); openParty(partyNext.code); partyNext = null; }
-    if (openAfterLoad) { setPaused(true); menu.open(openAfterLoad); openAfterLoad = null; }
+    if (!asked) setPaused(true, "start");                                // everything is loaded: now the player chooses what to do
   });
 }
 
@@ -4949,11 +4950,8 @@ if (location.hash === "#debug") window.__rfr = { critters, updateCritters, landA
 
 applyHud();
 const playBtn = $("playBtn");
-if (FULL_DETAIL) { $("detailLink").href = "./"; $("detailLink").textContent = "Back to the laptop version"; }
-else {                                     // offer full detail only where its large models are actually present
-  $("detailLink").hidden = true;
-  fetch(MODEL_DIR + "polyhaven/pine_tree_01/pine_tree_01.gltf", { method: "HEAD" }).then((r) => { if (r.ok) $("detailLink").hidden = false; }).catch(() => {});
-}
+let fullHere = FULL_DETAIL;                // full detail is offered only where its large models are actually present
+if (!FULL_DETAIL) fetch(MODEL_DIR + "polyhaven/pine_tree_01/pine_tree_01.gltf", { method: "HEAD" }).then((r) => { fullHere = r.ok; }).catch(() => {});
 window.RFR_LOADING = true;   // tells the page the engine arrived, so it doesn't show the "couldn't load" message
 /* Loading: the world starts downloading as soon as the page opens. Pressing Play shows the loading screen (slideshow and
    loading bar) until it is ready, then the drive starts by itself. */
@@ -4971,26 +4969,7 @@ loadModels((done, total) => showProgress((done / total) * 95))
     $("loadText").textContent = "Couldn't load the 3D models. Check your connection and reload.";
     $("loadMsg").textContent = "Couldn't load the 3D models. Check your connection and reload.";
   });
-let modeChosen = false;
-function showModePick() {
-  $("loadText").textContent = "Ready";
-  const pick = $("modePick");
-  pick.hidden = false;
-  $("loader").classList.add("picking");
-  pick.querySelectorAll("[data-mode]").forEach((b) => b.classList.toggle("last", b.dataset.mode === (settings.mode || "free")));
-  pick.querySelector(`[data-mode="${settings.mode || "free"}"]`)?.focus();
-}
-$("modePick").addEventListener("click", (e) => {
-  const b = e.target.closest("[data-mode]"); if (!b || modeChosen) return;
-  settings.mode = b.dataset.mode; saveSettings();
-  modeChosen = true;
-  $("modePick").hidden = true; $("loader").classList.remove("picking");
-  $("loadText").textContent = "Starting the engine…";
-  shownAt = performance.now() - 1200;
-  finishLoading();
-});
 function finishLoading() {
-  if (!modeChosen) return showModePick();
   if (settings.mode === "journey") {                   // Journey starts in a car from its garage
     let owned = [];
     try { owned = JSON.parse(localStorage.getItem("rfr-journey") || "{}").cars || []; } catch {}

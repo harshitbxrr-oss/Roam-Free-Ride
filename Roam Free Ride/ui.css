@@ -312,3 +312,14 @@ html[data-travel="long"] .tp-slide{width:clamp(230px,35vmax,336px)}
 .g-mini{display:none;margin:0 0 4px;font-size:12.5px;font-weight:500;color:var(--soft);font-variant-numeric:tabular-nums;white-space:nowrap}
 @container (max-height:500px){.g-mini{display:block}}
 @container (max-width:640px) and (min-height:501px){.g-mini{display:block}}
+/* Time trial: the rival on a line of its own, and all of it below the rear-view mirror when that shows */
+#trialRival:not([hidden]){display:block}
+.mirror-frame:not([hidden])~#hud{--under:calc(24px + min(34vmax,440px)*.3125)}
+html.input-touch .mirror-frame:not([hidden])~#hud{--under:calc(max(10px,env(safe-area-inset-top)) + 60px + min(34vmax,440px)*.3125)}
+.mirror-frame:not([hidden])~#hud .hud-trial{top:var(--under)}
+.mirror-frame:not([hidden])~#hud .hud-trial:not([hidden])~.hud-banner{top:calc(var(--under) + max(15cqh,84px))}
+.hud-trial{text-shadow:0 1px 3px rgba(0,0,0,.75),0 0 10px rgba(0,0,0,.45)}
+@container (max-height:500px){      /* phones on their side: beside the road, not over it */
+  .hud-trial,.mirror-frame:not([hidden])~#hud .hud-trial{left:max(16px,env(safe-area-inset-left));top:58px;transform:none;text-align:left}
+  .mirror-frame:not([hidden])~#hud .hud-trial:not([hidden])~.hud-banner{top:var(--under)}
+}

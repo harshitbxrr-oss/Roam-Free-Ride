@@ -51,6 +51,8 @@ const TABS = [
   ]],
   ["view", "View", [
     { key: "cam", label: "Camera", options: [["chase", "Chase"], ["far", "Far chase"], ["hood", "Bonnet"], ["bumper", "Bumper"], ["cockpit", "Driver's seat"], ["cinema", "Cinematic"], ["orbit", "Free orbit"]], help: "C changes the camera while you drive." },
+    { key: "crashCam", label: "Crash camera", options: onOff, help: "After a crash the camera circles the wreck until you repair it or choose another camera." },
+    { key: "gloves", label: "Driver's gloves", options: [["black", "Black"], ["tan", "Tan"], ["red", "Red"], ["off", "Off"]], help: "Your hands on the steering wheel, seen from the driver's seat." },
     { key: "time", label: "Lighting", options: [["day", "Daylight"], ["golden", "Golden hour"], ["sunset", "Red sunset"], ["dusk", "Dusk"], ["blue", "Blue hour"], ["late", "Late dusk"], ["night", "Night"]], help: "The time of day." },
     { key: "weather", label: "Weather", options: [["random", "Changing"], ["auto", "Local climate"], ["clear", "Clear"], ["cloudy", "Cloudy"], ["rain", "Rain"], ["storm", "Storm"], ["snow", "Snow"], ["fog", "Fog"]], help: "Changing brings all six in turn. Local climate keeps to what suits each landscape." },
     { key: "instruments", label: "Instruments", options: [["full", "Full"], ["simple", "Speed only"], ["off", "Hidden"]], help: "What is shown over the road while you drive." },
@@ -66,7 +68,9 @@ const TABS = [
     { key: "track", label: "Track", options: [["evening", "Evening"], ["open", "Open sky"], ["night", "Night road"]], help: "The mood of the music. It changes with the next chord." },
   ]],
   ["touch", "Touch", [
-    { key: "wheelSide", label: "Pedal side", options: [["right", "Right"], ["left", "Left"]], help: "Which side the pedals are on. The steering wheel takes the other side." },
+    { key: "touchSteer", label: "Steering", options: [["wheel", "Wheel"], ["buttons", "Buttons"], ["slider", "Slider"], ["tilt", "Tilt"]], help: "Turn a wheel, hold two arrows, slide your thumb, or tilt the phone itself." },
+    { key: "touchTravel", label: "Steering travel", options: [["short", "Short"], ["normal", "Normal"], ["long", "Long"]], help: "How far you turn, slide or tilt for full lock. Short is quicker, long is finer.", show: (a) => a.settings.touchSteer !== "buttons" },
+    { key: "wheelSide", label: "Pedal side", options: [["right", "Right"], ["left", "Left"]], help: "Which side the pedals are on. The steering takes the other side." },
     { key: "touchSize", label: "Control size", options: [["small", "Small"], ["normal", "Normal"], ["large", "Large"]], help: "The size of the pedals and the steering wheel on phones and tablets." },
     { key: "touchSee", label: "Visibility", slider: true, min: 30, help: "How clearly the on-screen controls show over the road." },
   ]],
@@ -79,7 +83,7 @@ const KEYS = {
     ["H", "Hide everything but the road"], ["P", "Camera effects"], ["F", "Turn an added car round"], ["Esc", "Pause"]],
   pad: [["RT", "Accelerate"], ["LT", "Brake, then reverse"], ["Left stick", "Steer"], ["Right stick", "Look around"], ["A ×", "Handbrake"], ["Y △", "Next camera"], ["X □", "Headlights: low, high, off"], ["B ○", "Back on the road"],
     ["LB RB", "Indicate left, right"], ["D-pad ↑ ↓", "Shift up, shift down"], ["D-pad ←", "Repair the car"], ["D-pad →", "Open the Atlas (Journey)"], ["Right stick press", "Horn"], ["Back", "Hide everything but the road"], ["Start", "Pause"]],
-  touch: [["GAS", "Accelerate (hold)"], ["BRAKE", "Brake, then reverse (hold)"], ["Wheel", "Turn it with one finger; it springs back when you let go"], ["HAND BRAKE", "Slide into corners"], ["☰", "Pause"], ["CAM", "Next camera"],
+  touch: [["GAS", "Accelerate (hold)"], ["BRAKE", "Brake, then reverse (hold)"], ["Steering", "A wheel, two arrows, a slider or tilting: choose in Settings, Touch"], ["HAND BRAKE", "Slide into corners"], ["☰", "Pause"], ["CAM", "Next camera"],
     ["LIGHT", "Headlights: low, high, off"], ["ROAD", "Back on the road"], ["FIX", "Repair the car (shows when needed)"], ["DOOR", "Open or shut the doors"], ["PHOTO", "Photo mode"], ["Drag", "Drag on the picture to look around"]],
 };
 
@@ -161,7 +165,8 @@ export function createMenu(api) {
         title: "Garage", slant: true, keys: [["↑ ↓", "Car"], ["← →", "Paint"], ["Q E", "Finish"], ["Drag", "Turn"], ["Scroll", "Closer"], ["Esc", "Done"]],
         html: `<div class="g-card"><p class="g-kind">${own ? "Your own model" : "Roam Free Ride"} / ${String(api.chosen() + 1).padStart(2, "0")} of ${CARS.length}</p>
           <h3 class="g-name">${own ? "" : `<img src="${badgeURL(c.name)}" alt="">`}${esc(c.name)}</h3><p class="g-note">${api.loading() ? "Loading this car…" : esc(c.note)}</p>
-          <dl class="g-facts"><div><dt>Top speed</dt><dd>${facts.top}</dd></div><div><dt>${facts.sprintName}</dt><dd>${facts.sprint}</dd></div><div><dt>Grip in corners</dt><dd>${(facts.grip * 10).toFixed(1)} / 10</dd></div></dl>
+          <p class="g-mini">${facts.top} · ${facts.power === "Not published" ? "power not published" : facts.power}${facts.weight === "Not published" ? "" : " · " + facts.weight}</p>
+          <dl class="g-facts"><div><dt>Top speed</dt><dd>${facts.top}</dd></div><div><dt>${facts.sprintName}</dt><dd>${facts.sprint}</dd></div><div><dt>Power</dt><dd>${facts.power}</dd></div><div><dt>Weight</dt><dd>${facts.weight}</dd></div><div><dt>Grip in corners</dt><dd>${(facts.grip * 10).toFixed(1)} / 10</dd></div></dl>
           <p class="g-paint">${PAINT_NAMES[cur] || "Paint"}</p><div class="g-colors" role="radiogroup" aria-label="Paint">${COLORS.map((h) => `<button type="button" role="radio" tabindex="-1" class="swatch${h ? "" : " swatch-own"}${api.isColorLocked(h) ? " locked" : ""}" data-c="${h || ""}" style="${h ? `--c:${h}` : ""}" aria-label="${PAINT_NAMES[h || ""] || h}" aria-checked="${(h || "") === cur}"></button>`).join("")}</div></div>
           <div class="g-list">${CARS.map((k, i) => {
             const locked = api.isCarLocked(k.model), on = i === api.chosen();
@@ -265,12 +270,13 @@ export function createMenu(api) {
     },
     trial() {
       const best = api.trialBest(trialLen);
+      defs = [{ key: "trialRival", label: "Rival", options: [["off", "None"], ["easy", "Relaxed"], ["normal", "Quick"], ["hard", "Flat out"]], help: "One other car starts beside you and drives its own race to the line." }];
       return {
         title: "Time trial", slant: true, keys: [["↑ ↓", "Move"], ["← →", "Change"], ["Enter", "Select"], ["Esc", "Back"]],
-        html: `<h3 class="m-sub">You against the clock</h3><p class="m-text">A standing start on an empty road. The clock shows how far ahead or behind your own best time you are.</p>
+        html: `<h3 class="m-sub">${settings.trialRival === "off" ? "You against the clock" : "You, a rival and the clock"}</h3><p class="m-text">A standing start on ${settings.trialRival === "off" ? "an empty road" : "a road for two"}. The clock shows how far ahead or behind your own best time you are.</p>
           <div class="m-row m-flat"><span class="m-label">Personal best</span><span class="m-value">${best ? `${best.text} · ${esc(best.car)}` : "None yet"}</span></div>` +
           goRow({ act: "trial", icon: "play", label: "Start time trial", help: "Rain and snow make the road slower." }) +
-          `<div class="m-row m-step" tabindex="0" role="spinbutton" aria-label="Distance" aria-valuetext="${trialLen / 1000} km" data-nav data-trial><span class="m-label">Distance</span><button type="button" tabindex="-1" class="m-pm" data-dir="-1" aria-label="Shorter">‹</button><span class="m-value">${trialLen / 1000} km</span><button type="button" tabindex="-1" class="m-pm" data-dir="1" aria-label="Longer">›</button></div>` + backRow(),
+          `<div class="m-row m-step" tabindex="0" role="spinbutton" aria-label="Distance" aria-valuetext="${trialLen / 1000} km" data-nav data-trial><span class="m-label">Distance</span><button type="button" tabindex="-1" class="m-pm" data-dir="-1" aria-label="Shorter">‹</button><span class="m-value">${trialLen / 1000} km</span><button type="button" tabindex="-1" class="m-pm" data-dir="1" aria-label="Longer">›</button></div>` + defs.map(settingRow).join("") + backRow(),
         first: '[data-act="trial"]',
       };
     },
@@ -363,7 +369,7 @@ export function createMenu(api) {
     if (now() === "garage") return paint(dir);
     if (el?.dataset.trial != null) return stepTrial(dir);
     if (el?.type === "range") { el.value = Number(el.value) + dir * 5; el.dispatchEvent(new Event("input", { bubbles: true })); return; }
-    const d = defs[el?.dataset.def]; if (d && ["settings", "race", "friends", "customise"].includes(now())) change(d, dir);
+    const d = defs[el?.dataset.def]; if (d && ["settings", "race", "trial", "friends", "customise"].includes(now())) change(d, dir);
   }
   body.addEventListener("click", (e) => {
     const pm = e.target.closest(".m-pm"), row = e.target.closest(".m-row"), sw = e.target.closest("[data-c]");

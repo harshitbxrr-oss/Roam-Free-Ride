@@ -63,6 +63,8 @@ import { createNet, cleanName, cleanCode } from "./net.js";
 import { cutDoors, cutLids, joinToLid, rigOpenings, moveOpenings, hangMirrors, rigLamps, setLamps, lampSpot, mirrorPatches, screenPanels, rigWipers, moveWipers } from "./parts.js";
 import { createMenu } from "./menu.js";
 import { createDial, createMap } from "./hud.js";
+import { makeHands } from "./gloves.js";
+import { powerAndWeight } from "./carfacts.js";
 
 // The sun's glint on polished metal or water can be brighter than the picture format holds; the glow would then spread a black square
 // from that one point. Every surface is therefore kept below a limit that is still far past white.
@@ -2683,7 +2685,7 @@ function charred(m) {
 /** A wreck: scorched paint and glass. on = false puts it all back. */
 function wreckLook(g, on) {
   g.traverse((o) => {
-    if (!o.isMesh || o.userData.lamp) return;
+    if (!o.isMesh || o.userData.lamp || o.material === carMats.shadow || o.material.blending > THREE.NormalBlending) return;      // the soft shadow and the lights' glow don't burn
     if (on && !o.userData.whole) { o.userData.whole = o.material; o.material = Array.isArray(o.material) ? o.material.map(charred) : charred(o.material); }
     else if (!on && o.userData.whole) { o.material = o.userData.whole; delete o.userData.whole; }
   });
@@ -2717,7 +2719,7 @@ function crashSound(k) {
 }
 function wreckPlayer() {
   if (state.wrecked) return;
-  state.wrecked = true; state.speed *= 0.1;
+  state.wrecked = true; state.speed *= 0.1; crash.t = 0; crash.off = false;
   wreckLook(car, true);
   crashBurst(car.position.clone().add(new THREE.Vector3(0, 0.8, 0)));
   journey?.onCrash();
@@ -2742,6 +2744,7 @@ function damagePlayer(k) {
 function repairAll() {
   if (!state.running || state.paused || state.photo) return;
   let fixed = false;
+  const wasWreck = state.wrecked;
   if (state.wrecked || state.damage > 0) {
     fixed = true;
     if (state.wrecked) state.yaw = roadYaw(state.z);                 // a crash spins the car: it sets off again the right way
@@ -2759,6 +2762,7 @@ function repairAll() {
     const dir = t.lane === 1 ? -1 : 1, clear = (t.mesh.userData.length + car.userData.length) / 2 + 2.5;
     if (Math.abs(t.z - state.z) < clear && Math.abs(t.x - state.x) < 2.6) t.z = state.z + dir * clear;
   }
+  if (wasWreck) { placeCar(0); placeCamera(0, true); }                // back to the view you drive in
   if (fixed) { flashWarn("REPAIRED", 1500); repairSound(); journey?.onRepair(); }
   else flashWarn("NOTHING TO REPAIR", 1000);
 }
@@ -3135,6 +3139,7 @@ function placeCar(dt) {
   const sw = car.userData.steeringWheel;
   if (sw) sw.pivot.quaternion.copy(sw.base).multiply(new THREE.Quaternion().setFromAxisAngle(sw.axis, state.steer * 2.4));
   if (sw?.wheel) moveWheel(sw.wheel, box.gear, keys.has("KeyG"), dt);
+  moveHands();
 }
 
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
@@ -3145,8 +3150,34 @@ const CAM_MODES = ["chase", "far", "hood", "bumper", "cockpit", "cinema", "orbit
 const CAM_NAMES = { chase: "Chase camera", far: "Far chase camera", hood: "Bonnet camera", bumper: "Bumper camera",
                     cockpit: "Driver's seat", cinema: "Cinematic camera", orbit: "Free orbit camera — drag to turn, wheel to zoom" };
 const look = { yaw: 0, pitch: 0, dist: 7, drag: false, side: 0 };
+/* After a crash the camera leaves the car and moves slowly round the wreck, low and close at first, until it is repaired or you choose a camera. */
+const crash = { t: 0, off: false };
+const crashView = () => !!state.wrecked && settings.crashCam && !crash.off && !state.photo;
+function crashCamera(dt) {
+  crash.t += dt;
+  const out = 1 - Math.exp(-crash.t * 0.6), dist = car.userData.length * 0.5 + 2.1 + 2.3 * out, a0 = across(state.x, state.z), s = a0 > 0 ? -1 : 1;
+  const ang = (Math.abs(a0) < RAIL ? roadYaw(state.z) + s * (Math.PI / 2 + 1.1 * Math.cos(crash.t * 0.2)) : state.yaw + Math.PI + 0.75 + crash.t * 0.17) + look.yaw + look.side;      // on the road it sweeps to and fro on the open side
+  const want = new THREE.Vector3(state.x + Math.sin(ang) * dist, car.position.y + 0.75 + 0.95 * out + Math.max(0, look.pitch) * 3, state.z + Math.cos(ang) * dist);
+  if (Math.abs(across(state.x, state.z)) < RAIL) {                          // on the road: never behind the barrier or through the tunnel's wall
+    const a = across(want.x, want.z), over = Math.abs(a) - (tunnelAt(want.z, 2) ? Math.min(RAIL, TUBE_W) - 0.8 : RAIL - 0.6), yaw = roadYaw(want.z);
+    if (over > 0) { want.x -= Math.sign(a) * over * Math.cos(yaw); want.z += Math.sign(a) * over * Math.sin(yaw); want.y += over * 0.55; }
+  }
+  want.y = Math.max(want.y, ground(want.x, want.z) + 0.5);
+  if (tunnelAt(want.z, 2)) want.y = Math.min(want.y, roadY(want.z) + TUBE_WALL + 1.5);
+  camPos.copy(want); camLook.copy(car.position).y += 0.55;
+  camera.position.copy(camPos); camera.lookAt(camLook);
+  shakeCamera(0.5);
+}
+/** The driver's gloves: made the first time you sit inside, there only in the driver's seat. */
+function moveHands() {
+  const u = car.userData, want = state.cam === "cockpit" && settings.gloves !== "off";
+  if (u.hands && u.hands.look !== settings.gloves) { u.hands.dispose(); u.hands = undefined; }
+  if (!want || !u.steeringWheel) return;
+  if (u.hands === undefined) u.hands = makeHands(u.steeringWheel, u.body, settings.gloves);
+  u.hands?.move(state.steer * 2.4);
+}
 function placeCamera(dt, snap) {
-  const mode = state.photo ? "orbit" : state.cam, interior = mode === "hood" || mode === "bumper" || mode === "cockpit";
+  const mode = state.photo ? "orbit" : crashView() ? "crash" : state.cam, interior = mode === "hood" || mode === "bumper" || mode === "cockpit";
   const k = snap ? 1 : Math.min(1, dt * 3);
   camera.fov += ((interior ? 66 : 54) + (state.photo ? 0 : Math.min(9, Math.abs(state.speed) * 0.11)) - camera.fov) * k;
   camera.near = interior ? 0.05 : 0.1;
@@ -3155,11 +3186,13 @@ function placeCamera(dt, snap) {
     car.userData.shownFor = mode;
     car.traverse((o) => { if (o.isMesh && !o.userData.lamp) o.visible = mode !== "bumper"; });
   }
+  if (car.userData.hands) car.userData.hands.frame.visible = mode === "cockpit";
   if (!look.drag && !state.photo && mode !== "orbit") {          // a mouse look eases back to straight ahead
     look.yaw *= 1 - Math.min(1, dt * 2.5); look.pitch *= 1 - Math.min(1, dt * 2.5);
   }
   const side = (keys.has("KeyQ") ? 1.25 : 0) - (keys.has("KeyE") ? 1.25 : 0) + (keys.has("KeyB") ? Math.PI : 0);
   look.side += (side - look.side) * Math.min(1, dt * 8);
+  if (mode === "crash") { crashCamera(dt); return; }
   if (mode === "cinema") { cinematicCamera(dt); return; }
 
   if (interior) {
@@ -3196,7 +3229,7 @@ function placeCamera(dt, snap) {
   if (!free) shakeCamera(0.6);
 }
 function setCamera(mode) {
-  state.cam = mode; cine.until = 0; look.yaw = look.pitch = 0;
+  state.cam = mode; crash.off = true; cine.until = 0; look.yaw = look.pitch = 0;
   flashWarn(CAM_NAMES[mode], 1400);
 }
 /* Photo mode: ready-made camera places (dragging still turns it), the light, and a lens that blurs what is behind the car. */
@@ -3466,7 +3499,7 @@ function updateMusic() {
 /* =====================================================================
    Settings (kept between visits): time of day, speed units, picture quality, mirror, volumes
    ===================================================================== */
-const settings = Object.assign({ mode: "free", weather: "random", route: "all", time: "golden", units: "kmh", quality: "ultra", mirror: true, carVol: 1, musicVol: 1, track: "evening", fpsLimit: 0, handling: "tour", vibration: true, showFps: false, autoRes: true, air: true, cabin: "auto", fullscreen: true, reflections: true, motionBlur: true, traffic: "normal", instruments: "full", minimap: true, wheelSide: "right", touchSize: "normal", touchSee: 1, raceLen: 5000, raceRivals: 5, raceLevel: "normal", raceLand: 0, driver: "" },
+const settings = Object.assign({ mode: "free", weather: "random", route: "all", time: "golden", units: "kmh", quality: "ultra", mirror: true, carVol: 1, musicVol: 1, track: "evening", fpsLimit: 0, handling: "tour", vibration: true, showFps: false, autoRes: true, air: true, cabin: "auto", fullscreen: true, reflections: true, motionBlur: true, traffic: "normal", instruments: "full", minimap: true, wheelSide: "right", touchSize: "normal", touchSee: 1, touchSteer: "wheel", touchTravel: "normal", crashCam: true, gloves: "black", trialRival: "normal", raceLen: 5000, raceRivals: 5, raceLevel: "normal", raceLand: 0, driver: "" },
   JSON.parse(localStorage.getItem("rfr-settings") || "{}"));
 // Older saved choices -> the 5 resolutions (Sharpest was the full device resolution)
 if (!localStorage.getItem("rfr-res5")) settings.quality = { auto: "ultra", high: "ultra", balanced: "medium", fast: "low" }[settings.quality] ?? settings.quality;
@@ -3624,7 +3657,7 @@ function initMirror() {
   mirror.el = document.getElementById("mirrorFrame");
 }
 function renderMirror() {
-  const interior = !state.photo && ["hood", "bumper", "cockpit"].includes(state.cam);
+  const interior = !state.photo && !crashView() && ["hood", "bumper", "cockpit"].includes(state.cam);
   mirror.el.hidden = !(settings.mirror && interior && state.running);
   if (mirror.el.hidden) return;
   const { body, height: H } = car.userData;
@@ -4280,6 +4313,7 @@ function setSetting(key, v) {
   if (key === "fullDetail") { location.href = v ? "?full" : "./"; return; }
   if (key === "cam") { setCamera(v); if (state.running && state.paused) placeCamera(0, true); return; }
   settings[key] = v; saveSettings();
+  if (key === "touchSteer") { letGo(); if (v === "tilt") startTilt(); }
   if (key === "effects") setLens(v);
   if (key === "manual") box.manual = v;
   if (key === "sound") { sound.muted = !v; updateSound(); }
@@ -4298,6 +4332,7 @@ function applyHud() {
   b.toggle("hud-simple", settings.instruments === "simple"); b.toggle("hud-none", settings.instruments === "off");
   b.toggle("no-map", !settings.minimap || settings.instruments === "simple");
   root.classList.toggle("pedals-left", settings.wheelSide === "left");
+  root.dataset.steer = settings.touchSteer; root.dataset.travel = settings.touchTravel;
   root.style.setProperty("--tp", { small: 0.82, large: 1.18 }[settings.touchSize] || 1);
   root.style.setProperty("--see", settings.touchSee);
   $("hudFps").hidden = !settings.showFps;
@@ -4341,21 +4376,35 @@ function lastDrive() { const d = stored("rfr-drive"); return d && { text: distTe
 /* Time trial: a standing start on an empty road, against your own best over the same distance. */
 const trialTime = (t) => Math.floor(t / 60) + ":" + (t % 60).toFixed(1).padStart(4, "0");
 const trialBests = () => stored("rfr-trials") || {};
+const gapText = (m) => (m >= 1000 ? distText(m) : settings.units === "mph" ? Math.round(m * 1.0936) + " yd" : Math.round(m) + " m");
 function startTrial(len) {
   if (!state.running) { trialNext = len; return play(); }
   if (settings.route !== "all") { settings.route = "all"; saveSettings(); setRoute("all"); }
   race.stop();
   trial = { len, go: 0, splits: [], best: trialBests()[len] };
   repairAll(); state.dist = 0; state.time = 0; goTo(0); trial.go = 3.4; trial.shown = 0;
+  trial.rival = settings.trialRival !== "off" ? race.duel(settings.trialRival, 0) : null;
+  $("trialRival").hidden = !trial.rival; $("trialRival").textContent = trial.rival ? `${trial.rival.name} · ${carName(trial.rival.car.model)}` : "";
   $("trialName").textContent = `Time trial · ${len / 1000} km`;
   $("hudTrial").hidden = false;
   race.setGates(-6, -len);
   setPaused(false);
 }
-function stopTrial() { if (!trial) return; trial = null; race.clearGates(); $("hudTrial").hidden = true; if (state.running) startTraffic(); }
-function updateTrial() {
+function stopTrial() {
   if (!trial) return;
-  const t = state.time - trial.go, gap = $("trialGap");
+  const r = trial.rival?.car, was = r && { z: r.z, row: r.rival.row, speed: r.speed }, done = trial.done;
+  trial = null; race.endDuel(); race.clearGates(); $("hudTrial").hidden = $("trialRival").hidden = true;
+  if (state.running) startTraffic();
+  if (r && done && state.running && trafficShare() > 0) Object.assign(r, was, { idle: false, lane: 1, cruise: 24 }), r.mesh.visible = true;      // the rival drives on with the rest
+}
+function updateTrial(dt) {
+  if (!trial) return;
+  const t = state.time - trial.go, gap = $("trialGap"), r = trial.rival;
+  if (r) {
+    race.moveDuel(dt, t >= 0);
+    if (r.time === undefined && r.car.z <= -trial.len) r.time = t;
+    if (t >= 0) { const d = state.z - r.car.z, line = $("trialRival"); line.textContent = r.time !== undefined ? `${r.name} finished: ${trialTime(r.time)}` : `${r.name} ${Math.abs(d) < 1 ? "level with you" : gapText(Math.abs(d)) + (d > 0 ? " ahead" : " behind")}`; line.className = d > 0 ? "behind" : "ahead"; }
+  }
   if (t < 0) {                                                       // held at the line until the count is over
     state.speed = 0; state.z = 0; state.dist = 0;
     $("trialTime").textContent = String(Math.min(3, Math.ceil(-t))); gap.textContent = "Get ready"; gap.className = "";
@@ -4370,8 +4419,9 @@ function updateTrial() {
   if (-state.z >= trial.len) {
     const first = !trial.best, won = first || t < trial.best.time, len = trial.len;
     if (won) localStorage.setItem("rfr-trials", JSON.stringify({ ...trialBests(), [len]: { time: t, car: CARS[state.carIdx].name, splits: trial.splits.map((x) => Math.round(x * 100) / 100) } }));
-    stopTrial(); party.send({ t: "best", len, time: t });
-    const el = $("banner"); el.innerHTML = `<small>${won ? "New personal best" : `Best ${trialTime(trialBests()[len].time)}`}</small>${trialTime(t)}`;
+    const duel = !r ? "" : r.time !== undefined ? `${r.name} won by ${(t - r.time).toFixed(1)} s · ` : `You beat ${r.name} by ${gapText(r.car.z - state.z)} · `;
+    trial.done = true; stopTrial(); party.send({ t: "best", len, time: t });
+    const el = $("banner"); el.innerHTML = `<small>${duel}${won ? "New personal best" : `Best ${trialTime(trialBests()[len].time)}`}</small>${trialTime(t)}`;
     el.hidden = true; void el.offsetWidth; el.hidden = false;
   }
 }
@@ -4545,7 +4595,7 @@ function carFacts(c) {
     v += (c.acc * (wait > 0 ? 0.1 : GEAR_PULL[gear - 1]) * (1 - v / (c.max * 1.05)) - (0.35 + v * 0.004) * 0.5) * 0.02;
     wait -= 0.02; t += 0.02;
   }
-  return { top: speedIn(c.max) + " " + (mph ? "mph" : "km/h"), sprintName: mph ? "0–60 mph" : "0–100 km/h", sprint: t.toFixed(1) + " s", grip: Math.max(0.1, Math.min(1, (c.turn - 1.1) / 0.85)) };
+  return { top: speedIn(c.max) + " " + (mph ? "mph" : "km/h"), sprintName: mph ? "0–60 mph" : "0–100 km/h", sprint: t.toFixed(1) + " s", ...powerAndWeight(c, mph), grip: Math.max(0.1, Math.min(1, (c.turn - 1.1) / 0.85)) };
 }
 
 const menu = createMenu({
@@ -4737,28 +4787,68 @@ function pollPad() {
 
 /* On-screen controls for touch screens: hold the pedals and steering buttons; the small buttons work like their keys.
    Several fingers at once are fine (steer and accelerate together). */
-/* On-screen steering wheel: put a finger on it and turn it like a real wheel. Up to 140° each way is full lock;
+/* On-screen steering wheel: put a finger on it and turn it like a real wheel. 90°, 140° or 220° each way is full lock, as chosen;
    let go and it springs back to straight ahead. Works alongside a second finger on the pedals. */
-const WHEEL_LOCK = 140;
+const WHEEL_LOCK = { short: 90, normal: 140, long: 220 }, TILT_LOCK = { short: 16, normal: 26, long: 40 };
+/** Straight ahead again, whichever way of steering was in use. */
+function letGo() { wheel.angle = wheel.steer = 0; wheel.held = false; keys.delete("KeyA"); keys.delete("KeyD"); wheel.show?.(); }
+/* A slider: put your thumb anywhere on it and move it sideways; let go and it returns to the middle. */
+function initTouchSlider() {
+  const el = $("touchSlide"), knob = el.querySelector("i"); let id = null, from = 0;
+  const at = (e) => { const r = el.getBoundingClientRect(); return ROTATED ? (e.clientY - r.top) / r.height : (e.clientX - r.left) / r.width; };
+  const show = () => { knob.style.left = 50 - wheel.steer * 41 + "%"; };
+  el.addEventListener("pointerdown", (e) => { e.preventDefault(); if (id !== null) return; id = e.pointerId; from = at(e); wheel.held = true; el.classList.add("on"); try { el.setPointerCapture(e.pointerId); } catch {} });
+  el.addEventListener("pointermove", (e) => {
+    if (e.pointerId !== id) return;
+    const d = (at(e) - from) / 0.41, k = Math.max(-1, Math.min(1, d));
+    from += (d - k) * 0.41; wheel.steer = -k; show();                       // past the end the middle follows, so it answers at once on the way back
+  });
+  const release = (e) => { if (e.pointerId !== id) return; id = null; wheel.held = false; wheel.steer = 0; el.classList.remove("on"); show(); };
+  for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) el.addEventListener(ev, release);
+  el.addEventListener("contextmenu", (e) => e.preventDefault());
+  return show;
+}
+/* Tilting: hold the phone like a steering wheel and turn it. How far it leans is measured against the ground, however far back you hold it. */
+const tilt = { on: false, seen: false, zero: 0, roll: 0 };
+function readTilt(e) {
+  if (e.beta == null || e.gamma == null) return;
+  tilt.seen = true;
+  const b = e.beta * Math.PI / 180, g = e.gamma * Math.PI / 180, a = ((screen.orientation?.angle ?? window.orientation ?? 0) + (ROTATED ? 90 : 0)) * Math.PI / 180;
+  const right = -Math.cos(b) * Math.sin(g) * Math.cos(a) - Math.sin(b) * Math.sin(a);                 // "up", as seen along the picture's own left-right line
+  tilt.roll = Math.asin(Math.max(-1, Math.min(1, -right))) * 180 / Math.PI;
+  if (settings.touchSteer !== "tilt" || !state.running || state.paused) return;
+  const d = tilt.roll - tilt.zero, lean = Math.sign(d) * Math.max(0, Math.abs(d) - 1.5);
+  wheel.steer = Math.max(-1, Math.min(1, -lean / TILT_LOCK[settings.touchTravel])) || 0; wheel.show();
+}
+async function startTilt() {
+  try { if (window.DeviceOrientationEvent?.requestPermission && await DeviceOrientationEvent.requestPermission() !== "granted") throw 0; }        // iPhones ask first
+  catch { if (state.running) flashWarn("TILT NOT ALLOWED · TAP THE BAR", 2500); return; }
+  if (!tilt.on) { tilt.on = true; addEventListener("deviceorientation", readTilt); }
+  setTimeout(() => { if (!tilt.seen && settings.touchSteer === "tilt" && TOUCH) { setSetting("touchSteer", "wheel"); flashWarn("NO TILT SENSOR · WHEEL IS BACK", 3000); menu.refresh(); } }, 2500);
+}
+function initTouchTilt() {
+  const el = $("touchTilt"), dot = el.querySelector("i");
+  el.addEventListener("click", () => { tilt.zero = tilt.roll; wheel.steer = 0; startTilt(); flashWarn("STRAIGHT AHEAD SET", 1000); });
+  return () => { dot.style.left = 50 - wheel.steer * 44 + "%"; };
+}
 function initTouchWheel() {
   const el = document.getElementById("touchWheel"), rim = el.querySelector("svg");
-  let start = 0, from = 0, id = null;
+  let last = 0, id = null;
   const angleAt = (e) => { const r = el.getBoundingClientRect(); return Math.atan2(e.clientY - (r.top + r.height / 2), e.clientX - (r.left + r.width / 2)) * 180 / Math.PI; };
-  const show = () => { rim.style.transform = "rotate(" + wheel.angle + "deg)"; };
+  const show = () => { rim.style.transform = "rotate(" + wheel.angle + "deg)"; }, lock = () => WHEEL_LOCK[settings.touchTravel] || 140;
   el.addEventListener("pointerdown", (e) => {
     e.preventDefault();
     if (id !== null) return;
-    id = e.pointerId; wheel.held = true; start = angleAt(e); from = wheel.angle;
+    id = e.pointerId; wheel.held = true; last = angleAt(e);
     el.classList.add("on"); rim.style.transition = "none";
     try { el.setPointerCapture(e.pointerId); } catch {}
   });
   el.addEventListener("pointermove", (e) => {
     if (e.pointerId !== id) return;
-    let d = angleAt(e) - start;
-    d = ((d + 540) % 360) - 180;                     // the shortest way round, so crossing the left side doesn't jump
-    wheel.angle = Math.max(-WHEEL_LOCK, Math.min(WHEEL_LOCK, from + d));
-    if (Math.abs(from + d) > WHEEL_LOCK) { start = angleAt(e); from = wheel.angle; }   // at full lock: hold there
-    wheel.steer = -wheel.angle / WHEEL_LOCK;         // clockwise (right) steers right
+    const now = angleAt(e), d = ((now - last + 540) % 360) - 180, L = lock();      // the shortest way round, so crossing the left side doesn't jump
+    last = now;
+    wheel.angle = Math.max(-L, Math.min(L, wheel.angle + d));                       // at full lock: hold there
+    wheel.steer = -wheel.angle / L;                  // clockwise (right) steers right
     show();
   });
   const release = (e) => {
@@ -4770,10 +4860,13 @@ function initTouchWheel() {
   };
   for (const ev of ["pointerup", "pointercancel", "lostpointercapture"]) el.addEventListener(ev, release);
   el.addEventListener("contextmenu", (e) => e.preventDefault());
+  return show;
 }
 
 function initTouchControls() {
-  initTouchWheel();
+  const shows = [initTouchWheel(), initTouchSlider(), initTouchTilt()];
+  wheel.show = () => shows.forEach((f) => f());
+  if (settings.touchSteer === "tilt") { if (!window.DeviceOrientationEvent?.requestPermission) startTilt(); else playBtn.addEventListener("click", startTilt, { once: true }); }
   for (const b of document.querySelectorAll("[data-hold]")) {
     const code = b.dataset.hold;
     const down = (e) => { e.preventDefault(); keys.add(code); b.classList.add("on"); try { b.setPointerCapture(e.pointerId); } catch {} };   // keep it held even if the finger slides off
@@ -4833,7 +4926,7 @@ function frame(t) {
       car.userData.dirt = Math.min(1, (car.userData.dirt || 0) + dt * Math.abs(state.speed) / 900);
       applyDirt(car);
     }
-    updateTrial(); race.update(dt);
+    updateTrial(dt); race.update(dt);
     updateHud(onRoad);
     updateSound();
   } else if (state.photo) placeCamera(dt, false);

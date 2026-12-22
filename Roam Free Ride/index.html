@@ -84,7 +84,7 @@
       <div class="h-trip"><span id="hudDist">0.0 km</span><span id="hudTime">0:00</span><span class="hud-car" id="hudCar"></span></div>
       <div class="hud-damage" id="hudDamage" hidden></div>
     </div>
-    <div class="hud-trial" id="hudTrial" hidden><small id="trialName"></small><b id="trialTime"></b><span id="trialGap"></span></div>
+    <div class="hud-trial" id="hudTrial" hidden><small id="trialName"></small><b id="trialTime"></b><span id="trialGap"></span><span id="trialRival" hidden></span></div>
     <div class="hud-banner" id="banner" hidden></div>
     <div class="hud-warn" id="hudWarn" hidden>OFF ROAD</div>
     <div class="hud-fps" id="hudFps" hidden></div>
@@ -122,6 +122,12 @@
             <circle cx="31" cy="55" r="2.2" fill="#0e0f11"/><circle cx="89" cy="55" r="2.2" fill="#0e0f11"/>
           </svg>
         </div>
+        <div class="tp-steer tp-arrows">
+          <button type="button" class="tp tp-big" data-hold="KeyA" aria-label="Steer left"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.500 4.500 8 12l7.500 7.500"/></svg></button>
+          <button type="button" class="tp tp-big" data-hold="KeyD" aria-label="Steer right"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.500 4.500 16 12l-7.500 7.500"/></svg></button>
+        </div>
+        <div class="tp-steer tp-slide" id="touchSlide" role="slider" aria-label="Steering: slide your thumb left or right" aria-valuemin="-1" aria-valuemax="1" aria-valuenow="0"><i></i></div>
+        <button type="button" class="tp-steer tp-tilt" id="touchTilt" aria-label="Tilt steering. Tap to set straight ahead"><i></i><b>TILT · TAP TO CENTRE</b></button>
       </div>
       <div class="tp-top">
         <button type="button" class="tp" data-tap="Escape" aria-label="Menu">☰</button>

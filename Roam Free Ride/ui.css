@@ -288,3 +288,27 @@ html.input-touch .jr-hud{left:max(16px,env(safe-area-inset-left));top:calc(max(1
   .menu[data-screen="garage"] .g-facts,.menu[data-screen="garage"] .g-note{display:none}
 }
 @media (prefers-reduced-motion:reduce){.m-row,.m-row::before,.m-switch,.m-switch::after{transition:none}}
+
+/* Ways to steer on a touch screen: only the chosen one shows */
+.tp-steer{display:none}
+html:not([data-steer="wheel"]) .tp-wheel{display:none}
+html[data-steer="buttons"] .tp-arrows{display:flex;gap:16px}
+html[data-steer="slider"] .tp-slide,html[data-steer="tilt"] .tp-tilt{display:block}
+.tp-arrows svg{width:44%;height:44%;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+.tp-arrows .tp{display:grid;place-items:center}
+.tp-slide,.tp-tilt{position:relative;box-sizing:border-box;padding:0;pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none;border-radius:16px;background:rgba(12,18,38,.55);border:1px solid rgba(255,255,255,.2);color:#fff;font:inherit}
+.tp-slide{width:clamp(190px,27vmax,260px);height:clamp(70px,9vmax,88px)}
+html[data-travel="short"] .tp-slide{width:clamp(130px,19vmax,184px)}
+html[data-travel="long"] .tp-slide{width:clamp(230px,35vmax,336px)}
+.tp-slide::before,.tp-tilt::before{content:"";position:absolute;left:9%;right:9%;top:50%;height:4px;margin-top:-2px;border-radius:2px;background:linear-gradient(90deg,rgba(255,255,255,.35) 49%,#f6a62a 49%,#f6a62a 51%,rgba(255,255,255,.35) 51%)}
+.tp-slide i{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:12px;background:#f3f4f7;box-shadow:0 2px 6px rgba(0,0,0,.4);transition:left .16s ease-out}
+.tp-slide.on{border-color:#f6a62a}.tp-slide.on i{background:#f6a62a;transition:none}
+.tp-tilt{width:clamp(170px,24vmax,230px);height:58px}
+.tp-tilt::before{top:20px}
+.tp-tilt i{position:absolute;left:50%;top:20px;width:16px;height:16px;margin:-8px 0 0 -8px;border-radius:50%;background:#f6a62a}
+.tp-tilt b{position:absolute;left:0;right:0;bottom:8px;font-size:11px;font-weight:600;letter-spacing:.06em}
+@media (prefers-reduced-motion:reduce){.tp-slide i{transition:none}}
+/* small screens: the car's figures in one line, so the list keeps its room */
+.g-mini{display:none;margin:0 0 4px;font-size:12.5px;font-weight:500;color:var(--soft);font-variant-numeric:tabular-nums;white-space:nowrap}
+@container (max-height:500px){.g-mini{display:block}}
+@container (max-width:640px) and (min-height:501px){.g-mini{display:block}}

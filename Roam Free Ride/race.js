@@ -47,8 +47,8 @@ export function createRace(w) {
     return v;
   }
   function drive(t, dt, on) {
-    const r = t.rival, L = LEVEL[race.level], others = [...w.traffic.filter((o) => o.rival && o !== t).map((o) => ({ z: o.z, a: o.rival.off, v: o.speed })), { z: w.state.z, a: w.across(w.state.x, w.state.z), v: w.state.speed }];
-    const lead = w.state.z - t.z, close = race.over ? 1 : lead > 90 ? 0.95 : lead < -90 ? 1.05 : 1;            // keeps the field together
+    const r = t.rival, L = LEVEL[r.level || race.level], others = [...w.traffic.filter((o) => o.rival && o !== t).map((o) => ({ z: o.z, a: o.rival.off, v: o.speed })), { z: w.state.z, a: w.across(w.state.x, w.state.z), v: w.state.speed }];
+    const lead = w.state.z - t.z, close = r.level || race.over ? 1 : lead > 90 ? 0.95 : lead < -90 ? 1.05 : 1;            // keeps the field together
     let want = Math.min(paceAt(t.z, L.grip * r.skill * w.grip()), w.top(t) * L.top * r.skill) * close;
     if (r.time !== undefined) want = Math.min(want, 30);
     // someone slower ahead: round them if a lane is free, else wait behind
@@ -68,6 +68,18 @@ export function createRace(w) {
     for (const wh of m.userData.wheels) wh.spin.rotation.x += (t.speed * dt) / m.userData.wheelR;
     m.userData.throwRoom?.(front ? Math.max(1, t.z - front.z - 4) : 22);
   }
+
+  /* ---------- one rival beside you in a time trial: no help and no waiting for you ---------- */
+  let alone = null;
+  function duel(level, from) {
+    endDuel();
+    const k = { easy: 4, normal: 0, hard: 1 }[level] ?? 0, t = w.traffic[PICKS[k]]; if (!t) return null;
+    Object.assign(t, { idle: false, wrecked: false, lane: 1, row: 2, z: from, speed: 0, rival: { name: NAMES[k], row: 2, off: w.lane(2), skill: 1, side: 0, wait: 0, level } });
+    t.mesh.visible = true; drive(t, 0, false);
+    return (alone = { name: NAMES[k], car: t, time: undefined });
+  }
+  const moveDuel = (dt, on) => { if (alone) drive(alone.car, dt, on); };
+  function endDuel() { if (!alone) return; const t = alone.car; alone = null; t.rival = null; t.idle = true; t.mesh.visible = false; t.speed = 0; t.lane = w.traffic.indexOf(t) % 2 ? 1 : -1; }
 
   /* ---------- a race ---------- */
   /** o: { len, from (z), rivals, level, friends: [ids in grid order] or null } */
@@ -114,5 +126,5 @@ export function createRace(w) {
     const list = order();
     w.show(`Road race · ${w.time(t)}`, `${place(list.findIndex((o) => o.you) + 1)} of ${list.length}`, t < 1.2 ? "Go" : `${w.dist(Math.max(0, s.z - race.end))} to go`);
   }
-  return { start, stop, lineup, update, order, setGates, clearGates, on: () => !!race, now: () => race };
+  return { duel, moveDuel, endDuel, start, stop, lineup, update, order, setGates, clearGates, on: () => !!race, now: () => race };
 }

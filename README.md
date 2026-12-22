@@ -12,7 +12,7 @@ node serve.js
 
 Then open **http://127.0.0.1:8765** in Chrome, Edge or Firefox, press **Play Roam Free Ride**. When the game has loaded, the start menu opens over the road: choose Free ride, Journey, Private drive, Road race or Time trial there, change the car, or open Settings. You can switch any time from the menu.
 
-To play on a phone or tablet on the same Wi-Fi, start it with `node serve.js --lan` and open the address it prints. Touch screens get an on-screen steering wheel and pedals; game controllers work too.
+To play on a phone or tablet on the same Wi-Fi, start it with `node serve.js --lan` and open the address it prints. Touch screens get pedals and a steering wheel, two arrows, a slider or tilt steering (Settings → Touch, with short, normal or long travel); game controllers work too.
 
 The page needs the internet once to load the Three.js engine from a CDN.
 
@@ -49,7 +49,9 @@ The page needs the internet once to load the Three.js engine from a CDN.
 - Twenty more cars built for this game in Blender — **Maelstrom, Leviathan, Behemoth, Seabreeze, Hammerhead, Thunderjack, Blackout, Ronin, Kitsune, Raiden, Shinobi, Wyvern, Nimbus, Fenrir, Tesseract, Levanter, Hydra, Quasar, Nemesis, Minotaur** — each its own design with its own emblem and plate; a car's file is fetched only when you pick it (`crafted.js`)
 - Supercars with working wheels, steering wheel, mirrors, 7-speed gearbox, head, tail, brake and reverse lights, indicators and horn; live dials with an odometer for each car, a centre screen with a map of the road ahead (where the car has one), and doors, bonnet, boot and wipers that move where the model has them as separate parts
 - **Garage** — every car in daylight, turn and zoom it, open its doors, bonnet and boot, paint it in any of the colours and give it a glossy, metallic or carbon-fibre finish; "Factory" always brings back the original
-- **Time trial**, **road race** against the other cars, and **private drive** — share a code and drive the same road with friends (`race.js`, `net.js`)
+- **Driver's gloves** (black, tan or red) hold and turn the wheel in the driver's seat (`gloves.js`), and a **crash camera** circles the wreck until you repair it; both in Settings → View
+- The Garage lists each car's top speed, sprint, **power and weight** (`carfacts.js`)
+- **Time trial**, alone or with one rival beside you, **road race** against the other cars, and **private drive** — share a code and drive the same road with friends (`race.js`, `net.js`)
 - **Route map** with the height of the road, tunnels and ten scenic places to start from, a saved drive, and photo mode with lens and focus
 - Golden and blue hour, light shafts, height fog, soft shadows, wet reflections, moving water and glowing lamps (`effects.js`), scaled to the picture quality you choose
 - Nothing stands on the road: animals and scenery stay behind the barriers. If you add your own animals in `models/my-animals`, up to 70 of them roam beside the road

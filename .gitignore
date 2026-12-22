@@ -35,6 +35,10 @@
 # your own added cars stay on your computer; only the instructions are shared
 /Roam Free Ride/models/my-cars/*
 !/Roam Free Ride/models/my-cars/README.txt
+# …except the two whose maker allows free, non-commercial sharing with credit (models/CREDITS.txt)
+!/Roam Free Ride/models/my-cars/shared.json
+!/Roam Free Ride/models/my-cars/mclaren-620r-250-followers/
+!/Roam Free Ride/models/my-cars/shelby-cobra-daytona-coupe-200-followers/
 
 # cars: only the four in the game, plus their lighter traffic copies
 /Roam Free Ride/models/cars-real/*

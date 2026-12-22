@@ -1,0 +1,65 @@
+[
+ {
+  "id": "mclaren-620r-250-followers",
+  "file": "mclaren-620r-250-followers/source/620R.fbx",
+  "textures": [
+   "mclaren-620r-250-followers/textures/body.png",
+   "mclaren-620r-250-followers/textures/Brakes_03_BM.jpg",
+   "mclaren-620r-250-followers/textures/Brakes_03_DM.jpg",
+   "mclaren-620r-250-followers/textures/carbon_fiber.jpg",
+   "mclaren-620r-250-followers/textures/dashboard.jpg",
+   "mclaren-620r-250-followers/textures/Tire_04_BM.jpg",
+   "mclaren-620r-250-followers/textures/Tire_P_zero_DM.jpg"
+  ],
+  "name": "McLaren 620R",
+  "note": "very detailed · slow PCs beware",
+  "max": 89,
+  "acc": 22,
+  "turnRate": 1.75,
+  "pictures": {
+   "body": {
+    "map": "mclaren-620r-250-followers/textures/body.png"
+   },
+   "carbon": {
+    "map": "mclaren-620r-250-followers/textures/carbon_fiber.jpg"
+   },
+   "dials": {
+    "map": "mclaren-620r-250-followers/textures/dashboard.jpg"
+   },
+   "brakes3": {
+    "map": "mclaren-620r-250-followers/textures/Brakes_03_DM.jpg",
+    "bump": "mclaren-620r-250-followers/textures/Brakes_03_BM.jpg"
+   },
+   "tire_mat4": {
+    "map": "mclaren-620r-250-followers/textures/Tire_P_zero_DM.jpg",
+    "bump": "mclaren-620r-250-followers/textures/Tire_04_BM.jpg"
+   }
+  },
+  "windows": {
+   "part": "d_glass",
+   "opacity": 0.2
+  },
+  "lamps": {
+   "head": "^glass$",
+   "brake": "^(r_glass|d_red)$"
+  }
+ },
+ {
+  "id": "shelby-cobra-daytona-coupe-200-followers",
+  "file": "shelby-cobra-daytona-coupe-200-followers/source/Shelby_1965_Cobra.glb",
+  "name": "Shelby Daytona Coupe",
+  "note": "1965 · Cobra",
+  "max": 82,
+  "acc": 18,
+  "turnRate": 1.5,
+  "tyre": "Gar_p4b",
+  "length": 4.15,
+  "windows": {
+   "part": [
+    "Glass white",
+    "Glass white1"
+   ],
+   "opacity": 0.12
+  }
+ }
+]

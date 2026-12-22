@@ -45,7 +45,7 @@ The page needs the internet once to load the Three.js engine from a CDN.
 - **Free Ride** — every car and colour, no goals; **Journey** — find viewpoints and rare skies (rainbows, northern lights, shooting stars), answer postcard requests, read letters from a fictional cartographer, earn Miles, ranks and a daily route, and unlock cars and colours. No timers, no penalties
 - A six-lane road, three lanes each way, with iron barriers on both sides: scraping one dents the car but never wrecks it. Every landscape has tunnels, and oncoming cars are spaced well apart
 - Crashes in both modes: trees, rocks, houses and lamps are solid. A hard hit wrecks the car, a head-on with oncoming traffic wrecks both, a bump into slower traffic only dents. Traffic never drives into you or each other. **K** repairs and carries on in the same place
-- Ten cars — **Viper, Venom, Cobra, Python, Mamba, Apex, Valkyrie, Phoenix, Orion, Titan** — each with its own emblem (drawn in code) and number plate. In Journey the Viper is free and the rest are earned with Miles
+- Ten cars — **Viper, Venom, Cobra, Python, Mamba, Apex, Valkyrie, Phoenix, Orion, Titan** — each with its own emblem (drawn in code) and number plate. In Journey the Viper is free and the rest are earned with Miles. Two more, a McLaren 620R and a Shelby Daytona Coupe, are free from the start
 - Supercars with working wheels, steering wheel, mirrors, 7-speed gearbox, head, tail, brake and reverse lights, indicators and horn; live dials with an odometer for each car, a centre screen with a map of the road ahead (where the car has one), and doors, bonnet, boot and wipers that move where the model has them as separate parts
 - Dusk, late dusk and night; five resolution settings; low graphics memory mode for laptops and phones
 
@@ -56,8 +56,10 @@ Only the files the normal version needs are here. Not included:
 - **The full-detail models** (about 2.4 GB) and 4K textures — too big for GitHub. The "Full-detail version" link only appears when they are present.
 - **The Ferrari 458 model** — its original page is gone and its licence could not be confirmed, so it is not used or published.
 
+The McLaren 620R and Shelby Daytona Coupe models are licensed **CC BY-NC 4.0**: they may be shared with credit, but not used commercially. Remove `models/my-cars/shared.json` and the two car folders before any commercial use.
+
 You can add your own cars: see `Roam Free Ride/models/my-cars/README.txt`.
 
 ## Credits
 
-3D models: Poly Haven (CC0), "Realistic Cars" and "Premium Vehicles" by vinish.dev (CC BY 4.0), the "Free Concept Car 004" by Unity Fan (public domain, via the Khronos glTF Sample Assets), the Khronos glTF sample fox (CC0 / CC BY 4.0). Full list and licences in `Roam Free Ride/models/CREDITS.txt`. The car emblems are original artwork drawn in code (`badges.js`).
+3D models: Poly Haven (CC0), "Realistic Cars" and "Premium Vehicles" by vinish.dev (CC BY 4.0), the "Free Concept Car 004" by Unity Fan (public domain, via the Khronos glTF Sample Assets), the Khronos glTF sample fox (CC0 / CC BY 4.0), "Mclaren 620R" and "Shelby Cobra Daytona Coupe" by Chaser-fan (CC BY-NC 4.0). Full list and licences in `Roam Free Ride/models/CREDITS.txt`. The car emblems are original artwork drawn in code (`badges.js`).

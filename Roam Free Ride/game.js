@@ -401,7 +401,9 @@ async function loadModels(onProgress) {
                   note: "Your car · F turns it round", max: 84, acc: 20, turn: 1.6 });
     }
     // Cars that come with their own list (models/my-cars/cars.json) keep their exact look: no emblem, no repaint, no renamed parts.
-    const own = await fetch(MODEL_DIR + "my-cars/cars.json", { cache: "no-store" }).then((r) => (r.ok ? r.json() : []));
+    // The published game has no cars.json; it gets shared.json, the cars whose makers allow sharing (see models/CREDITS.txt).
+    const listed = (f) => fetch(MODEL_DIR + "my-cars/" + f, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null));
+    const own = await listed("cars.json") || await listed("shared.json") || [];
     for (const c of own) {
       const n = "own:" + c.id;
       OWN_CARS.set(n, c);

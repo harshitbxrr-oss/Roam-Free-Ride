@@ -71,3 +71,10 @@ McLaren 620R and Shelby Daytona Coupe (models/my-cars) — by Chaser-fan (https:
   "Shelby Cobra Daytona Coupe - 200 FOLLOWERS" https://sketchfab.com/3d-models/shelby-cobra-daytona-coupe-200-followers-56f7c9515dee4dcb8cfd7de0b7388a1a
   The files are unchanged. In the game the McLaren's pictures are connected and both cars' windows are shown see-through.
   Not made, sponsored or approved by McLaren or Shelby; the names belong to their owners.
+
+Twenty cars built for this game (models/cars-crafted) — reshaped and rebuilt in Blender: new proportions, body panels, grilles,
+vents, wings, lamps, wheels, paint, names, emblems and number plates. They are fictional cars, adapted from:
+  "Realistic Cars" and "Premium Vehicles" by vinish.dev, CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/,
+  https://vinish.dev/free-3d-models): Maelstrom, Leviathan, Behemoth, Seabreeze, Hammerhead, Thunderjack, Blackout, Ronin, Kitsune,
+  Raiden, Shinobi, Fenrir, Tesseract, Levanter, Hydra, Quasar and Minotaur.
+  "Free Concept Car 004" by Unity Fan (public domain / CC0, via the Khronos Group's "CarConcept"): Wyvern, Nimbus and Nemesis.

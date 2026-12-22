@@ -16,6 +16,9 @@
 !/Roam Free Ride/badges.js
 !/Roam Free Ride/mycars.js
 !/Roam Free Ride/parts.js
+!/Roam Free Ride/crafted.js
+!/Roam Free Ride/steering.js
+!/Roam Free Ride/lights.js
 !/Roam Free Ride/icon.svg
 !/Roam Free Ride/slides/
 /Roam Free Ride/slides/car-0.jpg
@@ -30,6 +33,7 @@
 !/Roam Free Ride/models/my-cars/
 !/Roam Free Ride/models/cars-real/
 !/Roam Free Ride/models/cars-premium/
+!/Roam Free Ride/models/cars-crafted/
 !/Roam Free Ride/models/polyhaven/
 
 # your own added cars stay on your computer; only the instructions are shared

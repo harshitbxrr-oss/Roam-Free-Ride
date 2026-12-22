@@ -14,7 +14,52 @@ const STYLE = {
   Apex:     { shape: "triangle", rim: "#ff6a1a", rim2: "#7a2a05", field: "#0e0e10", art: "#ffd2b0", word: "#ffffff" },
   Valkyrie: { shape: "wing",     rim: "#bfe3ff", rim2: "#3d6f99", field: "#0a1018", art: "#e8f6ff", word: "#e8f6ff" },
   Phoenix:  { shape: "circle",   rim: "#ff4d2e", rim2: "#a8140a", field: "#1a0806", art: "#ffb02e", word: "#ffcf5a" },
+  Maelstrom: { shape: "circle", rim: "#3fb3cf", rim2: "#0b3a4a", field: "#06161c", art: "#d7f4fb", word: "#d7f4fb" },
+  Leviathan: { shape: "shield2", rim: "#8fa6c8", rim2: "#0a1c4d", field: "#070d20", art: "#dbe6f7", word: "#dbe6f7" },
+  Behemoth: { shape: "hexagon", rim: "#00b8a0", rim2: "#054a41", field: "#070909", art: "#b9fff4", word: "#b9fff4" },
+  Seabreeze: { shape: "circle", rim: "#f3ead2", rim2: "#4fa79e", field: "#0f3b39", art: "#f3ead2", word: "#f3ead2" },
+  Hammerhead: { shape: "shield", rim: "#d9dde2", rim2: "#7a0f16", field: "#1b0507", art: "#f2f2f0", word: "#f2f2f0" },
+  Thunderjack: { shape: "triangle", rim: "#f2b705", rim2: "#6d5200", field: "#0c0b07", art: "#ffd84a", word: "#ffd84a" },
+  Blackout: { shape: "octagon", rim: "#5a5e64", rim2: "#131416", field: "#020202", art: "#d7dade", word: "#d7dade" },
+  Ronin: { shape: "diamond", rim: "#c9ced4", rim2: "#d11a1a", field: "#0c0d0e", art: "#eef0f2", word: "#eef0f2" },
+  Kitsune: { shape: "shield", rim: "#d7a63a", rim2: "#5a1fb0", field: "#12081f", art: "#f3d27a", word: "#f3d27a" },
+  Raiden: { shape: "circle", rim: "#f1f2f3", rim2: "#d4101c", field: "#150406", art: "#ffffff", word: "#ffffff" },
+  Shinobi: { shape: "hexagon", rim: "#b8925e", rim2: "#2f4a38", field: "#0b130e", art: "#e2c79a", word: "#e2c79a" },
+  Wyvern: { shape: "wing", rim: "#e04450", rim2: "#5c070d", field: "#120305", art: "#ffd9dc", word: "#ffd9dc" },
+  Nimbus: { shape: "circle", rim: "#dfe9f1", rim2: "#12405f", field: "#0a2233", art: "#ffffff", word: "#ffffff" },
+  Fenrir: { shape: "shield2", rim: "#e9ebec", rim2: "#d81420", field: "#0d0d0f", art: "#f3f4f5", word: "#f3f4f5" },
+  Tesseract: { shape: "diamond", rim: "#ff7a2a", rim2: "#6b2a06", field: "#0b0c0f", art: "#ffb27d", word: "#ffb27d" },
+  Levanter: { shape: "wing", rim: "#c5ccd3", rim2: "#1557c0", field: "#081224", art: "#e6eef8", word: "#e6eef8" },
+  Hydra: { shape: "shield", rim: "#e8ecef", rim2: "#0b3fd6", field: "#050c22", art: "#cfdcff", word: "#cfdcff" },
+  Quasar: { shape: "octagon", rim: "#c8f01e", rim2: "#0e5a34", field: "#04140b", art: "#ecff9a", word: "#ecff9a" },
+  Nemesis: { shape: "triangle", rim: "#d6e600", rim2: "#4c5200", field: "#0b0b08", art: "#f3ff7a", word: "#f3ff7a" },
+  Minotaur: { shape: "shield2", rim: "#e8590c", rim2: "#5c2203", field: "#120703", art: "#ffc79f", word: "#ffc79f" },
   Orion:    { shape: "octagon",  rim: "#e6e9ee", rim2: "#7d8590", field: "#0b0f1f", art: "#f4f7fb", word: "#f4f7fb" },
+};
+
+/* The emblems of the twenty cars built for this game. Each is a list of pairs: how to draw ("" filled, "s7" a line 7 thick,
+   "k" cut out in black) and the outline, in a box from -50 to 50. */
+const ART = {
+  Maelstrom: ["s9","M0 0C6 -9 18 -4 16 8C13 22 -10 24 -19 10C-30 -9 -12 -32 12 -30C32 -28 42 -10 38 6"],
+  Leviathan: ["s9","M-44 18C-38 -14 -22 -14 -16 14C-12 -30 10 -30 14 10C16 -16 28 -26 40 -22","","M32 -32L50 -22L34 -12Z"],
+  Behemoth: ["","M-40 -34C-36 -10 -28 -10 -20 -12L20 -12C28 -10 36 -10 40 -34C48 -8 36 6 24 6L16 32L-16 32L-24 6C-36 6 -48 -8 -40 -34Z"],
+  Seabreeze: ["","M-15 -8A15 15 0 0 1 15 -8Z","s6","M-40 6C-30 -4 -22 -4 -12 6S6 16 14 6S32 -4 40 6M-34 24C-26 16 -18 16 -10 24S6 32 14 24S28 16 34 24"],
+  Hammerhead: ["","M-46 -30C-20 -38 20 -38 46 -30L44 -16C28 -18 18 -14 14 -4L6 40L-6 40L-14 -4C-18 -14 -28 -18 -44 -16Z"],
+  Thunderjack: ["","M8 -46L-24 6L-3 6L-10 42L26 -12L4 -12L20 -46Z"],
+  Blackout: ["","M10 -36A36 36 0 1 0 10 34A28 28 0 1 1 10 -36Z","s4","M22 -34A40 40 0 0 1 22 34"],
+  Ronin: ["s7","M-34 -36L30 28M34 -36L-30 28","s5","M-36 14L-14 34M36 14L14 34"],
+  Kitsune: ["","M-40 -42L-16 -22L16 -22L40 -42L36 2L0 36L-36 2Z","k","M-22 -4L-8 4L-20 6ZM22 -4L8 4L20 6ZM-5 22L5 22L0 29Z"],
+  Raiden: ["s5","M0 -40A38 38 0 1 0 1 -40","","M6 -30L-18 4L-3 4L-8 28L18 -8L3 -8L14 -30Z"],
+  Shinobi: ["","M0 -46L9 -11L44 -2L9 7L0 42L-9 7L-44 -2L-9 -11Z","k","M-6 -2A6 6 0 1 0 6 -2A6 6 0 1 0 -6 -2Z"],
+  Wyvern: ["","M-46 -22C-20 -36 -6 -20 0 -8C6 -20 20 -36 46 -22C34 -18 30 -8 30 2C22 -4 14 0 8 8L0 34L-8 8C-14 0 -22 -4 -30 2C-30 -8 -34 -18 -46 -22Z"],
+  Nimbus: ["","M-28 18A15 15 0 0 1 -26 -12A21 21 0 0 1 14 -20A17 17 0 0 1 30 18Z","s4","M-22 27L20 27M-10 35L10 35"],
+  Fenrir: ["","M-38 -44L-18 -26L0 -30L18 -26L38 -44L34 -6L14 12L8 34L-8 34L-14 12L-34 -6Z","k","M-22 -10L-8 -3L-18 0ZM22 -10L8 -3L18 0Z"],
+  Tesseract: ["s4","M-30 -34L18 -34L18 14L-30 14ZM-10 -18L34 -18L34 30L-10 30ZM-30 -34L-10 -18M18 -34L34 -18M18 14L34 30M-30 14L-10 30"],
+  Levanter: ["s6","M-42 -18L16 -18A11 11 0 1 0 6 -30M-34 -2L32 -2A12 12 0 1 1 22 12M-42 14L-2 14A9 9 0 1 1 -10 24"],
+  Hydra: ["s7","M0 36L0 -26M-4 26C-30 22 -14 -6 -30 -14M4 26C30 22 14 -6 30 -14","","M-9 -24L0 -46L9 -24ZM-42 -10L-32 -34L-20 -12ZM42 -10L32 -34L20 -12Z"],
+  Quasar: ["","M0 -44L6 -8L0 0L-6 -8ZM0 40L6 6L0 0L-6 6ZM-13 -2A13 13 0 1 0 13 -2A13 13 0 1 0 -13 -2Z","s4","M-44 10C-50 -4 34 -28 42 -14C50 0 -36 26 -44 10"],
+  Nemesis: ["","M0 -30L34 28L0 14L-34 28Z","k","M0 -8L12 14L0 8L-12 14Z"],
+  Minotaur: ["","M-46 -34C-44 -14 -30 -10 -18 -14L18 -14C30 -10 44 -14 46 -34C52 -8 38 2 24 2C22 18 14 34 0 36C-14 34 -22 18 -24 2C-38 2 -52 -8 -46 -34Z","k","M-13 0L-4 5L-12 7ZM13 0L4 5L12 7Z"],
 };
 
 function outline(g, shape, c, r) {
@@ -44,7 +89,15 @@ function outline(g, shape, c, r) {
 
 function art(g, name, c, s, col) {
   g.fillStyle = g.strokeStyle = col; g.lineCap = g.lineJoin = "round";
-  if (name === "Venom") {                                                      // two fangs and a drop of venom
+  if (ART[name]) {
+    g.save(); g.translate(c, c - s * 0.04); g.scale(s / 100, s / 100);
+    for (let i = 0; i < ART[name].length; i += 2) {
+      const how = ART[name][i], path = new Path2D(ART[name][i + 1]);
+      if (how[0] === "s") { g.lineWidth = +how.slice(1); g.strokeStyle = col; g.stroke(path); }
+      else { g.fillStyle = how === "k" ? "rgba(0,0,0,0.85)" : col; g.fill(path); }
+    }
+    g.restore();
+  } else if (name === "Venom") {                                                      // two fangs and a drop of venom
     for (const side of [-1, 1]) {
       g.beginPath(); g.moveTo(c + side * s * 0.36, c - s * 0.42);
       g.quadraticCurveTo(c + side * s * 0.34, c - s * 0.02, c + side * s * 0.12, c + s * 0.22);

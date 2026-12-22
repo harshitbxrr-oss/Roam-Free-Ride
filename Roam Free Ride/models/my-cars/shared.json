@@ -42,6 +42,21 @@
   "lamps": {
    "head": "^glass$",
    "brake": "^(r_glass|d_red)$"
+  },
+  "doors": {
+   "box": [
+    0.54,
+    0.165,
+    -0.68,
+    1.13,
+    1
+   ],
+   "also": [
+    "desirefxme_039"
+   ]
+  },
+  "opens": {
+   "doors": "up"
   }
  },
  {
@@ -60,6 +75,15 @@
     "Glass white1"
    ],
    "opacity": 0.12
+  },
+  "doors": {
+   "box": [
+    0.5,
+    0.38,
+    -0.88,
+    1.1,
+    0.17
+   ]
   }
  }
 ]

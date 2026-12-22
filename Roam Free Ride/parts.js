@@ -16,6 +16,90 @@ export function partKind(o) {
 }
 
 /** Finds the doors, bonnet and boot of a car and hangs each on its hinge. The car's nose points to +z inside its model. */
+/** Some cars are modelled with their doors shut into the body. Each door skin is still a piece of its own in there, so cut it free
+    with its glass, mirror, handle and inner trim, as Door_L and Door_R, ready to be hung like any other door. */
+export function cutDoors(model) {
+  let has = false; const bodies = [];
+  model.traverse((o) => { if (/^Door_/.test(o.name)) has = true; if (o.isMesh && !/Wheel|Rim_|Steering|Aero/i.test(o.name + (o.parent?.name || ""))) bodies.push(o); });
+  if (has) return false;
+  model.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(model.matrixWorld).invert(), m4 = new THREE.Matrix4(), v = new THREE.Vector3(), info = [];
+  // Which points hang together. The painted layers (two-tone colours, stripes) count as one skin, so a door keeps all its colours.
+  const skin = { up: [], seen: new Map(), parts: new Map() }, painted = [];
+  const finder = (up) => { const root = (i) => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; }; return root; };
+  const measure = (f) => { for (let i = 0; i < f.at.length / 3; i++) { const r = f.root(i); let b = f.parts.get(r); if (!b) f.parts.set(r, b = new THREE.Box3()); b.expandByPoint(v.fromArray(f.at, i * 3)); } };
+  for (const o of bodies) {
+    const p = o.geometry.attributes.position, ix = o.geometry.index; if (!ix) continue;
+    const name = o.material.name || "", paint = /^(Paint|Accent|Stripe)/.test(name), { up, seen, parts } = paint ? skin : { up: [], seen: new Map(), parts: new Map() };
+    const at = new Float32Array(p.count * 3), base = up.length, find = finder(up), root = (i) => find(i + base); m4.multiplyMatrices(inv, o.matrixWorld);
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i).applyMatrix4(m4).toArray(at, i * 3);
+      const k = Math.round(v.x * 2e5) + "," + Math.round(v.y * 2e5) + "," + Math.round(v.z * 2e5), first = seen.get(k);
+      if (first === undefined) { seen.set(k, i + base); up.push(i + base); } else up.push(find(first));
+    }
+    for (let t = 0; t < ix.count; t += 3) { const a = root(ix.getX(t)); up[root(ix.getX(t + 1))] = a; up[root(ix.getX(t + 2))] = root(ix.getX(t)); }
+    const f = { o, at, ix, root, parts, name }; info.push(f);
+    if (paint) painted.push(f); else measure(f);
+  }
+  painted.forEach(measure);
+  let cut = 0;
+  for (const side of [1, -1]) {
+    const inner = (b) => (side > 0 ? b.min.x : -b.max.x), outer = (b) => (side > 0 ? b.max.x : -b.min.x);
+    let D = null;
+    for (const f of info) if (/^Paint/.test(f.name)) for (const b of f.parts.values()) {
+      const len = b.max.z - b.min.z;
+      if (inner(b) > 0.35 && b.max.y - b.min.y > 0.5 && len > 0.85 && len < 1.75 && Math.abs(b.min.z + b.max.z) < 0.9 && (!D || len < D.max.z - D.min.z)) D = b;
+    }
+    if (!D) continue;
+    let belt = D.min.y + 0.62;
+    for (const f of info) if (f.name === "Glass") for (const b of f.parts.values()) if (inner(b) > 0.3 && b.min.z > D.min.z - 0.05 && b.max.z < D.max.z + 0.05) belt = b.min.y;
+    const inBox = (b) => b.min.z > D.min.z - 0.04 && b.max.z < D.max.z + 0.04 && b.min.y > D.min.y - 0.02 && b.max.y < D.max.y + 0.02 && inner(b) > 0.45;
+    const wide = outer(D) - 0.2, high = inner(D) - 0.05, door = new THREE.Group(); door.name = side > 0 ? "Door_L" : "Door_R";
+    for (const f of info) {
+      const whole = /^(Paint|Accent|Stripe|Glass|Handle|Mirror|Chrome)/.test(f.name), loose = /^(Skin|Gap|Seal|Piano|Frit|Trim|Speaker|Plastic|Carbon|Dark|Wood|Screen_Edge)/.test(f.name), keep = [], go = [];
+      if (!whole && !loose) continue;
+      for (let t = 0; t < f.ix.count; t += 3) {
+        const a = f.ix.getX(t), b = f.ix.getX(t + 1), c = f.ix.getX(t + 2), part = f.parts.get(f.root(a));
+        let mine = part === D || inBox(part);
+        if (!mine && loose) {
+          const x = side * (f.at[a * 3] + f.at[b * 3] + f.at[c * 3]) / 3, y = (f.at[a * 3 + 1] + f.at[b * 3 + 1] + f.at[c * 3 + 1]) / 3, z = (f.at[a * 3 + 2] + f.at[b * 3 + 2] + f.at[c * 3 + 2]) / 3;
+          mine = z > D.min.z + 0.015 && z < D.max.z - 0.015 && y > D.min.y + 0.02 && y < D.max.y - 0.015 && x > (y < belt ? wide : wide + (high - wide) * Math.min(1, (y - belt) / Math.max(0.05, D.max.y - belt)));
+        } else if (!mine && /^Mirror/.test(f.name)) { const x = side * f.at[a * 3]; mine = x > 0.5; }             // both mirrors in one piece of the file
+        (mine ? go : keep).push(a, b, c);
+      }
+      if (!go.length) continue;
+      const g = new THREE.BufferGeometry(), used = [...new Set(go)], slot = new Map(used.map((i, n) => [i, n]));      // only its own points, so its size can be measured
+      for (const k in f.o.geometry.attributes) {
+        const from = f.o.geometry.attributes[k], n = from.itemSize, to = new Float32Array(used.length * n);
+        used.forEach((i, j) => { for (let e = 0; e < n; e++) to[j * n + e] = from.getComponent(i, e); });
+        g.setAttribute(k, new THREE.BufferAttribute(to, n));
+      }
+      g.setIndex(go.map((i) => slot.get(i))); const part = new THREE.Mesh(g, f.o.material); part.name = "Door_part_" + f.name; f.o.matrixWorld.decompose(part.position, part.quaternion, part.scale); part.applyMatrix4(inv); door.add(part);
+      if (loose) {                                                    // trim the torn edge flush with the door skin
+        part.updateMatrix(); const p = g.attributes.position, back = part.matrix.clone().invert();
+        for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(part.matrix); v.z = Math.min(D.max.z - 0.012, Math.max(D.min.z + 0.012, v.z)); v.y = Math.min(D.max.y - 0.012, Math.max(D.min.y + 0.012, v.y)); v.applyMatrix4(back); p.setXYZ(i, v.x, v.y, v.z); }
+      }
+      const rest = new THREE.BufferGeometry(); for (const k in f.o.geometry.attributes) rest.setAttribute(k, f.o.geometry.attributes[k]); rest.setIndex(keep); f.o.geometry = rest; f.ix = rest.index;
+    }
+    model.add(door); cut++;
+  }
+  return cut > 0;
+}
+/** Joins to a lid the pieces that stand on it but were modelled as part of the body, such as a wing on an engine cover. */
+export function joinToLid(model, lid, belongs) {
+  const L = model.getObjectByName(lid); if (!L) return;
+  model.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(model.matrixWorld).invert(), m = new THREE.Matrix4(), v = new THREE.Vector3(), list = [];
+  model.traverse((o) => { if (o.isMesh && o.geometry.index && !/Wheel|Door|Bonnet|Steering/.test(o.name + (o.parent?.name || ""))) { let up = o; while (up && up !== L) up = up.parent; if (!up) list.push(o); } });
+  for (const o of list) {
+    const p = o.geometry.attributes.position, ix = o.geometry.index, keep = [], go = []; m.multiplyMatrices(inv, o.matrixWorld);
+    const is = (i) => belongs(v.fromBufferAttribute(p, i).applyMatrix4(m));
+    for (let t = 0; t < ix.count; t += 3) { const a = ix.getX(t), b = ix.getX(t + 1), c = ix.getX(t + 2); (is(a) && is(b) && is(c) ? go : keep).push(a, b, c); }
+    if (!go.length) continue;
+    const part = (list) => { const g = new THREE.BufferGeometry(); for (const k in o.geometry.attributes) g.setAttribute(k, o.geometry.attributes[k]); g.setIndex(list); return g; };
+    const w = new THREE.Mesh(part(go).toNonIndexed(), o.material); w.name = "On_" + lid; o.matrixWorld.decompose(w.position, w.quaternion, w.scale); L.attach(w); o.geometry = part(keep);
+  }
+}
 export function rigOpenings(model, style = {}) {
   model.updateMatrixWorld(true);
   const found = [], box = new THREE.Box3(), c = new THREE.Vector3(), inv = new THREE.Matrix4().copy(model.matrixWorld).invert();
@@ -38,6 +122,7 @@ export function rigOpenings(model, style = {}) {
   }
   const out = [];
   for (const [key, g] of groups) {
+    if (style[g.kind] === false) continue;                                     // a loose trim piece, not a lid
     const b = g.box, s = b.getSize(new THREE.Vector3()), at = b.getCenter(new THREE.Vector3()), side = at.x > 0 ? 1 : -1, turn = new THREE.Vector3();
     let angle;
     if (g.kind === "door") {
@@ -58,6 +143,22 @@ export function rigOpenings(model, style = {}) {
     out.push({ key, kind: g.kind, pivot, axis: turn, max: angle, a: 0, want: 0 });
   }
   return out;
+}
+/** A mirror picture laid over a mirror moves with the door or lid that mirror is fixed to. */
+export function hangMirrors(list, mirrors) {
+  const v = new THREE.Vector3();
+  for (const m of mirrors) {
+    if (m.side === "C") continue;
+    m.mesh.updateWorldMatrix(true, false);
+    const g = m.mesh.geometry.attributes.position, pts = []; for (let i = 0; i < g.count; i += Math.max(1, Math.floor(g.count / 8))) pts.push(new THREE.Vector3().fromBufferAttribute(g, i).applyMatrix4(m.mesh.matrixWorld));
+    let best = 0.06, on = null;
+    for (const o of list) { o.pivot.updateWorldMatrix(true, true); o.pivot.traverse((k) => {
+      if (!k.isMesh) return;
+      const q = k.geometry.attributes.position;
+      for (let i = 0; i < q.count; i += 2) { v.fromBufferAttribute(q, i).applyMatrix4(k.matrixWorld); if (Math.abs(v.x - pts[0].x) > 0.3) continue; for (const p of pts) { const d = p.distanceTo(v); if (d < best) { best = d; on = o; } } }
+    }); }
+    if (on) on.pivot.attach(m.mesh);
+  }
 }
 export function moveOpenings(list, dt) {
   for (const p of list) {
@@ -164,10 +265,10 @@ export function moveWipers(list, phase) {
 }
 
 /** Finds a steering wheel nobody named: a ring 30 to 43 cm across, in front of a front seat, tilted like a wheel. Returns the triangles that belong to it. */
-export function findWheel(W) {
+export function findWheel(W, at) {
   const out = new Map(); let named = false;
   W.traverse((o) => { if (o.isMesh && partKind(o) === "steer") named = true; });
-  if (named) return out;
+  if (named && !at) return out;
   const bits = [], a = new THREE.Vector3(), zone = new THREE.Box3(new THREE.Vector3(-0.72, 0.4, -0.45), new THREE.Vector3(0.72, 1.12, 0.95)), box = new THREE.Box3();
   W.updateMatrixWorld(true);
   W.traverse((o) => {
@@ -191,6 +292,8 @@ export function findWheel(W) {
     for (let i = 0; i < up.length; i++) { const b = mine.get(root(i)); if (b) b.box.expandByPoint(a.fromArray(where, i * 3)); }
     for (const b of mine.values()) { b.s = b.box.getSize(new THREE.Vector3()); b.c = b.box.getCenter(new THREE.Vector3()); bits.push(b); }
   });
+  const mark = (inside) => { for (const b of bits) if (inside.containsBox(b.box)) { let f = out.get(b.o); if (!f) out.set(b.o, f = new Uint8Array((b.o.geometry.index || b.o.geometry.attributes.position).count / 3)); for (const t of b.tris) f[t] = 1; } return out; };
+  if (at) return mark(new THREE.Box3(new THREE.Vector3(at[0], at[1], at[2]), new THREE.Vector3(at[3], at[4], at[5])));      // a wheel that isn't a ring: where it is, from cars.json
   const ring = bits.filter((b) => b.s.x > 0.3 && b.s.x < 0.43 && Math.hypot(b.s.y, b.s.z) > 0.28 && Math.hypot(b.s.y, b.s.z) < 0.46 && b.s.y > 0.2 && b.s.z < 0.28 && Math.abs(b.c.x) > 0.2 && Math.abs(b.c.x) < 0.52 && b.tris.length > 100)
     .sort((x, y) => Math.abs(x.s.x - 0.365) + x.s.z * 0.3 - Math.abs(y.s.x - 0.365) - y.s.z * 0.3)[0];
   if (!ring) return out;

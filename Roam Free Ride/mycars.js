@@ -136,7 +136,7 @@ export function standCar(m, spec) {
   }
   const out = new THREE.Group();
   const tyre = new RegExp(spec.tyre || "tyre|tire", "i");
-  out.add(flatten(W, findHubs(W, tyre), tyre));
+  out.add(flatten(W, findHubs(W, tyre), tyre, spec));
   return out;
 }
 
@@ -176,10 +176,66 @@ function movable(o, mats) {
   }
   return k === "door" ? (box2.setFromObject(o).getCenter(mid).x > 0 ? "doorL" : "doorR") : k;
 }
+/** The separate pieces a mesh is made of (triangles that share corners), each with its box. */
+function pieces(o) {
+  const p = o.geometry.attributes.position, ix = o.geometry.index, n = (ix || p).count, ids = new Map(), up = [], first = new Int32Array(n / 3), v = new THREE.Vector3(), out = new Map();
+  const root = (i) => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; }, at = [];
+  for (let t = 0; t < n; t += 3) {
+    let r = -1;
+    for (let k = 0; k < 3; k++) {
+      v.fromBufferAttribute(p, ix ? ix.getX(t + k) : t + k).applyMatrix4(o.matrixWorld);
+      const key = (Math.round((v.x + 4) * 1000) * 8192 + Math.round((v.y + 1) * 1000)) * 16384 + Math.round((v.z + 6) * 1000);
+      let id = ids.get(key); if (id === undefined) { ids.set(key, id = up.length); up.push(id); at.push(v.x, v.y, v.z); }
+      if (k) up[root(id)] = r; else { first[t / 3] = id; r = root(id); }
+      r = root(r);
+    }
+  }
+  for (let t = 0; t < first.length; t++) { const r = root(first[t]); (out.get(r) || out.set(r, { tris: [], box: new THREE.Box3() }).get(r)).tris.push(t); }
+  for (let i = 0; i < up.length; i++) out.get(root(i))?.box.expandByPoint(v.fromArray(at, i * 3));
+  return [...out.values()];
+}
+/** Door glass, mirrors and lamps are often separate pieces in the file. This works out which door or lid each one is fixed to,
+    so it moves with it and is never left hanging in the air. */
+function fittings(W, spec) {
+  const at = new Map(), panels = {}, joins = Object.entries(spec.joins || {}).map(([k, is]) => [k, new RegExp(is)]), b = new THREE.Box3(), c = new THREE.Vector3();
+  const set = (o, tris, where) => { let m = at.get(o); if (!m) at.set(o, m = new Map()); for (const t of tris) m.set(t, where); };
+  const D = spec.doors && spec.doors.box;                  // doors that have no name in the file: everything within this box, on either side
+  W.traverse((o) => {
+    if (!o.isMesh) return;
+    const k = joins.find(([, is]) => is.test(o.name))?.[0];
+    if (k) { const n = (o.geometry.index || o.geometry.attributes.position).count / 3; set(o, Array(n).keys(), k); (panels[k] ||= new THREE.Box3()).expandByObject(o); return; }
+    const kind = movable(o, [].concat(o.material));
+    if (/^(door[LR]|bonnet|boot)$/.test(kind || "")) (panels[kind] ||= new THREE.Box3()).expandByObject(o);
+  });
+  if (D) { panels.doorL = new THREE.Box3(new THREE.Vector3(D[0], D[1], D[2]), new THREE.Vector3(1.3, D[3], D[4])); panels.doorR = new THREE.Box3(new THREE.Vector3(-1.3, D[1], D[2]), new THREE.Vector3(-D[0], D[3], D[4])); }
+  if (!Object.keys(panels).length) return at;
+  const inDoor = (q, glass) => ["doorL", "doorR"].find((k) => {
+    const d = panels[k]; if (!d) return false;
+    const s = k === "doorL" ? 1 : -1, inner = s > 0 ? q.min.x : -q.max.x, edge = s > 0 ? d.min.x : -d.max.x;
+    return inner > Math.max(0.02, edge - (glass ? 0.3 : 0.005)) && q.min.z > d.min.z - 0.04 && q.max.z < d.max.z + 0.04 && q.min.y > d.min.y - 0.01 && q.max.y < d.max.y + (glass ? 0.2 : 0.02);
+  });
+  W.traverse((o) => {
+    if (!o.isMesh || at.has(o)) return;
+    const label = o.name + " " + [].concat(o.material).map((m) => m.name).join(), mirror = /mirror/i.test(label), glass = /glass|window|windwo|windwis/i.test(label) && !/lens|lamp|light|black_glass/i.test(label);
+    const mine = movable(o, [].concat(o.material)); if (mine && mine !== "mirror" && !/^lamp/.test(mine)) return;
+    b.setFromObject(o);
+    const near = D && (b.intersectsBox(panels.doorL) || b.intersectsBox(panels.doorR));
+    if (!mirror && !glass && !near && !(spec.doors?.also || []).includes(o.name)) return;
+    if (/^wheel|tyre|tire|rim_|calip/i.test(o.name)) return;
+    for (const q of pieces(o)) {
+      let k = inDoor(q.box, glass || mirror);
+      if (!k && (spec.doors?.also || []).includes(o.name)) k = q.box.getCenter(c).x > 0 ? "doorL" : "doorR";
+      if (!k && mirror && panels.bonnet?.containsPoint(q.box.getCenter(c))) k = "bonnet";
+      if (!k && glass && panels.boot) { const p = panels.boot; if (q.box.min.x > p.min.x - 0.03 && q.box.max.x < p.max.x + 0.03 && q.box.min.z > p.min.z - 0.03 && q.box.max.z < p.max.z + 0.35 && q.box.min.y > p.min.y && q.box.max.z < 0) k = "boot"; }
+      if (k) set(o, q.tris, k);
+    }
+  });
+  return at;
+}
 /* Hundreds of little parts would each cost a drawing step. They're drawn together by surface instead, looking just the same,
    with everything inside a wheel (tyre, rim, disc, not the caliper) gathered into that wheel. */
-function flatten(W, hubs, tyre) {
-  const groups = new Map(), wheelTris = findWheel(W);    // "where|surface" -> triangles
+function flatten(W, hubs, tyre, spec) {
+  const groups = new Map(), wheelTris = findWheel(W, spec.wheel?.box), fixed = fittings(W, spec);    // "where|surface" -> triangles
   const put = (where, mat, o, tris) => {
     const k = where + "|" + mat.uuid;
     (groups.get(k) || groups.set(k, { where, mat, parts: [] }).get(k)).parts.push({ o, tris });
@@ -201,6 +257,7 @@ function flatten(W, hubs, tyre) {
     }
     const rim = wheelTris.get(o);                          // a steering wheel found by its shape
     if (rim) for (let t = 0; t < count; t++) if (rim[t]) where[t] = "steer";
+    const fit = fixed.get(o); if (fit) for (const [t, k] of fit) if (where[t] === "body") where[t] = k;
     const part = movable(o, mats);                         // doors, bonnet, boot, steering wheel, wipers and mirror glass stay separate, so they can work
     if (part === "lamp") eachTriangle(o, (t, v) => { if (where[t] === "body") where[t] = v[0].z > 0 ? "lampF" : "lampR"; });
     else if (part) for (let t = 0; t < count; t++) if (where[t] === "body") where[t] = part;
@@ -235,6 +292,7 @@ function flatten(W, hubs, tyre) {
     for (const u of uvs) geo.setAttribute(u.k, new THREE.BufferAttribute(u.a, 2));
     if (col) geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
     const mesh = new THREE.Mesh(geo, mat);
+    if (/^mirror/i.test(mat.name) && wheels[where]) mesh.name = "Mirror_glass"; else
     mesh.name = where === "mirror" ? "Mirror_glass" : wheels[where] && where.length === 2 ? where + "_" + mat.name.replace(/wheel|tire|tyre|rim/gi, "part") : "part";
     (wheels[where] || root).add(mesh);
   }

@@ -14,10 +14,12 @@
      8 Loss          — deliberately left out
    ===================================================================== */
 
+import { CRAFTED } from "./crafted.js";
+
 const SAVE_KEY = "rfr-journey";
 const RANKS = [[0, "Wanderer"], [600, "Traveller"], [1800, "Pathfinder"], [4500, "Navigator"], [10000, "Cartographer"], [22000, "Legend of the Roads"]];
 const CAR_PRICE = { "rear-engine-sports-coupe": 0, "muscle-coupe": 600, "grand-tourer": 1200, "sport-sedan": 1800, "mid-engine-supercar": 2500,
-  valkyrie: 3200, phoenix: 3800, titan: 4200, mamba: 5000, apex: 8000 };
+  valkyrie: 3200, phoenix: 3800, titan: 4200, mamba: 5000, apex: 8000, ...Object.fromEntries(CRAFTED.map((c) => [c.model, c.price])) };
 const FREE_COLOURS = new Set([null, "#a3161c", "#e9e6df"]);
 const COLOUR_PRICE = 200;
 const GLOWS = [["#36c6ff", "Ice blue"], ["#ff3fa4", "Neon pink"], ["#ffb020", "Amber"], ["#7cff6b", "Lime"]];

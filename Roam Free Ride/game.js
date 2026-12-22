@@ -10,6 +10,7 @@ import { SimplifyModifier } from "three/addons/modifiers/SimplifyModifier.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { DecalGeometry } from "three/addons/geometries/DecalGeometry.js";
 import { drawBadge, badgeURL } from "./badges.js";
+import { CRAFTED, isCrafted, craftedFile, craftedPlate } from "./crafted.js";
 
 /* Reliable loading: the world asks for hundreds of files. Over a real connection a flood like that can get some of them
    reset, which would leave the loading screen stuck. So files are requested a few at a time, and any that fail are retried. */
@@ -51,8 +52,10 @@ import { drawBadge, badgeURL } from "./badges.js";
     });
   };
 }
+import { fitWheel, moveWheel } from "./steering.js";
+import { makeBeams, setBeams, streetPools, carGlow, setGlow } from "./lights.js";
 import { createJourney } from "./journey.js";
-import { rigOpenings, moveOpenings, rigLamps, setLamps, lampSpot, mirrorPatches, screenPanels, rigWipers, moveWipers } from "./parts.js";
+import { cutDoors, joinToLid, rigOpenings, moveOpenings, hangMirrors, rigLamps, setLamps, lampSpot, mirrorPatches, screenPanels, rigWipers, moveWipers } from "./parts.js";
 let journey = null;                       // Roam Journey (the goal-giving mode); null until the drive starts
 
 /* =====================================================================
@@ -182,6 +185,7 @@ const CAR_FILES = { ferrari: "cars-brand/ferrari-458.glb",
 const PREMIUM_CARS = new Set(["mamba", "valkyrie", "phoenix", "titan"]);   // these files also hold lighter copies and collision shapes the game doesn't use
 const REAL_CARS = new Set(["mamba", "apex", "valkyrie", "phoenix", "titan", "ferrari", "executive-sedan", "sport-sedan", "luxury-limousine", "boxy-off-roader", "luxury-suv", "rear-engine-sports-coupe",
   "grand-tourer", "muscle-coupe", "hot-hatchback", "retro-city-car", "electric-fastback", "mid-engine-supercar"]);
+const CUT_DOORS = new Set(["rear-engine-sports-coupe", "mid-engine-supercar", "grand-tourer", "muscle-coupe", "sport-sedan"]);      // modelled with the doors shut into the body
 const VEHICLE_LENGTH = { "electric-delivery-van": 5.6, "compact-cargo-van": 4.4, "compact-pickup-truck": 4.2, "white-garbage-truck": 8.2, "vintage-school-bus": 10.5 };
 const CARS = [
   { id: "rear", model: "rear-engine-sports-coupe", name: "Viper", note: "Agile & quick", max: 78, acc: 19, turn: 1.8 },
@@ -195,6 +199,8 @@ const CARS = [
   { id: "orion", model: "sport-sedan", name: "Orion", note: "Silver cruiser", max: 80, acc: 18, turn: 1.45, color: "#c6cacf" },
   { id: "titan", model: "titan", name: "Titan", note: "Largest & heaviest", max: 74, acc: 16, turn: 1.3 },
 ];
+CARS.push(...CRAFTED);         // the twenty cars built for this game
+for (const c of CRAFTED) REAL_CARS.add(c.model);
 const carName = (model) => CARS.find((c) => c.model === model && !c.user)?.name;
 const CAR_COLORS = [null, "#a3161c", "#1e3f8a", "#e9e6df", "#15171b", "#2c5a3c", "#c99a2e", "#8d9399"];   // null = the car's own colour
 const TRAFFIC_MODELS = ["mid-engine-supercar", "grand-tourer", "rear-engine-sports-coupe", "muscle-coupe", "grand-tourer", "mid-engine-supercar",
@@ -359,6 +365,10 @@ async function loadModels(onProgress) {
     const ok = await fetch(MODEL_DIR + file, { method: "HEAD" }).then((r) => r.ok).catch(() => false);
     if (!ok) { for (let i = CARS.length - 1; i >= 0; i--) if (CARS[i].model === name) CARS.splice(i, 1); }
   }
+  if (embedded) for (let i = CARS.length - 1; i >= 0; i--) if (isCrafted(CARS[i].model) && !embedded[craftedFile(CARS[i].model)]) CARS.splice(i, 1);   // the single-file copy holds only the cars packed into it
+  if (!embedded) await Promise.all(CRAFTED.map(async (c) => {            // likewise: no menu button for a car whose file is missing
+    if (!await fetch(MODEL_DIR + craftedFile(c.model), { method: "HEAD" }).then((r) => r.ok).catch(() => false)) { const i = CARS.findIndex((x) => x.model === c.model); if (i >= 0) CARS.splice(i, 1); }
+  }));
   if (embedded) manager.setURLModifier((url) => (url.startsWith("embedded/") ? embedded[url.slice(9)] || url : url));
   manager.onProgress = (_url, done, total) => onProgress(done, total);
   const loader = new GLTFLoader(manager);
@@ -384,10 +394,12 @@ async function loadModels(onProgress) {
       for (const o of extra) o.parent?.remove(o);
     }
     if (n === "apex") prepareConcept(m);
-    m.traverse((o) => { if (o.isMesh) for (const mat of [].concat(o.material)) if (mat.name === "Plate" && mat.map) mat.map = renamedPlates(mat.map, PREMIUM_CARS.has(n) ? "premium" : "real"); });
+    m.traverse((o) => { if (o.isMesh) for (const mat of [].concat(o.material)) if (mat.name === "Plate" && mat.map) mat.map = isCrafted(n) ? craftedPlate(mat.map, n) : renamedPlates(mat.map, PREMIUM_CARS.has(n) ? "premium" : "real"); });
     if (!REAL_CARS.has(n)) fit(m, n);
     if (n === "ferrari") ferrariFinish(m);
     m.traverse((o) => { if (o.isMesh) { lightUp(o.material); for (const k of ["map", "normalMap", "roughnessMap"]) if (o.material[k]) o.material[k].anisotropy = 16; } });
+    if (n === "mamba") joinToLid(m, "Engine_Cover", (p) => p.y > 1.015 && p.z < -1.8);      // its wing stands on the engine cover
+    if (into === templates && (CUT_DOORS.has(n) || isCrafted(n))) cutDoors(m);
     into[n] = new THREE.Group().add(m);
     if (n === "ferrari") m.rotation.y = Math.PI;      // this model's nose points the other way
   };
@@ -420,7 +432,7 @@ async function loadModels(onProgress) {
     m.userData.user = true; m.userData.rigged = m.children[0].userData.rigged;
     templates[n] = m;
   };
-  loadCarModel = (n) => (templates[n] ? Promise.resolve() : OWN_CARS.has(n) ? loadOwn(n) : load(CAR_FILES[n] || `cars-real/${n}.glb`).then(keep(templates, n)));
+  loadCarModel = (n) => (templates[n] ? Promise.resolve() : OWN_CARS.has(n) ? loadOwn(n) : load(CAR_FILES[n] || craftedFile(n) || `cars-real/${n}.glb`).then(keep(templates, n)));
   await Promise.all([
     loadCarModel(CARS[0].model),
     ...[...new Set(TRAFFIC_MODELS)].map((n) => load(REAL_CARS.has(n) ? `cars-real/lite/${n}.glb` : `cars/${n}.glb`).then(keep(trafficTemplates, n))),
@@ -805,7 +817,7 @@ function initCarMaterials() {
 function modelInstance(tpl) {
   const m = tpl.clone(true);
   m.rotation.y = Math.PI;
-  m.traverse((o) => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
+  m.traverse((o) => { if (o.isMesh) { o.receiveShadow = true; o.castShadow = ![].concat(o.material).every((k) => k.transparent || k.transmission > 0); } });      // clear glass throws no shadow, so daylight reaches the cabin
   m.updateMatrixWorld(true);
   const box = new THREE.Box3(), c = new THREE.Vector3(), sz = new THREE.Vector3();
   const local = (o) => { box.setFromObject(o); box.getSize(sz); return m.worldToLocal(box.getCenter(c).clone()); };
@@ -847,7 +859,23 @@ function modelInstance(tpl) {
 }
 /** The steering wheel: find it by name, work out the plane it lies in (the column is tilted, so measure it from
     the rim's own points), and give it a pivot at its centre that turns about the column. Turns 2.4 rad lock to lock each way. */
-function rigSteeringWheel(m) {
+function rimCentre(pts, c, normal) {
+  const x = new THREE.Vector3(1, 0, 0).addScaledVector(normal, -normal.x).normalize(), y = new THREE.Vector3().crossVectors(normal, x), d = new THREE.Vector3();
+  const P = pts.map((p) => { d.copy(p).sub(c); return [d.dot(x), d.dot(y)]; }), N = 72, out = new Array(N).fill(null);
+  for (const p of P) { const k = Math.floor((Math.atan2(p[1], p[0]) / Math.PI + 1) / 2 * N) % N, r = p[0] ** 2 + p[1] ** 2; if (!out[k] || r > out[k][2]) out[k] = [p[0], p[1], r]; }
+  const O = out.filter(Boolean); if (O.length < 24) return;
+  let best = null;                                   // the circle most of the outer edge lies on (a flat bottom is left out)
+  for (let i = 0; i < O.length; i++) for (const s of [0.22, 0.3, 0.37]) {
+    const a = O[i], b = O[(i + Math.round(O.length * s)) % O.length], e = O[(i + Math.round(O.length * s * 2)) % O.length];
+    const D = 2 * (a[0] * (b[1] - e[1]) + b[0] * (e[1] - a[1]) + e[0] * (a[1] - b[1])); if (Math.abs(D) < 1e-6) continue;
+    const u = (a[2] * (b[1] - e[1]) + b[2] * (e[1] - a[1]) + e[2] * (a[1] - b[1])) / D, v = (a[2] * (e[0] - b[0]) + b[2] * (a[0] - e[0]) + e[2] * (b[0] - a[0])) / D, r = Math.hypot(a[0] - u, a[1] - v);
+    if (r < 0.12 || r > 0.26) continue;
+    const near = O.filter((p) => Math.abs(Math.hypot(p[0] - u, p[1] - v) - r) < 0.005).length;
+    if (!best || near > best.near) best = { u, v, near };
+  }
+  if (best && best.near > O.length * 0.35 && Math.hypot(best.u, best.v) < 0.09) c.addScaledVector(x, best.u).addScaledVector(y, best.v);
+}
+function rigSteeringWheel(m, hint) {
   const found = [];
   m.traverse((o) => { if (/steer/i.test(o.name) && !/column/i.test(o.name)) found.push(o); });
   const hub = found.find((o) => /SteeringCylinder$/.test(o.name) && o.children.length);      // Apex: the wheel hangs on this, among other parts called "steering"
@@ -857,7 +885,7 @@ function rigSteeringWheel(m) {
   m.updateMatrixWorld(true);
   const pts = [], v = new THREE.Vector3();
   for (const o of top) o.traverse((k) => {
-    if (!k.isMesh || /column|cylinder/i.test(k.name)) return;
+    if (!k.isMesh || (o.name !== "Steering_Wheel" && /column|cylinder/i.test(k.name))) return;
     const p = k.geometry.attributes.position, step = Math.max(1, Math.floor(p.count / 1500));
     for (let i = 0; i < p.count; i += step) pts.push(m.worldToLocal(v.fromBufferAttribute(p, i).applyMatrix4(k.matrixWorld)).clone());
   });
@@ -875,6 +903,13 @@ function rigSteeringWheel(m) {
     return x;
   };
   const a = big(C), b = big(C, a), normal = new THREE.Vector3().crossVectors(a, b).normalize();
+  // The hub. A wheel saved as one part has it at its own origin, with the column along its own z. For any other wheel the rim is
+  // measured: the middle of all its points is not the hub when the rim is flat-bottomed or has a heavy lower spoke, and the wheel
+  // would swing off the column as it turns.
+  const z = top.length === 1 && top[0].name === "Steering_Wheel" ? new THREE.Vector3(0, 0, 1).transformDirection(new THREE.Matrix4().copy(m.matrixWorld).invert().multiply(top[0].matrixWorld)) : null;
+  if (hint) { c.fromArray(hint.at); normal.set(0, Math.sin(hint.tilt * Math.PI / 180), -Math.cos(hint.tilt * Math.PI / 180)); }      // a wheel whose shape gives no hub: measured by hand
+  else if (z && Math.abs(z.z) > 0.5) { normal.copy(z); m.worldToLocal(top[0].getWorldPosition(c)); }
+  else rimCentre(pts, c, normal);
   if (normal.z > 0) normal.negate();            // point it back at the driver (cars face +z inside their model)
   if (Math.abs(normal.z) < 0.5) return null;    // not a wheel facing the driver: leave it alone
   const pivot = new THREE.Group();
@@ -883,6 +918,12 @@ function rigSteeringWheel(m) {
   m.add(pivot);
   pivot.updateMatrixWorld(true);
   for (const o of top) pivot.attach(o);
+  const rim = hub && m.getObjectByName("InteriorSteeringWheel01");
+  if (rim) {                                      // this model was saved mid-turn: set its wheel level for driving straight
+    const x = new THREE.Vector3(1, 0, 0).transformDirection(new THREE.Matrix4().copy(m.matrixWorld).invert().multiply(rim.matrixWorld)); x.addScaledVector(normal, -x.dot(normal)).normalize();
+    const level = new THREE.Vector3(0, 1, 0).cross(normal).normalize(); if (level.dot(x) < 0) level.negate();
+    pivot.quaternion.premultiply(new THREE.Quaternion().setFromUnitVectors(x, level));
+  }
   return { pivot, base: pivot.quaternion.clone(), axis: new THREE.Vector3(0, 0, 1) };
 }
 
@@ -1016,10 +1057,8 @@ function buildPlayerCar(spec) {
     body.add(lamp);
     blinkers[sx < 0 ? "left" : "right"].push({ lamp, set: (on) => { lamp.visible = on; } });
   }
-  const beam = new THREE.SpotLight("#ffe7b8", 60, 90, 0.42, 0.5, 1.4);
-  beam.position.set(0, 0.75, -size.z / 2 + 0.2);
-  beam.target.position.set(0, 0, -30);
-  body.add(beam, beam.target);
+  const { beam, tail } = makeBeams(size.z, !LOW_MEM && settings.quality === "ultra");
+  body.add(beam, beam.target, tail);
 
   // This car's own copies of its paint and tail-lamp materials, so repainting and braking touch only it.
   const area = new Map(), own = new Map(), brakeMats = [];
@@ -1044,10 +1083,12 @@ function buildPlayerCar(spec) {
     if (!paint.normalMap) paintFinish(paint);
     paint.userData.factory = paint.color.clone();
   }
-  const steeringWheel = rigSteeringWheel(model);
+  const steeringWheel = rigSteeringWheel(model, spec.own ? OWN_CARS.get(spec.model)?.wheel : null);
+  if (steeringWheel && !spec.own) steeringWheel.wheel = fitWheel(steeringWheel, spec.name);      // each car has a wheel of its own (your own cars keep theirs)
   const cluster = steeringWheel ? buildCluster(steeringWheel, model, body) : null;
   const mirrors = rigMirrors(model, body, size, spec.own);
   const wipers = rigWipers(model), openings = rigOpenings(model, spec.own ? OWN_CARS.get(spec.model)?.opens : undefined);
+  hangMirrors(openings, mirrors);
   const lampParts = spec.own ? rigLamps(model, OWN_CARS.get(spec.model)?.lamps) : [];
   let eye = null;                                          // the driver's eyes, measured from the steering wheel, whichever side it is on
   if (spec.own && steeringWheel) { const p = steeringWheel.pivot.position; eye = new THREE.Vector3(-p.x, p.y + 0.25, -p.z + 0.5); }
@@ -1080,8 +1121,9 @@ function buildPlayerCar(spec) {
     }
   } else for (const sx of [-1, 1]) addLamp("reverse", "#fff4e0", sx * size.x * 0.24, size.y * 0.42, size.z / 2 - 0.04);
   const headMats = [];
+  if (!spec.own) model.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (/^(Plate|License)$/.test(m.name) && m.map && !headMats.includes(m)) { m.emissive.set("#fff4e0"); m.emissiveMap = m.map; m.emissiveIntensity = m.userData.on = 0.22; m.needsUpdate = true; headMats.push(m); } });      // the little lamp over the number plate
   model.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (/^(LED|Projector_Glass|Bulb)$/.test(m.name) && !headMats.includes(m)) { m.userData.on = m.emissiveIntensity; headMats.push(m); } });
-  g.userData = { mirrors, cluster, eye, wipers, openings, lampParts, extra, wipe: 0, beam, blinkers, headMats, body, wheels: model.userData.wheels, wheelR: model.userData.wheelR, steeringWheel, spec, paint, brakeMats,
+  g.userData = { mirrors, cluster, eye, wipers, openings, lampParts, extra, wipe: 0, beam, tail, blinkers, headMats, body, wheels: model.userData.wheels, wheelR: model.userData.wheelR, steeringWheel, spec, paint, brakeMats,
                  length: size.z, width: size.x, height: size.y, lastSpeed: 0 };
   paintCar(g, state.color);
   return g;
@@ -1139,7 +1181,7 @@ function buildTrafficCar(i) {
   const g = new THREE.Group(), model = modelInstance(trafficTemplates[name]);
   fitBadges(model, carName(name));
   const size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
-  g.add(model, blobShadow(size.z, size.x));
+  g.add(model, blobShadow(size.z, size.x)); carGlow(g, size);
   g.userData = { length: size.z, width: size.x, wheels: model.userData.wheels, wheelR: model.userData.wheelR };
   const far = farCopy(model);
   if (far) { g.userData.detail = [...model.children]; g.userData.far = far; g.userData.isFar = false; model.add(far); }
@@ -1909,6 +1951,7 @@ function buildChunk(i) {
   posts.castShadow = true;
   group.add(posts, refl);
   props("lamp", lamps);
+  if (lamps.length) group.add(streetPools(lamps.map(([x, , z]) => { const side = Math.sign(roadX(z) - x), px = x + side * 3; return [px, roadY(z), z]; })));
 
   // The wider forest — dense in the forest, sparse in the village, none in water.
   // Each tree is a picture of a real Poly Haven conifer on two crossed cards (see buildImpostors).
@@ -2627,7 +2670,7 @@ function gearbox(dt, up, maxSpeed) {
 
 /* Lamps: L switches the headlights, , and . signal left and right (they cancel themselves once a turn is done),
    / is hazard lights. */
-const lamps = { head: true, blink: null, turned: false };
+const lamps = { head: true, high: false, dark: 0, gloomy: false, blink: null, turned: false };
 const blinkOn = () => !!lamps.blink && (performance.now() % 760) < 400;
 function signal(which) {
   lamps.blink = lamps.blink === which ? null : which; lamps.turned = false;
@@ -2635,7 +2678,10 @@ function signal(which) {
 function updateLamps() {
   const u = car.userData;
   if (!u.beam) return;
-  u.beam.visible = lamps.head;
+  // How dark it is: the time of day, heavy weather, or being inside a tunnel.
+  const want = Math.max({ late: 0.75, night: 1 }[settings.time] || 0, 0.75 * Math.min(1, Math.max(0, 1 - wx.sun)), tunnelAt(state.z) ? 0.8 : 0);
+  lamps.dark += (want - lamps.dark) * 0.05;
+  setBeams(u, lamps.head && (lamps.high ? "high" : "low"), state.braking, lamps.dark); setGlow(lamps.dark);
   for (const m of u.headMats) m.emissiveIntensity = lamps.head ? m.userData.on : 0;
   if (lamps.blink === "left" || lamps.blink === "right") {           // self-cancel after the wheel comes back
     const dir = lamps.blink === "left" ? 1 : -1;
@@ -2663,8 +2709,7 @@ function updateParts(dt) {
   const u = car.userData;
   if (Math.abs(state.speed) > 2) for (const p of u.openings) p.want = 0;
   moveOpenings(u.openings, dt);
-  const doors = u.openings.some((p) => p.kind === "door" && p.a > 0.02);
-  for (const m of u.mirrors) if (m.side !== "C") m.mesh.visible = !doors && state.cam !== "bumper";      // the live picture is laid over the closed door's mirror
+  for (const m of u.mirrors) if (m.side !== "C") m.mesh.visible = state.cam !== "bumper";
   const reverse = state.speed < -0.3;
   const blink = blinkOn();
   setLamps(u.lampParts, { head: lamps.head, brake: state.braking, reverse, left: blink && ["left", "hazard"].includes(lamps.blink), right: blink && ["right", "hazard"].includes(lamps.blink) });
@@ -2767,6 +2812,7 @@ function placeCar(dt) {
   updateParts(dt);
   const sw = car.userData.steeringWheel;
   if (sw) sw.pivot.quaternion.copy(sw.base).multiply(new THREE.Quaternion().setFromAxisAngle(sw.axis, state.steer * 2.4));
+  if (sw?.wheel) moveWheel(sw.wheel, box.gear, keys.has("KeyG"), dt);
 }
 
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
@@ -3119,7 +3165,7 @@ function applyQuality() {
 const TIMES = {
   dusk:  { sky: 1,    env: 0.8,  sun: 3.2,  sunCol: "#ffc89a", hemi: 0.35, fog: 1,    glow: 1,   stars: 0,   exp: 0.55, lights: false },
   late:  { sky: 0.3,  env: 0.3,  sun: 0.9,  sunCol: "#ff9a6a", hemi: 0.16, fog: 0.4,  glow: 0.4, stars: 0.35, exp: 0.7, lights: true },
-  night: { sky: 0.035, env: 0.06, sun: 0.22, sunCol: "#8fa8e0", hemi: 0.05, fog: 0.06, glow: 0,   stars: 1,   exp: 0.95, lights: true },
+  night: { sky: 0.035, env: 0.12, sun: 0.4, sunCol: "#8fa8e0", hemi: 0.2, fog: 0.06, glow: 0,   stars: 1,   exp: 0.95, lights: true },
 };
 let hemi = null, stars = null;
 const FOG0 = new THREE.Color(), FOG_RAW0 = new THREE.Color();
@@ -3376,13 +3422,16 @@ function updateWeather(dt) {
   clouds.material.uniforms.uCover.value = wx.cover;
   if (sun.userData.baseI !== undefined) sun.intensity = sun.userData.baseI * wx.sun;
   if (scene.userData.baseSky !== undefined) { scene.backgroundIntensity = scene.userData.baseSky * wx.sky; scene.environmentIntensity = scene.userData.baseEnv * (0.4 + 0.6 * wx.sky); }
+  for (const c of impostors) c.mat.color.setScalar(scene.environmentIntensity / 0.8);             // the far trees are pictures taken at dusk: dim them with the light around them
   // wet roads: darker and shiny; snow: whitening roads and land
   mats.road.roughness = 1 - 0.62 * wx.wet;
   mats.road.color.setRGB(0.48, 0.48, 0.48).multiplyScalar(1 - 0.3 * wx.wet).lerp(tmpColor.setRGB(0.85, 0.87, 0.9), wx.settle * 0.45);
   mats.terrain.userData.snowAll.value = wx.settle * 0.75;
   mats.grass.userData.gust.value = wx.wind;
   for (const f of flocks) f.im.visible = settings.time !== "night" && wx.rain + wx.snow < 0.3;   // birds shelter from rain and snow
-  if (wx.sun < 0.3 && state.running) lamps.head = true;                                          // gloomy: headlights on
+  const gloomy = wx.sun < 0.3 && state.running;
+  if (gloomy && !lamps.gloomy) lamps.head = true;                                                // it has just turned gloomy: headlights on (L still works)
+  lamps.gloomy = gloomy;
   // lightning in storms: a double flash, thunder a moment later
   wx.flash = Math.max(0, wx.flash - dt * 6);
   if (wx.storm > 0.6 && state.time > wx.nextFlash) {
@@ -3905,7 +3954,10 @@ addEventListener("keydown", (e) => {
   if (e.code === "KeyT") { box.manual = !box.manual; flashWarn(box.manual ? "Manual gears — X up, Z down" : "Automatic gears", 1600); }
   if (e.code === "KeyX" && box.manual) shift(box.gear + 1);
   if (e.code === "KeyZ" && box.manual) shift(box.gear - 1);
-  if (e.code === "KeyL") lamps.head = !lamps.head;
+  if (e.code === "KeyL") {                                // low beam, high beam, off
+    if (!lamps.head) { lamps.head = true; lamps.high = false; } else if (!lamps.high) lamps.high = true; else lamps.head = lamps.high = false;
+    flashWarn("Headlights " + (lamps.head ? (lamps.high ? "high beam" : "low beam") : "off"), 1200);
+  }
   if (e.code === "KeyU") togglePart("door");
   if (e.code === "KeyI") togglePart("bonnet");
   if (e.code === "KeyV") togglePart("boot");

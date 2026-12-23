@@ -36,7 +36,7 @@ export function setBeams(u, head, braking, dark) {
   if (u.rays) setRays(u.rays, head, dark);
   // Off means no strength rather than hidden: hiding a light makes every surface rebuild its shader, which stalls the game.
   if (!head) u.beam.intensity = 0;
-  if (u.beam.castShadow) u.beam.shadow.needsUpdate = !!head && dark > 0.05 && (tick = !tick);      // every other frame is enough
+  if (u.beam.castShadow) { u.beam.shadow.intensity = dark > 0.05 && u.beam.shadow.map ? 1 : 0; u.beam.shadow.needsUpdate = !!head && dark > 0.05 && (tick = !tick); }      // every other frame is enough
   if (head) { u.beam.map = head === "high" ? high : low; u.beam.intensity = (head === "high" ? 4200 : 3000) * (1.4 - 0.4 * dark) * u.beam.userData.gain; }
   if (u.tail) { const k = (braking ? 0.75 : head ? 0.2 : 0) * (0.15 + 0.85 * dark); u.tail.material.opacity = k; u.tail.visible = k > 0.01; }
 }

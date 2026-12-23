@@ -73,15 +73,17 @@ THREE.ShaderChunk.opaque_fragment += "\n\tgl_FragColor.rgb = clamp( gl_FragColor
   const C = THREE.ShaderChunk, swap = (name, a, b) => { if (!C[name].includes(a)) console.warn("light: " + name); C[name] = C[name].split(a).join(b); };
   swap("lights_fragment_begin", "RE_Direct( directLight, geometryPosition", "if ( directLight.visible ) RE_Direct( directLight, geometryPosition");
   swap("lights_fragment_begin", "getDirectionalLightInfo( directionalLight, directLight );", "getDirectionalLightInfo( directionalLight, directLight ); directLight.visible = dot( geometryNormal, directLight.direction ) > 0.0;");
+  swap("lights_fragment_begin", "directLight.color *= ( directLight.visible && receiveShadow ) ? getShadow( spotShadowMap", "directLight.color *= ( directLight.visible && receiveShadow && spotLightShadow.shadowIntensity > 0.0 ) ? getShadow( spotShadowMap");      // by day the headlights throw no shadows, so none are looked for
   swap("shadowmap_pars_fragment", "unpackRGBAToDepth( texture2D( depths, uv ) )", "unpackRGBAToDepth( textureLod( depths, uv, 0.0 ) )");       // (reading a plain level lets the graphics chip really skip the readings below)
-  // the soft shadow's edge needs sixteen readings; fully lit and fully shaded places are told from the first eight
+  // the soft shadow's edge needs sixteen readings; fully lit and fully shaded places are told from its four corners and its middle
   const soft = C.shadowmap_pars_fragment, from = soft.indexOf("shadow = (", soft.indexOf("SHADOWMAP_TYPE_PCF_SOFT")), to = soft.indexOf("#elif", from);
   if (from > 0 && to > from) C.shadowmap_pars_fragment = soft.slice(0, from) + `float z = shadowCoord.z; vec2 a = uv - texelSize, b = uv + 2.0 * texelSize;
-      vec4 mid = vec4( texture2DCompare( shadowMap, uv, z ), texture2DCompare( shadowMap, uv + vec2( dx, 0.0 ), z ), texture2DCompare( shadowMap, uv + vec2( 0.0, dy ), z ), texture2DCompare( shadowMap, uv + texelSize, z ) );
+      vec4 mid = vec4( texture2DCompare( shadowMap, uv, z ), 0.0, 0.0, 0.0 );
       vec4 far = vec4( texture2DCompare( shadowMap, a, z ), texture2DCompare( shadowMap, vec2( b.x, a.y ), z ), texture2DCompare( shadowMap, vec2( a.x, b.y ), z ), texture2DCompare( shadowMap, b, z ) );
-      float all8 = dot( mid + far, vec4( 1.0 ) );
-      if ( all8 < 0.5 ) shadow = 0.0;
-      else if ( all8 < 7.5 ) {
+      float all5 = dot( mid + far, vec4( 1.0 ) );
+      if ( all5 < 0.5 ) shadow = 0.0;
+      else if ( all5 < 4.5 ) {
+        mid = vec4( mid.x, texture2DCompare( shadowMap, uv + vec2( dx, 0.0 ), z ), texture2DCompare( shadowMap, uv + vec2( 0.0, dy ), z ), texture2DCompare( shadowMap, uv + texelSize, z ) );
         shadow = ( dot( mid, vec4( 1.0 ) ) +
           mix( texture2DCompare( shadowMap, vec2( a.x, uv.y ), z ) + texture2DCompare( shadowMap, vec2( a.x, uv.y + dy ), z ), texture2DCompare( shadowMap, vec2( b.x, uv.y ), z ) + texture2DCompare( shadowMap, vec2( b.x, uv.y + dy ), z ), f.x ) +
           mix( texture2DCompare( shadowMap, vec2( uv.x, a.y ), z ) + texture2DCompare( shadowMap, vec2( uv.x + dx, a.y ), z ), texture2DCompare( shadowMap, vec2( uv.x, b.y ), z ) + texture2DCompare( shadowMap, vec2( uv.x + dx, b.y ), z ), f.y ) +
@@ -1476,6 +1478,20 @@ function skyFacts(by, H, mean) {
   FOG_RAW.setRGB(sum[0] / W, sum[1] / W, sum[2] / W);
 }
 
+/** Glass and other clear things seen from both sides are drawn twice: the far side, then the near one. Three.js looks their program up afresh for each of the two,
+    in every picture; here both use one program and only which side is drawn changes. The picture is the same. */
+Object.defineProperty(THREE.Material.prototype, "forceSinglePass", { configurable: true, get() { return this._once || 0; }, set(v) { this._once = v; } });      // (0 is not false: three.js leaves the two goes to us)
+function bothSides(r) {
+  const draw = r.renderBufferDirect, state = r.state, set = state.setMaterial; let far = false;
+  state.setMaterial = (m, cw) => {
+    if (!far || m.side !== THREE.DoubleSide) return set(m, cw);
+    m.side = THREE.FrontSide; set(m, cw); m.side = THREE.DoubleSide; state.setCullFace(far === 1 ? THREE.CullFaceFront : THREE.CullFaceBack);
+  };
+  r.renderBufferDirect = function (cam, s, geo, mat, obj, group) {
+    if (!mat.transparent || mat.side !== THREE.DoubleSide || mat._once) return draw(cam, s, geo, mat, obj, group);
+    far = 1; draw(cam, s, geo, mat, obj, group); far = 2; draw(cam, s, geo, mat, obj, group); far = false;
+  };
+}
 function initScene() {
   // Ask for the fast graphics chip first; some laptops with two chips refuse that, so fall back to the browser's own choice.
   try { renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance" }); }
@@ -1488,6 +1504,19 @@ function initScene() {
   renderer.toneMappingExposure = EXPOSURE;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  bothSides(renderer);
+  {                                                                 // only while the shadows are drawn, lighter shapes stand in for the scenery and the traffic
+    const map = renderer.shadowMap, draw = map.render;
+    map.render = function (lights, s, cam) {
+      if (s !== scene || !map.autoUpdate && !map.needsUpdate) return draw.call(map, lights, s, cam);
+      const near = traffic.filter((t) => t.mesh.visible && !t.wrecked && t.mesh.userData.far && !t.mesh.userData.isFar);
+      for (const t of near) { const u = t.mesh.userData; u.far.visible = true; u.kept = u.detail.map((o) => o.visible); for (const o of u.detail) o.visible = false; }
+      crowd?.shadows(true);
+      draw.call(map, lights, s, cam);
+      crowd?.shadows(false);
+      for (const t of near) { const u = t.mesh.userData; u.far.visible = false; u.detail.forEach((o, i) => { o.visible = u.kept[i]; }); }
+    };
+  }
   stage.prepend(renderer.domElement);
   // The full-detail models need several GB of graphics memory. If the graphics chip runs out, say so instead of a black screen.
   // If the graphics chip runs out of memory, start again one step lighter instead of stopping:
@@ -1616,7 +1645,7 @@ function updateAir(dt) {
     air.enabled = fxOn && settings.air !== false && q !== "verylow" && q !== "low"; const inTube = tunnelAt(camera.position.z, 4);
     air.parts(inspect.on || rich, !inspect.on && !(LOW_MEM && q === "medium"));      // a device that struggles loses the finest shade first
     const u = air.u, m = air.mix.uniforms, t = TIMES[hourNow()] || TIMES.dusk;
-    u.uAO.value = 0.7; u.uSun.value.copy(SUN_DIR); u.uBeam.value = (t.beam ?? 1) * (0.55 + 0.25 * Math.min(3, wx.fog)) * wx.sun;
+    u.uFew.value = perf.scale < 1 && !inspect.on ? 1 : 0; u.uAO.value = 0.7; u.uSun.value.copy(SUN_DIR); u.uBeam.value = (t.beam ?? 1) * (0.55 + 0.25 * Math.min(3, wx.fog)) * wx.sun;
     m.uHaze.value = inTube || inspect.on ? 0 : (t.haze ?? 1) * 0.0011 * P(state.z, "fog") * (0.7 + 0.3 * wx.fog) * (1 - 0.6 * P(state.z, "sandy"));
     m.uBase.value = roadY(camera.position.z) - 3; m.uHazeCol.value.copy(FOG_RAW); m.uGlow.value = 0.05 * (t.beam ?? 1) * wx.sun;
   }
@@ -1714,6 +1743,7 @@ function initWorldMaterials() {
   mats.line = new THREE.MeshStandardMaterial({ color: "#d9d6cc", roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -2 });
   mats.dash = new THREE.MeshStandardMaterial({ color: "#e0a63c", roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -2 });
   mats.iron = new THREE.MeshStandardMaterial({ color: "#8f959b", roughness: 0.42, metalness: 0.8, side: THREE.DoubleSide });
+  mats.ironMany = mats.iron.clone();                                     // the same iron for posts drawn many at once: one program each, never swapped
   mats.tubeLamp = new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 3.9, 2.5) });
   mats.tubeShade = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.22, 0.21, 0.2), transparent: true, blending: THREE.MultiplyBlending, premultipliedAlpha: true, toneMapped: false, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
   mats.tubeGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.075, 0.056, 0.034), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
@@ -2153,7 +2183,7 @@ function buildSigns(group, z0, z1) {
     list.forEach(([z, side], i) => { const yaw = roadYaw(z), a = side * (RAIL + 0.75); im.setMatrixAt(i, m.compose(new THREE.Vector3(roadX(z) + Math.cos(yaw) * a, roadY(z) - 0.1, z - Math.sin(yaw) * a), q.setFromAxisAngle(up, yaw - side * 0.12), one)); });
     im.castShadow = true; im.computeBoundingSphere(); group.add(im);
   };
-  put(geos.signPost, mats.iron, all);
+  put(geos.signPost, mats.ironMany, all);
   for (const k of ["signR", "signL"]) put(geos.signFace, mats[k], spots[k]);
   put(geos.signTri, mats.signWarn, spots.signWarn);
 }
@@ -2161,7 +2191,7 @@ function buildSigns(group, z0, z1) {
 /* Iron crash barriers along both edges of the whole road: a W-shaped beam on posts. */
 function buildRails(group, z0, z1) {
   const shape = [[0.07, 0.42], [-0.02, 0.48], [-0.02, 0.54], [0.07, 0.6], [-0.02, 0.66], [-0.02, 0.72], [0.07, 0.78]], pos = [], idx = [];
-  const posts = new THREE.InstancedMesh(geos.railPost, mats.iron, 110), m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
+  const posts = new THREE.InstancedMesh(geos.railPost, mats.ironMany, 110), m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
   let n = 0;
   for (const side of [-1, 1]) {
     const from = pos.length / 3;
@@ -2991,7 +3021,7 @@ function updateCrowd(cam = camera, high = composer.world.height, near = 70) {
   crowd ||= new Crowd(scene);
   const cur = Math.floor(-state.z / CHUNK);
   const lists = []; for (const [i, g] of chunks) if (i >= cur - 1 && i <= cur + 2) lists.push(i >= cur && i <= cur + 1 ? g.userData.things : g.userData.things.filter((t) => !t.hero));
-  crowd.update(cam, high / 2 * Math.abs(cam.projectionMatrix.elements[5]), lists, near);
+  crowd.update(cam, high / 2 * Math.abs(cam.projectionMatrix.elements[5]) * (perf.scale < 1 && !inspect.on && !state.photo ? 0.42 : 1), lists, near);      // a modest device changes to the lighter shapes a little sooner
 }
 const lodMeshes = new Set();
 const LOD_FAR = 80;
@@ -3266,7 +3296,7 @@ function shadowInOne(u) {
     const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
     u.shade.mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false })); u.shade.mesh.castShadow = true; u.shade.mesh.visible = false; u.shade.mesh.name = "shadow"; u.shade.mesh.userData.lamp = true; u.body.add(u.shade.mesh);
   }
-  const s = u.shade, want = !!s.mesh && !inspect.on && !state.photo && !state.wrecked && Math.abs(state.speed) > 1 && !u.openings.some((p) => p.a > 0.001);
+  const s = u.shade, want = !!s.mesh && !inspect.on && !state.photo && !state.wrecked && !u.openings.some((p) => p.a > 0.001);
   if (want === s.on) return;
   s.on = want; s.mesh.visible = want; for (const o of s.parts) o.castShadow = !want;
 }
@@ -3725,7 +3755,7 @@ function initMountains() {
   };
   mountains = new THREE.Mesh(g, m);
   mountains.frustumCulled = false;
-  mountains.renderOrder = -1;
+  mountains.renderOrder = 6;                                        // behind everything: only what still shows of them is worked out
   scene.add(mountains);
 }
 
@@ -3822,10 +3852,10 @@ function countFrames(now) {
 function adaptResolution() {
   if (!settings.autoRes || !state.running || state.paused || state.photo || document.hidden) { perf.slow = perf.fast = 0; return; }
   const fps = perf.fpsShown, goal = settings.fpsLimit === 30 ? 0.5 : 1;          // a frame limit is not a slow device
-  if (fps < 28 * (goal < 1 ? 0.85 : 1)) { perf.slow++; perf.fast = 0; } else if (fps >= 56 * goal) { perf.fast++; perf.slow = 0; } else perf.slow = perf.fast = 0;
-  const n = PACES.indexOf(perf.scale);
-  if (perf.slow >= 2 && n < PACES.length - 1) { perf.scale = PACES[n + 1]; perf.slow = 0; applyQuality(); }
-  else if (perf.fast >= 10 && n > 0) { perf.scale = PACES[n - 1]; perf.fast = 0; applyQuality(); }
+  if (fps < (goal < 1 ? 24 : 50)) { perf.slow++; perf.fast = 0; } else if (fps >= 56 * goal) { perf.fast++; perf.slow = 0; } else perf.slow = perf.fast = 0;
+  const n = PACES.indexOf(perf.scale), now = performance.now();
+  if (perf.slow >= 2 && n < PACES.length - 1) { if (now < (perf.raised || 0) + 30000) perf.top = n + 1; perf.scale = PACES[n + 1]; perf.slow = 0; applyQuality(); }      // a step up that didn't hold isn't tried again
+  else if (perf.fast >= 10 && n > (perf.top || 0)) { perf.raised = now; perf.scale = PACES[n - 1]; perf.fast = 0; applyQuality(); }
 }
 const PACES = [1, 0.9, 0.8, 0.72, 0.64];                   // how much of the picture's width a device that can't keep up draws itself; the rest is worked out along the edges
 /** Before the drive opens, one picture is timed, so a modest device starts at a pace that suits it instead of finding out on the road. */
@@ -3833,7 +3863,7 @@ function findPace() {
   if (!settings.autoRes || perf.scale < 1 || inspect.on) return;
   const gl = renderer.getContext(), dot = new Uint8Array(4), done = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, dot);
   done(); let t = performance.now(); composer.render(); done(); t = performance.now() - t;
-  if (t > 22) { perf.scale = PACES.find((k) => t * (0.3 + 0.7 * k * k) <= 26) || PACES.at(-1); applyQuality(); }
+  if (t > 16) { perf.scale = PACES.find((k) => t * (0.3 + 0.7 * k * k) <= 16) || PACES.at(-1); applyQuality(); }
 }
 function applyQuality() {
   // Resolution: how many pixels are drawn for each pixel of the window. The screen scales the picture to fit.
@@ -3845,6 +3875,10 @@ function applyQuality() {
   if (renderer.getPixelRatio() !== full) renderer.setPixelRatio(full);
   renderer.setSize(viewW(), viewH());
   composer.smooth(perf.scale < 0.9 && !inspect.on || LOW_MEM ? 0 : 4);
+  if (sun?.shadow && !FULL_DETAIL && !LOW_MEM) {                       // a modest device: a smaller shadow square, just as fine
+    const slow = perf.scale < 0.9 && !inspect.on, half = slow ? 36 : 45, c = sun.shadow.camera;
+    if (c.right !== half) { Object.assign(c, { left: -half, right: half, top: half, bottom: -half }); c.updateProjectionMatrix(); sun.shadow.mapSize.setScalar(slow ? 1640 : 2048); sun.shadow.map?.dispose(); sun.shadow.map = null; }
+  }
   composer.scale = k; composer._pixelRatio = full * k;
   composer.setSize(viewW(), viewH());
   lensPass.uniforms.uPx.value.set(1 / composer.world.width, 1 / composer.world.height);
@@ -4641,7 +4675,7 @@ function setSetting(key, v) {
     if (key === "time") applyTime();
     if (key === "mode") applyMode();
     if (key === "traffic") startTraffic();
-    if (key === "quality" || key === "autoRes") { perf.scale = 1; perf.slow = perf.fast = 0; applyQuality(); }
+    if (key === "quality" || key === "autoRes") { perf.scale = 1; perf.slow = perf.fast = perf.top = perf.raised = 0; applyQuality(); }
   }
   applyHud();
 }
@@ -5259,8 +5293,9 @@ function frame(t) {
     updateSound();
   } else if (state.photo) placeCamera(dt, false);
   updateFriends(dt);
-  sun.target.position.copy(car.position);                           // keep the shadow square centred on the car
-  sun.position.copy(car.position).addScaledVector(SUN_DIR, 200);
+  sun.target.position.copy(car.position);                           // keep the shadow square round the car
+  if (sun.shadow.camera.right < 45) { const ahead = ["hood", "cockpit", "bumper", "chase", "far"].includes(state.cam) && !state.photo ? 14 : 0; sun.target.position.x -= Math.sin(state.yaw) * ahead; sun.target.position.z -= Math.cos(state.yaw) * ahead; }      // the smaller one reaches further forward than back
+  sun.position.copy(sun.target.position).addScaledVector(SUN_DIR, 200);
   if (mats.water) mats.water.normalMap.offset.set(t * 0.00002, t * 0.000035);   // drifting ripples
   if (mats.fall) { mats.fall.map.offset.y = (t * 0.0009) % 1; mats.fallSheet.map.offset.y = (t * 0.0012) % 1; mats.river.map.offset.y = -(t * 0.0004) % 1; }   // falling and flowing water
   mats.grass.userData.time.value = t / 1000;
@@ -5286,9 +5321,9 @@ function frame(t) {
   journey?.update(dt, t / 1000);
   updateWeather(Math.min(0.05, dt));
   updateAir(dt);
-  // Each of the extra views (the wet road's mirror image, the mirrors, what the paint reflects) draws the world again: a modest device does one per picture
-  const turn = perf.scale < 1 && !inspect.on ? (frame.n = (frame.n || 0) + 1) % 3 : -1;
-  if (turn < 1) updateWetRoad();
+  // Each of the extra views (the wet road's mirror image, the mirrors, what the paint reflects) draws the world again: a modest device does one at a time, with a picture free of them between
+  const turn = perf.scale < 1 && !inspect.on ? [0, 3, 1, 0, 3, 2][frame.n = ((frame.n || 0) + 1) % 6] : -1;
+  if (turn < 1) updateWetRoad(); else if (turn > 0) camera.updateMatrixWorld();
   if (turn < 0 || turn === 1) updateCarMirrors();
   updateCrowd();
   if (photo.pass?.enabled) photo.pass.uniforms.focus.value = camera.position.distanceTo(car.position) - 0.8;

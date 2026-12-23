@@ -38,12 +38,12 @@ export class AirPass extends Pass {
     const inv = { value: camera.projectionMatrixInverse }, depth = (this.depth = { value: null });
     const shared = (this.u = { tDepth: depth, uInvProj: inv, uCamW: { value: new THREE.Matrix4() }, uProjY: { value: 1 }, uPx: { value: new THREE.Vector2() },
       tShadow: { value: null }, uShadowM: { value: new THREE.Matrix4() }, uSun: { value: new THREE.Vector3() }, uSunCol: { value: new THREE.Color() },
-      uBeam: { value: 0 }, uAO: { value: 1 }, uSeed: { value: 0 } });
+      uBeam: { value: 0 }, uAO: { value: 1 }, uSeed: { value: 0 }, uFew: { value: 0 } });
     const mk = (uniforms, fragmentShader, defines = {}) => new THREE.ShaderMaterial({ uniforms: { ...shared, ...uniforms }, vertexShader: VERT, fragmentShader, defines, depthTest: false, depthWrite: false, toneMapped: false });
     this.work = mk({}, `
       ${DEPTH}
       #include <packing>
-      uniform mat4 uCamW, uShadowM; uniform vec2 uPx; uniform float uProjY, uBeam, uAO, uSeed; uniform sampler2D tShadow; uniform vec3 uSun;
+      uniform mat4 uCamW, uShadowM; uniform vec2 uPx; uniform float uProjY, uBeam, uAO, uSeed, uFew; uniform sampler2D tShadow; uniform vec3 uSun;
       const float PI_ = 3.14159265;
       float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
       void main() {
@@ -53,13 +53,13 @@ export class AirPass extends Pass {
           vec3 dx = abs(l.z - P.z) < abs(r.z - P.z) ? P - l : r - P, dy = abs(b.z - P.z) < abs(t.z - P.z) ? P - b : t - P;
           vec3 N = normalize(cross(dx, dy)), V = -P / dist; if (dot(N, V) < 0.0) N = -N;
           float R = 1.1, span = clamp(R * uProjY * 0.5 / max(0.3, -P.z), uPx.y * 3.0, 0.12); vec2 asp = vec2(uPx.x / uPx.y, 1.0);
-          float sum = 0.0;
+          float sum = 0.0, steps = uFew > 0.5 ? 3.0 : 4.0;
           for (int s = 0; s < 2; s++) {
             float phi = (float(s) + n0) * PI_ * 0.5; vec2 w = vec2(cos(phi), sin(phi));
             vec3 D = vec3(w, 0.0), O = D - dot(D, V) * V, A = normalize(cross(D, V)), pn = N - A * dot(N, A); float ln = max(length(pn), 1e-4);
             float g = sign(dot(O, pn)) * acos(clamp(dot(pn, V) / ln, -1.0, 1.0)); vec2 c = vec2(cos(g + PI_ * 0.5), cos(g - PI_ * 0.5));
-            for (int k = 0; k < 4; k++) {
-              float f = (float(k) + fract(n0 * 7.13 + float(s) * 0.37)) / 4.0; vec2 o = w * asp * max(span * f * f, uPx.y * (float(k) + 1.0));
+            for (int k = 0; k < 4; k++) { if (float(k) >= steps) break;
+              float f = (float(k) + fract(n0 * 7.13 + float(s) * 0.37)) / steps; vec2 o = w * asp * max(span * f * f, uPx.y * (float(k) + 1.0));
               vec3 q0 = viewAt(vUv + o) - P, q1 = viewAt(vUv - o) - P; float l0 = max(length(q0), 1e-4), l1 = max(length(q1), 1e-4);
               c.x = max(c.x, mix(c.x, dot(q0 / l0, V), smoothstep(R * 1.4, R * 0.35, l0)));
               c.y = max(c.y, mix(c.y, dot(q1 / l1, V), smoothstep(R * 1.4, R * 0.35, l1)));
@@ -72,12 +72,13 @@ export class AirPass extends Pass {
         }
         if (uBeam > 0.001) {                                // sunbeams: walk along the line of sight and ask the shadow map where the sun gets through
           float far = d < 1.0 ? min(dist, 60.0) : 60.0; vec3 from = uCamW[3].xyz, to = (uCamW * vec4(P / dist * far, 1.0)).xyz;
+          float walk = uFew > 0.5 ? 7.0 : 14.0;                                   // a modest device takes half the steps; the smoothing after this hides it
           vec4 s0 = uShadowM * vec4(from, 1.0), s1 = uShadowM * vec4(to, 1.0);
-          for (int k = 0; k < 14; k++) {
-            vec3 s = mix(s0, s1, (float(k) + n0) / 14.0).xyz; vec2 e = abs(s.xy - 0.5);
+          for (int k = 0; k < 14; k++) { if (float(k) >= walk) break;
+            vec3 s = mix(s0, s1, (float(k) + n0) / walk).xyz; vec2 e = abs(s.xy - 0.5);
             lit += max(e.x, e.y) > 0.495 || s.z > 1.0 ? 0.75 : step(s.z - 0.002, unpackRGBAToDepth(texture2D(tShadow, s.xy)));
           }
-          lit *= far / 14.0 / 60.0;
+          lit *= far / walk / 60.0;
         }
         gl_FragColor = vec4(ao, lit, -P.z, 1.0);
       }`);
@@ -348,8 +349,9 @@ export class Picture extends EffectComposer {
         o -= at_; vec2 v = vec2(dot(o, turn_), dot(o, vec2(-turn_.y, turn_.x))) * len2_; float d = min(dot(v, v), clp_), b = 0.4 * d - 1.0, a = lob_ * d - 1.0;
         float w = (1.5625 * b * b - 0.5625) * a * a; sumC += c * w; sumW += w; }
       void main() {
+        vec4 plain = textureLod(tIn, vUv, 0.0); vec3 col; if (plain.a > 0.004) {
         vec2 pp = vUv * uSize - 0.5; ivec2 f0 = ivec2(floor(pp)); at_ = pp - vec2(f0);
-        vec3 f = tap(f0), g = tap(f0 + ivec2(1, 0)), j = tap(f0 + ivec2(0, 1)), k = tap(f0 + ivec2(1, 1)), lo4 = min(min(f, g), min(j, k)), hi4 = max(max(f, g), max(j, k)), col;
+        vec3 f = tap(f0), g = tap(f0 + ivec2(1, 0)), j = tap(f0 + ivec2(0, 1)), k = tap(f0 + ivec2(1, 1)), lo4 = min(min(f, g), min(j, k)), hi4 = max(max(f, g), max(j, k));
         if (lu(hi4 - lo4) < 0.035) col = mix(mix(f, g, at_.x), mix(j, k, at_.x), at_.y);                // sky, tarmac: nothing here has an edge to follow
         else {
         vec3 b = tap(f0 + ivec2(0, -1)), c = tap(f0 + ivec2(1, -1)), e = tap(f0 + ivec2(-1, 0)), h = tap(f0 + ivec2(2, 0));
@@ -364,18 +366,18 @@ export class Picture extends EffectComposer {
         add(vec2(0, -1), b); add(vec2(1, -1), c); add(vec2(-1, 0), e); add(vec2(0, 0), f); add(vec2(1, 0), g); add(vec2(2, 0), h);
         add(vec2(-1, 1), i); add(vec2(0, 1), j); add(vec2(1, 1), k); add(vec2(2, 1), l); add(vec2(0, 2), n); add(vec2(1, 2), o);
         col = clamp(sumC / sumW, lo4, hi4);
-        }
+        } } else col = plain.rgb;
         float gr = fract(sin(dot(gl_FragCoord.xy + fract(uTime) * 517.0, vec2(12.9898, 78.233))) * 43758.5453);
         gl_FragColor = vec4(col * (1.0 + (gr - 0.5) * 0.013), 1.0);                                  // the film's grain, as fine as the screen
       }` });
     /* Smooth edges worked out from the finished picture (after FXAA), for when the graphics chip is spared from doing it four times over. */
-    this.calm = new THREE.ShaderMaterial({ uniforms: { tIn: { value: null }, uPx: { value: new THREE.Vector2() } }, depthTest: false, depthWrite: false, toneMapped: false, vertexShader: VERT, fragmentShader: `
-      uniform sampler2D tIn; uniform vec2 uPx; varying vec2 vUv;
+    this.calm = new THREE.ShaderMaterial({ uniforms: { tIn: { value: null }, uPx: { value: new THREE.Vector2() }, uMark: { value: 0 } }, depthTest: false, depthWrite: false, toneMapped: false, vertexShader: VERT, fragmentShader: `
+      uniform sampler2D tIn; uniform vec2 uPx; uniform float uMark; varying vec2 vUv;
       vec3 at(vec2 o) { return textureLod(tIn, vUv + o * uPx, 0.0).rgb; } float lu(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
       void main() {
         vec3 c = at(vec2(0.0)); float m = lu(c), n = lu(at(vec2(0, 1))), s = lu(at(vec2(0, -1))), e = lu(at(vec2(1, 0))), w = lu(at(vec2(-1, 0)));
         float lo = min(m, min(min(n, s), min(e, w))), hi = max(m, max(max(n, s), max(e, w))), span = hi - lo;
-        if (span < max(0.05, hi * 0.14)) { gl_FragColor = vec4(c, 1.0); return; }
+        if (span < max(0.05, hi * 0.14)) { gl_FragColor = vec4(c, span < 0.016 ? 1.0 - uMark : 1.0); return; }        // (0: nothing here has an edge, which spares the next step its work; never on the way to the screen)
         float ne = lu(at(vec2(1, 1))), nw = lu(at(vec2(-1, 1))), se = lu(at(vec2(1, -1))), sw = lu(at(vec2(-1, -1)));
         float flat_ = abs(ne + nw - 2.0 * n) + 2.0 * abs(e + w - 2.0 * m) + abs(se + sw - 2.0 * s), tall = abs(ne + se - 2.0 * e) + 2.0 * abs(n + s - 2.0 * m) + abs(nw + sw - 2.0 * w);
         bool level = tall >= flat_; float a = level ? s : w, b = level ? n : e, ga = abs(a - m), gb = abs(b - m); vec2 across = level ? vec2(0, 1) : vec2(1, 0), along = level ? vec2(1, 0) : vec2(0, 1);
@@ -400,7 +402,7 @@ export class Picture extends EffectComposer {
       if (p.needsSwap) { from = to; to = spare; spare = from; }
     });
     let last = this.small;
-    if (!this.world.samples) { const u = this.calm.uniforms; u.tIn.value = last.texture; u.uPx.value.set(1 / last.width, 1 / last.height); this.quad.material = this.calm; last = this.even; r.setRenderTarget(this.scale === 1 ? null : last); this.quad.render(r); this.quad.material = this.up; }
+    if (!this.world.samples) { const u = this.calm.uniforms; u.tIn.value = last.texture; u.uMark.value = this.scale === 1 ? 0 : 1; u.uPx.value.set(1 / last.width, 1 / last.height); this.quad.material = this.calm; last = this.even; r.setRenderTarget(this.scale === 1 ? null : last); this.quad.render(r); this.quad.material = this.up; }
     if (this.scale !== 1) { const u = this.up.uniforms; u.tIn.value = last.texture; u.uSize.value.set(this.small.width, this.small.height); u.uTime.value = performance.now() / 1000; r.setRenderTarget(null); this.quad.render(r); }
     r.setRenderTarget(was);
   }

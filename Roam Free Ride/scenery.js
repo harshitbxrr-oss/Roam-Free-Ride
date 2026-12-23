@@ -61,6 +61,7 @@ export async function readFine(id, pieces) {
     const h = head.pieces[n][k], part = pieces[n].parts[k];
     if (part.whole) { at += h.v * 13 + h.ib; continue; }
     const [g, next] = shape(h, b, at), cell = part.cell, mid = [], from = part.shapes; at = next; await pause();
+    const light = await fewerLeaves(g); if (light) { part.shapes = [[g, 0], ...light]; part.geo = g; part.whole = true; changed.push(part); continue; }
     for (const c of CELLS) if (!cell || c < cell) { const t = thin(mid.at(-1)?.[0] || g, c); if (t) mid.push([t, c]); await pause(); }
     part.shapes = [[g, 0], ...mid, ...(cell ? [[part.geo, cell], ...from.filter((s) => s[1] > cell)] : [])]; part.geo = g; part.whole = true; changed.push(part);
   }
@@ -164,6 +165,7 @@ export function cardMaterials(map, wind, gust) {
 const POS = [-1, 1, 0, 1, 1, 0, -1, 0, 0, 1, 0, 0, 0, 1, 1, 0, 1, -1, 0, 0, 1, 0, 0, -1], UV = [0, 1, 1, 1, 0, 0, 1, 0, 0, 1, 1, 1, 0, 0, 1, 0], IDX = [0, 2, 1, 2, 3, 1, 4, 6, 5, 6, 7, 5];
 /** A stretch of forest. trees: [card, matrix, colour]. */
 export function forest(trees, mats, shadow) {
+  trees.sort((a, b) => b[1].elements[14] - a[1].elements[14]);                              // nearest first, so what hides behind them isn't worked out
   const n = trees.length, g = new THREE.BufferGeometry(), card = new Float32Array(n * 4), big = new Float32Array(n * 2);
   g.setAttribute("position", new THREE.Float32BufferAttribute(POS, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(UV, 2)); g.setIndex(IDX);
   const im = new THREE.InstancedMesh(g, mats.mat, n), box = new THREE.Box3(), v = new THREE.Vector3();
@@ -172,7 +174,7 @@ export function forest(trees, mats, shadow) {
     const r = Math.max(c.hw, c.h) * 1.5, e = m.elements; box.expandByPoint(v.set(e[12] - r, e[13], e[14] - r)); box.expandByPoint(v.set(e[12] + r, e[13] + r, e[14] + r));
   });
   g.setAttribute("card", new THREE.InstancedBufferAttribute(card, 4)); g.setAttribute("big", new THREE.InstancedBufferAttribute(big, 2));
-  im.boundingSphere = box.getBoundingSphere(new THREE.Sphere()); im.castShadow = shadow; if (shadow) im.customDepthMaterial = mats.shade;
+  im.boundingSphere = box.getBoundingSphere(new THREE.Sphere()); im.renderOrder = 3; im.castShadow = shadow; if (shadow) im.customDepthMaterial = mats.shade;
   return im;
 }
 
@@ -202,11 +204,49 @@ export function thin(geo, cell) {
   g.setIndex(new THREE.BufferAttribute(made > 65535 ? new Uint32Array(idx) : new Uint16Array(idx), 1));
   return g;
 }
-const CELLS = [0.02, 0.06, 0.16];
+const MANY_SHADE = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });      // for many copies at once: sharing it with single things would have its program looked up again and again
+const CELLS = [0.02, 0.06, 0.16, 0.4];
+/** Foliage for further away: a third, a ninth, a twenty-seventh of the leaves, each so much larger that the tree stays as full. A shape is only used
+    where even its larger leaves are about two dots on the screen. Trunks and branches stay whole. null: this is not foliage. */
+async function fewerLeaves(geo) {
+  const A = geo.attributes, p = A.position, ix = geo.index.array, n = p.count; if (ix.length < 9000) return null;
+  const up = new Int32Array(n); for (let i = 0; i < n; i++) up[i] = i;
+  const top = (i) => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
+  for (let t = 0; t < ix.length; t += 3) { const a = top(ix[t]); up[top(ix[t + 1])] = a; up[top(ix[t + 2])] = a; }
+  const id = new Int32Array(n).fill(-1), of = new Int32Array(n), box = []; let made = 0;
+  for (let i = 0; i < n; i++) {
+    const r = top(i); if (id[r] < 0) { id[r] = made++; box.push(0, 1e9, 1e9, 1e9, -1e9, -1e9, -1e9); }
+    const c = of[i] = id[r], o = c * 7, x = p.getX(i), y = p.getY(i), z = p.getZ(i); box[o]++;
+    if (x < box[o + 1]) box[o + 1] = x; if (y < box[o + 2]) box[o + 2] = y; if (z < box[o + 3]) box[o + 3] = z; if (x > box[o + 4]) box[o + 4] = x; if (y > box[o + 5]) box[o + 5] = y; if (z > box[o + 6]) box[o + 6] = z;
+  }
+  if (made < 400) return null;
+  const long = (c) => Math.hypot(box[c * 7 + 4] - box[c * 7 + 1], box[c * 7 + 5] - box[c * 7 + 2], box[c * 7 + 6] - box[c * 7 + 3]), sizes = new Float32Array(made); for (let c = 0; c < made; c++) sizes[c] = long(c);
+  const usual = sizes.slice().sort()[made >> 1], leaf = new Int32Array(made).fill(-1); let leaves = 0, own = 0;
+  for (let c = 0; c < made; c++) if (box[c * 7] <= 24 && sizes[c] < usual * 3) leaf[c] = leaves++;
+  for (let t = 0; t < ix.length; t += 3) if (leaf[of[ix[t]]] >= 0) own++;
+  if (leaves < 300 || own * 6 < ix.length) return null;                                  // mostly solid wood or stone
+  await pause();
+  const list = [];
+  for (const m of [3, 9, 27]) {
+    const grow = m ** 0.47, to = new Int32Array(n).fill(-1), from = [], idx = [], keep = (c) => leaf[c] < 0 || leaf[c] % m === 0;
+    for (let t = 0; t < ix.length; t += 3) if (keep(of[ix[t]])) for (let e = 0; e < 3; e++) { const i = ix[t + e]; if (to[i] < 0) { to[i] = from.length; from.push(i); } idx.push(to[i]); }
+    if (idx.length > (list.at(-1)?.[0].index.count || ix.length) * 0.75) break;
+    const g = new THREE.BufferGeometry(), k = from.length, pos = new Float32Array(k * 3);
+    for (let j = 0; j < k; j++) { const i = from[j], c = of[i], s = leaf[c] < 0 ? 1 : grow; for (let a = 0; a < 3; a++) { const mid = (box[c * 7 + 1 + a] + box[c * 7 + 4 + a]) / 2; pos[j * 3 + a] = mid + (p.getComponent(i, a) - mid) * s; } }
+    g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    if (A.normal) { const d = new Int8Array(k * 4); for (let j = 0; j < k; j++) for (let a = 0; a < 3; a++) d[j * 4 + a] = A.normal.getComponent(from[j], a) * 127; g.setAttribute("normal", new THREE.InterleavedBufferAttribute(new THREE.InterleavedBuffer(d, 4), 3, 0, true)); }
+    if (A.uv) { const wide = !A.uv.normalized, d = wide ? new Float32Array(k * 2) : new Uint16Array(k * 2); for (let j = 0; j < k; j++) for (let a = 0; a < 2; a++) d[j * 2 + a] = A.uv.array[from[j] * 2 + a]; g.setAttribute("uv", new THREE.BufferAttribute(d, 2, !wide)); }
+    if (A.color) { const d = new Float32Array(k * 3); for (let j = 0; j < k; j++) for (let a = 0; a < 3; a++) d[j * 3 + a] = A.color.getComponent(from[j], a); g.setAttribute("color", new THREE.BufferAttribute(d, 3)); }
+    g.setIndex(new THREE.BufferAttribute(k > 65535 ? new Uint32Array(idx) : new Uint16Array(idx), 1));
+    list.push([g, usual * grow / 2.2]); await pause();
+  }
+  return list.length ? list : null;
+}
 /** Coarser shapes of a model's parts, for further away. */
 export async function addShapes(pieces) {
   for (const piece of pieces) for (const part of piece.parts) {
     part.shapes = [[part.geo, 0]];
+    const light = await fewerLeaves(part.geo); if (light) { part.shapes.push(...light); continue; }
     for (const c of CELLS) { const g = thin(part.shapes.at(-1)[0], c); if (g) part.shapes.push([g, c]); }
     if (part.geo.attributes.position.count > 20000) await pause();
   }
@@ -214,13 +254,40 @@ export async function addShapes(pieces) {
 /** All loose scenery along the road. Each copy is drawn in the coarsest shape whose details are smaller than a dot on the screen from where
     you are, and every copy of the same shape in one go. */
 const grow = (s) => { if ((s.n + 1) * 16 > s.m.length) { const more = Math.max(8, s.n * 2), m = new Float32Array(more * 16), c = new Float32Array(more * 3); m.set(s.m); if (s.c) c.set(s.c); s.m = m; s.c = c; } };
+/** Whether these copies differ from the ones the graphics chip was last given (if not, they needn't be sent again). */
+function moved(s) {
+  const n = s.n * 16; let same = s.sentN === s.n && s.sent?.length === s.m.length;
+  if (same) for (let i = 0; i < n; i++) if (s.sent[i] !== s.m[i]) { same = false; break; }
+  if (same) return false;
+  if (s.sent?.length !== s.m.length) s.sent = new Float32Array(s.m.length);
+  s.sent.set(s.m.subarray(0, n)); s.sentN = s.n; return true;
+}
 export class Crowd {
-  constructor(scene) { this.scene = scene; this.pools = new Map(); this.sight = new THREE.Frustum(); this.ball = new THREE.Sphere(); this.m = new THREE.Matrix4(); }
+  constructor(scene) { this.scene = scene; this.pools = new Map(); this.sight = new THREE.Frustum(); this.ball = new THREE.Sphere(); this.m = new THREE.Matrix4(); this.shades = new Map(); }
   /** A part has got new shapes: its copies are set out afresh with the next picture. */
   forget(part) { for (const s of this.pools.get(part) || []) if (s.mesh) { this.scene.remove(s.mesh); s.mesh.dispose(); } this.pools.delete(part); }
+  /** What throws shadows: the copies within the shadows' reach, in the coarsest shape a shadow's edge can still tell. These are only there while the shadows are drawn. */
+  shade(t, shapes, reach, cx, cy, cz) {
+    let s = this.shades.get(t.part);
+    if (!s || s.shapes !== shapes) { if (s?.mesh) { this.scene.remove(s.mesh); s.mesh.dispose(); } let k = shapes.length - 1; while (k && shapes[k][1] > 0.12) k--; this.shades.set(t.part, s = { shapes, geo: shapes[k][0], n: 0, m: new Float32Array(0), mesh: null }); }
+    for (let j = 0; j < t.n; j++) {
+      const o = j * 16, M = t.m, size = Math.hypot(M[o], M[o + 1], M[o + 2]);
+      if (Math.hypot(M[o + 12] - cx, M[o + 13] - cy, M[o + 14] - cz) - reach * size > 72) continue;
+      if ((s.n + 1) * 16 > s.m.length) { const m = new Float32Array(Math.max(8, s.n * 2) * 16); m.set(s.m); s.m = m; }
+      for (let i = 0; i < 16; i++) s.m[s.n * 16 + i] = M[o + i]; s.n++;
+    }
+    if (s.n && s.mesh?.instanceMatrix.array !== s.m) {
+      if (s.mesh) { this.scene.remove(s.mesh); s.mesh.dispose(); }
+      const im = s.mesh = new THREE.InstancedMesh(s.geo, t.part.mat, 0); im.instanceMatrix = new THREE.InstancedBufferAttribute(s.m, 16); im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      im.frustumCulled = false; im.castShadow = true; im.matrixAutoUpdate = false; im.visible = false; if (!t.part.mat.alphaTest) im.customDepthMaterial = MANY_SHADE; if (t.low) im.layers.set(1); this.scene.add(im);
+    }
+  }
+  /** Shows (or puts away) the shadow throwers. */
+  shadows(on) { for (const s of this.shades.values()) if (s.mesh) s.mesh.visible = on && s.n > 0; }
   /** Puts in place what `camera` is about to see. groups: lists of { part, n, m: matrices, c: colours, low, shadow }. dots: how many dots a
-      metre covers at one metre away. near: what stands closer than this stays in even out of sight, for its shadow. */
+      metre covers at one metre away. near: this is the main view, so what throws shadows is set out too. */
   update(camera, dots, groups, near = 0) {
+    if (near) for (const s of this.shades.values()) s.n = 0;
     camera.updateMatrixWorld(); this.sight.setFromProjectionMatrix(this.m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     const cx = camera.matrixWorld.elements[12], cy = camera.matrixWorld.elements[13], cz = camera.matrixWorld.elements[14];
     for (const p of this.pools.values()) for (const s of p) s.n = 0;
@@ -230,7 +297,7 @@ export class Crowd {
       const shapes = t.part.shapes, whole = t.part.geo.boundingSphere || (t.part.geo.computeBoundingSphere(), t.part.geo.boundingSphere), reach = whole.center.length() + whole.radius;
       for (let j = 0; j < t.n; j++) {
         const o = j * 16, M = t.m, size = Math.hypot(M[o], M[o + 1], M[o + 2]), whole = Math.hypot(M[o + 12] - cx, M[o + 13] - cy, M[o + 14] - cz), d = Math.max(1, whole - reach * size * 0.5);
-        if (whole > near) { this.ball.center.set(M[o + 12], M[o + 13], M[o + 14]); this.ball.radius = reach * size; if (!this.sight.intersectsSphere(this.ball)) continue; }
+        this.ball.center.set(M[o + 12], M[o + 13], M[o + 14]); this.ball.radius = reach * size; if (!this.sight.intersectsSphere(this.ball)) continue;
         let k = shapes.length - 1; while (k && shapes[k][1] * size * dots > d) k--;
         const s = pool[k];
         grow(s);
@@ -239,10 +306,12 @@ export class Crowd {
         s.n++;
       }
       pool.like = t;
+      if (near && t.shadow) this.shade(t, shapes, reach, cx, cy, cz);
     }
+    if (near) for (const s of this.shades.values()) { if (s.mesh) { s.mesh.count = s.n; if (moved(s)) s.mesh.instanceMatrix.needsUpdate = true; } }
     // a few copies are cheaper in one go in the finest shape any of them needs than in a go for each shape
     for (const pool of this.pools.values()) { const used = pool.filter((s) => s.n); if (used.length > 1) for (let k = pool.indexOf(used[0]) + 1, to = used[0]; k < pool.length; k++) {
-      const s = pool[k]; if (!s.n) continue; if (s.n * (pool.like.part.shapes[pool.indexOf(to)][0].index.count - pool.like.part.shapes[k][0].index.count) > 60000) { to = s; continue; }
+      const s = pool[k]; if (!s.n) continue; if (s.n * (pool.like.part.shapes[pool.indexOf(to)][0].index.count - pool.like.part.shapes[k][0].index.count) > 8000) { to = s; continue; }
       for (let j = 0; j < s.n; j++) { grow(to); to.m.set(s.m.subarray(j * 16, j * 16 + 16), to.n * 16); to.c.set(s.c.subarray(j * 3, j * 3 + 3), to.n * 3); to.n++; }
       s.n = 0;
     } }
@@ -253,10 +322,10 @@ export class Crowd {
         const im = s.mesh = new THREE.InstancedMesh(part.shapes[k][0], part.mat, 0);
         im.instanceMatrix = new THREE.InstancedBufferAttribute(s.m, 16); im.instanceColor = new THREE.InstancedBufferAttribute(s.c, 3);
         im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.instanceColor.setUsage(THREE.DynamicDrawUsage);
-        im.frustumCulled = false; im.receiveShadow = true; im.castShadow = pool.like.shadow && k < 2; im.matrixAutoUpdate = false; if (pool.like.low) im.layers.set(1);
+        im.frustumCulled = false; im.receiveShadow = true; im.castShadow = false; im.matrixAutoUpdate = false; if (pool.like.low) im.layers.set(1);
         this.scene.add(im);
       }
-      const im = s.mesh; im.visible = true; im.count = s.n; im.instanceMatrix.needsUpdate = im.instanceColor.needsUpdate = true;
+      const im = s.mesh; im.visible = true; im.count = s.n; if (moved(s)) im.instanceMatrix.needsUpdate = im.instanceColor.needsUpdate = true;
     });
   }
 }

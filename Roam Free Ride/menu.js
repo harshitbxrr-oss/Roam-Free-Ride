@@ -169,13 +169,13 @@ export function createMenu(api) {
       return {
         title: "Garage", slant: true, keys: [["↑ ↓", "Car"], ["← →", "Paint"], ["Q E", "Finish"], ["Drag", "Turn"], ["Scroll", "Closer"], ["Esc", "Done"]],
         html: `<div class="g-card"><p class="g-kind">${own ? "Your own model" : "Roam Free Ride"} / ${String(api.chosen() + 1).padStart(2, "0")} of ${CARS.length}</p>
-          <h3 class="g-name">${own ? "" : `<img src="${badgeURL(c.name)}" alt="">`}${esc(c.name)}</h3><p class="g-note">${api.loading() ? "Loading this car…" : esc(c.note)}</p>
+          <h3 class="g-name">${own ? "" : `<img src="${badgeURL(c.name)}" alt="">`}${esc(c.name)}</h3><p class="g-note">${esc(c.note)}</p>
           <p class="g-mini">${facts.top} · ${facts.power === "Not published" ? "power not published" : facts.power}${facts.weight === "Not published" ? "" : " · " + facts.weight}</p>
           <dl class="g-facts"><div><dt>Top speed</dt><dd>${facts.top}</dd></div><div><dt>${facts.sprintName}</dt><dd>${facts.sprint}</dd></div><div><dt>Power</dt><dd>${facts.power}</dd></div><div><dt>Weight</dt><dd>${facts.weight}</dd></div><div><dt>Grip in corners</dt><dd>${(facts.grip * 10).toFixed(1)} / 10</dd></div></dl>
           <p class="g-paint">${PAINT_NAMES[cur] || "Paint"}</p><div class="g-colors" role="radiogroup" aria-label="Paint">${COLORS.map((h) => `<button type="button" role="radio" tabindex="-1" class="swatch${h ? "" : " swatch-own"}${api.isColorLocked(h) ? " locked" : ""}" data-c="${h || ""}" style="${h ? `--c:${h}` : ""}" aria-label="${PAINT_NAMES[h || ""] || h}" aria-checked="${(h || "") === cur}"></button>`).join("")}</div></div>
           <div class="g-list">${CARS.map((k, i) => {
             const locked = api.isCarLocked(k.model), on = i === api.chosen();
-            return `<button type="button" class="m-row g-row${on ? " on" : ""}${locked ? " locked" : ""}" data-nav data-act="car" data-arg="${i}" aria-pressed="${on}">${k.user ? icon("car") : `<img class="g-badge" src="${badgeURL(k.name)}" alt="">`}<span class="m-label">${esc(k.name)}</span><span class="m-value">${on && api.loading() ? "Loading…" : locked ? "Unlock in the Atlas" : on ? "✓" : ""}</span></button>`;
+            return `<button type="button" class="m-row g-row${on ? " on" : ""}${locked ? " locked" : ""}" data-nav data-act="car" data-arg="${i}" aria-pressed="${on}">${k.user ? icon("car") : `<img class="g-badge" src="${badgeURL(k.name)}" alt="">`}<span class="m-label">${esc(k.name)}</span><span class="m-value">${locked ? "Unlock in the Atlas" : on ? "✓" : ""}</span></button>`;
           }).join("")}</div><div class="g-foot">${goRow({ act: "go", arg: "customise", icon: "sliders", label: "Customise", more: true })}</div>`,
         first: `.g-row[data-arg="${api.chosen()}"]`,
       };

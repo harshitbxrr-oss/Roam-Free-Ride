@@ -323,3 +323,12 @@ html.input-touch .mirror-frame:not([hidden])~#hud{--under:calc(max(10px,env(safe
   .hud-trial,.mirror-frame:not([hidden])~#hud .hud-trial{left:max(16px,env(safe-area-inset-left));top:58px;transform:none;text-align:left}
   .mirror-frame:not([hidden])~#hud .hud-trial:not([hidden])~.hud-banner{top:var(--under)}
 }
+/* The photograph of one of your own cars, standing in the Garage until the car itself is ready. It moves on its own, whatever the game is busy with. */
+.car-photo{position:absolute;pointer-events:none;translate:-50% -50%;perspective:1500px;transition:opacity .35s ease}
+.car-photo.go{opacity:0}
+.car-photo img{position:absolute;inset:0;width:100%;height:100%;display:block}
+.car-photo i{position:absolute;left:18%;right:18%;top:58%;height:16%;border-radius:50%;background:radial-gradient(closest-side,rgb(0 0 0/.6),transparent)}
+.car-photo.in img{animation:car-in .8s cubic-bezier(.16,.84,.3,1) both,car-sway 7s .8s ease-in-out infinite alternate}
+@keyframes car-in{from{opacity:.45;transform:rotateY(-52deg) scale(.94)}20%{opacity:1}to{opacity:1;transform:none}}
+@keyframes car-sway{from{transform:none}to{transform:rotateY(9deg)}}
+@media (prefers-reduced-motion:reduce){.car-photo.in img{animation:none}}

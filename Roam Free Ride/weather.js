@@ -6,24 +6,25 @@ import * as THREE from "three";
    in the headlights. Two depths: a few drops close by and a dense veil further away. All of the movement is done by the graphics chip. */
 const RAIN_VERT = `
   attribute vec4 seed; uniform vec3 uOff, uSlant, uLampAt, uLampTo; uniform float uBox, uTall, uPx, uShut, uLamp, uMany, uWide; uniform mat4 uCar; uniform vec3 uCarBox;
-  varying vec2 vUv; varying float vA, vLit;
+  varying vec2 vUv; varying float vA, vLit, vDrop;
   void main() {
     vec3 box = vec3(uBox, uTall, uBox), at = mod(seed.xyz * box + uOff, box) - box * vec3(0.5, 0.36, 0.5), wp = at + modelMatrix[3].xyz;
     vec3 toEye = cameraPosition - wp; float far = length(toEye), len = length(uSlant);
     vec3 along = uSlant / max(len, 0.001), side = cross(along, toEye / max(far, 0.001)); side /= max(length(side), 0.05);
-    float px = far * uPx, w = max(uWide * (0.7 + 0.6 * seed.w), px * 1.1);
-    vec3 p = wp + along * position.y * min(len * uShut, 1.5) * (0.75 + 0.5 * seed.w) + side * position.x * w;
-    vUv = position.xy;
-    vA = pow(uWide / w, 0.5) * smoothstep(0.7, 2.6, far) * (1.0 - smoothstep(uBox * 0.34, uBox * 0.5, far)) * step(seed.w, uMany);
+    float px = far * uPx, drop = fract(seed.w * 7.31), w = max(uWide * (0.55 + 0.9 * drop * drop), px * 1.05);
+    vec3 p = wp + along * position.y * min(len * uShut, 1.5) * (0.6 + 0.7 * drop) + side * position.x * w;
+    vUv = position.xy; vDrop = seed.w;
+    vec2 q = wp.xz + uOff.xz; float sheet = sin(q.x * 0.19 + q.y * 0.07) * sin(q.y * 0.16 - q.x * 0.05 + uOff.y * 0.05);      // rain comes in sheets, thicker here and thinner there
+    vA = (0.72 + 0.55 * sheet) * (0.6 + 0.7 * drop) * pow(uWide / w, 0.5) * smoothstep(0.7, 2.6, far) * (1.0 - smoothstep(uBox * 0.34, uBox * 0.5, far)) * step(seed.w, uMany);
     vec3 c = abs((uCar * vec4(wp, 1.0)).xyz) - uCarBox; if (max(c.x, max(c.y, c.z)) < 0.0) vA = 0.0;      // none falls inside the car
     vec3 l = wp - uLampAt; float d = length(l); vLit = uLamp * smoothstep(0.86, 0.985, dot(l / max(d, 0.01), uLampTo)) / (1.0 + d * d * 0.012) * smoothstep(0.2, 1.5, d);
     gl_Position = vA < 0.004 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * viewMatrix * vec4(p, 1.0);
   }`;
 const RAIN_FRAG = `
-  uniform vec3 uLight; uniform float uAlpha; varying vec2 vUv; varying float vA, vLit;
+  uniform vec3 uLight; uniform float uAlpha; varying vec2 vUv; varying float vA, vLit, vDrop;
   void main() {
     float across = 1.0 - vUv.x * vUv.x * 4.0, ends = smoothstep(0.5, 0.12, abs(vUv.y));
-    float a = across * ends * vA * uAlpha;
+    float a = across * ends * vA * uAlpha * (0.82 + 0.18 * sin(vUv.y * 46.0 + vDrop * 40.0));      // a falling drop trembles, so its streak is never even
     gl_FragColor = vec4(uLight + vec3(1.0, 0.93, 0.8) * vLit * 5.0, a * (1.0 + vLit * 1.6));
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -58,13 +59,13 @@ const SPLASH_FRAG = `
 const SPRAY_VERT = `
   attribute vec4 spot, fling; uniform float uNow, uPx; uniform vec3 uVel; varying vec2 vUv; varying float vAge, vA, vS, vMist, vUp;
   void main() {
-    vS = fract(fling.w); vMist = 1.0 - step(1.0, fling.w); float t = uNow - spot.w; vAge = t / mix(0.32 + 0.3 * vS, 0.5 + 0.5 * vS, vMist);
+    vS = fract(fling.w); vMist = 1.0 - step(1.0, fling.w); float t = uNow - spot.w; vAge = t / mix(0.26 + 0.26 * vS, 0.25 + 0.25 * vS, vMist);
     float glide = (1.0 - exp(-3.0 * t)) / 3.0;
     vec3 v = vMist > 0.5 ? fling.xyz * exp(-3.0 * t) : fling.xyz - vec3(0.0, 9.8 * t, 0.0);
     vec3 c = spot.xyz + (vMist > 0.5 ? fling.xyz * glide : fling.xyz * t - vec3(0.0, 4.9 * t * t, 0.0));
     vec3 toEye = cameraPosition - c; float far = length(toEye); toEye /= max(far, 0.001);
     vec3 right = normalize(vec3(toEye.z, 0.0, -toEye.x)), up = cross(toEye, right); vec2 q = position.xy;
-    vec3 p; if (vMist > 0.5) { float s = 0.22 + 1.15 * pow(max(vAge, 0.0), 0.75); p = c + (right * q.x * 1.25 + up * q.y) * s; vA = smoothstep(1.2, 4.5, far); }
+    vec3 p; if (vMist > 0.5) { float s = 0.12 + 0.34 * pow(max(vAge, 0.0), 0.75); p = c + (right * q.x * 1.25 + up * q.y) * s; vA = smoothstep(1.2, 4.5, far); }
     else { vec3 slip = v - uVel; float l = length(slip); slip /= max(l, 0.01); vec3 side = cross(slip, toEye); side /= max(length(side), 0.05); float w = max(0.006 + 0.006 * vS, far * uPx * 1.1);
       p = c + slip * q.y * min(l / 60.0, 0.5) + side * q.x * w; vA = min(1.0, 0.011 / w + 0.25) * smoothstep(0.6, 2.0, far); }
     vUv = q; vUp = p.y - spot.y + 0.12;
@@ -78,7 +79,7 @@ const SPRAY_FRAG = `
     float a, t = vAge;
     if (vMist > 0.5) {
       vec2 p = vUv * 3.4 + vS * 57.0; float k = n(p) * 0.55 + n(p * 2.3 + 9.0) * 0.3 + n(p * 5.1 + 4.0) * 0.15, d = 1.0 - smoothstep(0.08, 0.5, length(vUv));
-      a = d * smoothstep(0.3, 0.75, k) * 0.36 * smoothstep(0.0, 0.08, t) * (1.0 - t) * (1.0 - t) * smoothstep(0.0, 0.3, vUp);
+      a = d * smoothstep(0.3, 0.75, k) * 0.13 * smoothstep(0.0, 0.08, t) * (1.0 - t) * (1.0 - t) * smoothstep(0.0, 0.3, vUp);
     } else a = (1.0 - vUv.x * vUv.x * 4.0) * smoothstep(0.5, 0.15, abs(vUv.y)) * 0.5 * (1.0 - t * t);
     a *= vA * uAmount; if (a < 0.003) discard;
     gl_FragColor = vec4(uLight, a);
@@ -96,11 +97,11 @@ export function makeSpray() {
   m.update = (dt, camera, high, sky, wheels, back, speed, wet) => {
     now += dt; const on = wet > 0.35 && speed > 5 && dt > 0;
     if (on) {
-      last = now; const k = Math.min(1, speed / 32); u.uAmount.value = Math.min(1, wet * 1.3) * (0.35 + 0.65 * k); owed = Math.min(60, owed + dt * (90 + 420 * k));
+      last = now; const k = Math.min(1, speed / 32); u.uAmount.value = Math.min(1, wet * 1.3) * (0.35 + 0.65 * k); owed = Math.min(60, owed + dt * (70 + 300 * k));
       for (; owed >= 1; owed--) {
-        const p = wheels[next % wheels.length], i = next * 4, mist = Math.random() < 0.42, r = Math.random, along = r() * speed * dt, f = -speed * (mist ? 0.3 + 0.35 * r() : 0.25 + 0.4 * r());
+        const p = wheels[next % wheels.length], i = next * 4, mist = Math.random() < 0.1, r = Math.random, along = r() * speed * dt, f = -speed * (mist ? 0.3 + 0.35 * r() : 0.25 + 0.4 * r());
         spot.array[i] = p.x + (r() - 0.5) * 0.26 + back.x * along; spot.array[i + 1] = p.y + 0.04 + r() * 0.12; spot.array[i + 2] = p.z + (r() - 0.5) * 0.26 + back.z * along; spot.array[i + 3] = now - r() * dt;
-        fling.array[i] = back.x * f + (r() - 0.5) * (mist ? 1.6 : 3) * (0.5 + k); fling.array[i + 1] = (mist ? 0.5 + 1.5 * r() : 0.8 + 2.6 * r()) * (0.4 + 0.8 * k); fling.array[i + 2] = back.z * f + (r() - 0.5) * (mist ? 1.6 : 3) * (0.5 + k); fling.array[i + 3] = r() * 0.999 + (mist ? 0 : 1);
+        fling.array[i] = back.x * f + (r() - 0.5) * (mist ? 1.6 : 3) * (0.5 + k); fling.array[i + 1] = (mist ? 0.2 + 0.6 * r() : 0.6 + 2.0 * r()) * (0.4 + 0.8 * k); fling.array[i + 2] = back.z * f + (r() - 0.5) * (mist ? 1.6 : 3) * (0.5 + k); fling.array[i + 3] = r() * 0.999 + (mist ? 0 : 1);
         next = (next + 1) % N;
       }
       spot.needsUpdate = fling.needsUpdate = true; u.uVel.value.copy(back).multiplyScalar(-speed);

@@ -34,6 +34,65 @@ export function makeBeams(length, shadows, lampY = 0.7, lampZ = -length / 2, lam
   tail.position.set(0, 0.1, length / 2 + 0.9); tail.scale.set(4.6, 1, 4.2); tail.renderOrder = 1; tail.userData.lamp = true;      // a red pool on the road behind
   return { beam, tail };
 }
+/** The red lamps at the back, each where it really is on this car (found from the parts that light up): a glow laid over every one of them. mats: those parts'
+    surfaces; or places: [x, y, half width, half height] by hand. Returns what setTail needs. */
+/** ring: for a car whose tail lamp is a thin line that its model leaves out: points around the right-hand one. */
+export function makeTail(body, size, mats, ring, bedded) {
+  body.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(body.matrixWorld).invert(), m = new THREE.Matrix4(), v = new THREE.Vector3(), C = 0.055, cells = new Map(), all = new THREE.Group(); all.userData.lamp = true;
+  body.traverse((o) => {
+    if (!o.isMesh || o.userData.lamp) return; const list = [].concat(o.material); if (!list.some((x) => mats.includes(x))) return;
+    const p = o.geometry.attributes.position, ix = o.geometry.index, n = (ix || p).count, parts = Array.isArray(o.material) && o.geometry.groups.length ? o.geometry.groups.filter((g) => mats.includes(o.material[g.materialIndex])) : [{ start: 0, count: n }]; m.multiplyMatrices(inv, o.matrixWorld);
+    for (const g of parts) for (let t = g.start; t + 2 < Math.min(n, g.start + g.count); t += 3) { const q = [0, 1, 2].map((e) => new THREE.Vector3().fromBufferAttribute(p, ix ? ix.getX(t + e) : t + e).applyMatrix4(m)); if ((q[0].z + q[1].z + q[2].z) / 3 < size.z * 0.27) continue;
+      const face = bedded && q[1].clone().sub(q[0]).cross(q[2].clone().sub(q[0]));
+      const long = Math.max(q[0].distanceTo(q[1]), q[1].distanceTo(q[2]), q[2].distanceTo(q[0])), k = Math.min(24, Math.ceil(long / C)); for (let a = 0; a <= k; a++) for (let b = 0; b <= k - a; b++) { v.set(0, 0, 0).addScaledVector(q[0], (k - a - b) / k).addScaledVector(q[1], a / k).addScaledVector(q[2], b / k); const key = Math.floor(v.x / C) + "," + Math.floor(v.y / C); const c = cells.get(key) || { x: 0, y: 0, z: -9, n: 0, out: bedded && new THREE.Vector3() }; if (face && face.z > 0) c.out.add(face); c.x += v.x; c.y += v.y; c.n++; c.z = Math.max(c.z, v.z); cells.set(key, c); } }
+  });
+  const kit = glowKit(), near = tailMat || (tailMat = tailGlow(kit.rear.map)); let spots = [...cells.values()].map((c) => ({ x: c.x / c.n, y: c.y / c.n, z: c.z, out: c.out }));
+  if (ring) spots = ring.flatMap(([x, y, z], i) => { const [X, Y, Z] = ring[(i + 1) % ring.length], n = Math.max(1, Math.round(Math.hypot(X - x, Y - y) / 0.03)); return Array.from({ length: n }, (_, k) => k / n).flatMap((t) => [1, -1].map((s) => ({ x: s * (x + (X - x) * t), y: y + (Y - y) * t, z: z + (Z - z) * t }))); });
+  if (!spots.length) return null;
+  if (bedded) lampBed(body, mats, inv, spots.filter((q) => q.y < size.y * 0.72 && q.out.lengthSq()));
+  const back = Math.max(...spots.map((q) => q.z)); spots = spots.filter((q) => q.z > back - 0.75 && q.y > 0.2);
+  const im = new THREE.InstancedMesh(kit.up, near, spots.length), w = new THREE.Matrix4(); spots.forEach((q, i) => im.setMatrixAt(i, w.makeScale(ring ? 0.12 : 0.2, ring ? 0.1 : 0.17, 1).setPosition(q.x, q.y, q.z + 0.03)));      // many small glows, side by side: together they take the shape of the lamp
+  im.renderOrder = 4; im.frustumCulled = false; im.visible = false; im.userData.lamp = true; all.add(im); body.add(all); return { im, near, many: spots.length };
+}
+/** Some lamps sit straight on the paint. This puts the black tray of a real lamp behind them, following the bodywork, so that they glow red on any colour of paint. */
+let bedMat = null;
+function lampBed(body, mats, inv, spots) {
+  if (!spots.length) return;
+  const at = [], ix = [], PAD = 0.045, ROWS = 6, near = (x, y) => {                  // where the bodywork is at this point
+    let z = -9; for (const [p, q, r, d] of skin) { const s = ((q.y - r.y) * (x - r.x) + (r.x - q.x) * (y - r.y)) / d, t = ((r.y - p.y) * (x - r.x) + (p.x - r.x) * (y - r.y)) / d; if (s >= -1e-4 && t >= -1e-4 && s + t <= 1.0001) z = Math.max(z, s * p.z + t * q.z + (1 - s - t) * r.z); }
+    if (z < 0) { const c = spots.reduce((m, q) => (Math.hypot(q.x - x, q.y - y) < Math.hypot(m.x - x, m.y - y) ? q : m)); z = c.z - 0.008; } return z + 0.0045;
+  };
+  const skin = [], M = new THREE.Matrix4(), box = [Math.min(...spots.map((q) => q.x)) - 0.1, Math.max(...spots.map((q) => q.x)) + 0.1, Math.min(...spots.map((q) => q.y)) - 0.1, Math.max(...spots.map((q) => q.y)) + 0.1, Math.min(...spots.map((q) => q.z)) - 0.25];
+  body.traverse((o) => {                                    // the painted metal around the lamps
+    if (!o.isMesh || o.userData.lamp || [].concat(o.material).some((m) => mats.includes(m) || m.transparent)) return;
+    const p = o.geometry.attributes.position, ids = o.geometry.index, n = (ids || p).count; M.multiplyMatrices(inv, o.matrixWorld);
+    for (let t = 0; t + 2 < n; t += 3) {
+      const q = [0, 1, 2].map((e) => new THREE.Vector3().fromBufferAttribute(p, ids ? ids.getX(t + e) : t + e).applyMatrix4(M)), xs = q.map((v) => v.x), ys = q.map((v) => v.y);
+      if (Math.max(q[0].z, q[1].z, q[2].z) < box[4] || Math.max(...xs) < box[0] || Math.min(...xs) > box[1] || Math.max(...ys) < box[2] || Math.min(...ys) > box[3]) continue;
+      const d = (q[1].y - q[2].y) * (q[0].x - q[2].x) + (q[2].x - q[1].x) * (q[0].y - q[2].y); if (Math.abs(d) > 1e-9) skin.push([...q, d]);
+    }
+  });
+  spots.forEach((q) => q.out.normalize()); spots = spots.filter((q) => q.out.z > 0.4).sort((p, q) => p.x - q.x);
+  const sets = []; for (const q of spots) { const last = sets.at(-1); if (last && q.x - last.at(-1).x < 0.25) last.push(q); else sets.push([q]); }      // left and right, or one across
+  for (const set of sets) {
+    const x0 = set[0].x - PAD, x1 = set.at(-1).x + PAD, cols = Math.max(12, Math.round((x1 - x0) / 0.02)), first = at.length / 3;
+    const edge = Array.from({ length: cols + 1 }, (_, i) => { const x = x0 + (x1 - x0) * i / cols, close = set.filter((q) => Math.abs(q.x - x) < 0.11), l = close.length ? close : [i < cols / 2 ? set[0] : set.at(-1)]; return [Math.min(...l.map((q) => q.y)) - PAD, Math.max(...l.map((q) => q.y)) + PAD]; });
+    for (let i = 0; i <= cols; i++) {
+      const x = x0 + (x1 - x0) * i / cols, l = edge.slice(Math.max(0, i - 4), i + 5), lo = l.reduce((t, e) => t + e[0], 0) / l.length, hi = l.reduce((t, e) => t + e[1], 0) / l.length, e = Math.max(0, Math.min(1, Math.min(x - x0, x1 - x) / 0.04)), r = 0.04 * (1 - Math.sqrt(1 - (1 - e) ** 2));      // rounded corners
+      for (let j = 0; j <= ROWS; j++) { const y = lo + r + (hi - lo - 2 * r) * j / ROWS, z = near(x, y); at.push(x, y, z); if (i < cols && j < ROWS) { const p = first + i * (ROWS + 1) + j, q = p + ROWS + 1; ix.push(p, q, p + 1, q, q + 1, p + 1); } }
+    }
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(at, 3)); g.setIndex(ix); g.computeVertexNormals();
+  body.add(new THREE.Mesh(g, bedMat ||= new THREE.MeshStandardMaterial({ name: "Lamp tray", color: 0x060607, roughness: 0.35, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 })));
+}
+let tailMat = null;
+function tailGlow(map) {
+  const m = added(map, new THREE.Color(1.9, 0.05, 0.02)); m.polygonOffset = false; m.onBeforeCompile = (s) => { s.vertexShader = NEARER.replace("0.3 /", "0.12 /") + s.vertexShader.replace("#include <project_vertex>", "#include <project_vertex>\ngl_Position.z = nearer(mvPosition);"); }; return m;
+}
+/** on: how strongly they shine, 0 to 1. */
+export function setTail(t, on) { if (!t) return; t.im.visible = on > 0.01; if (t.im.visible) t.near.opacity = on; }
+
 /** Every frame. head: false, "low" or "high"; dark: 0 by day to 1 at night. */
 export function setBeams(u, head, braking, dark) {
   if (u.rays) setRays(u.rays, head, dark);

@@ -32,6 +32,8 @@
 !/Roam Free Ride/net.js
 !/Roam Free Ride/effects.js
 !/Roam Free Ride/weather.js
+!/Roam Free Ride/mountains.js
+!/Roam Free Ride/preview.js
 !/Roam Free Ride/scenery.js
 !/Roam Free Ride/boom.js
 !/Roam Free Ride/gloves.js
@@ -58,6 +60,7 @@
 !/Roam Free Ride/models/packed/
 !/Roam Free Ride/models/animals/
 !/Roam Free Ride/models/my-cars/
+!/Roam Free Ride/models/preview/
 !/Roam Free Ride/models/cars-real/
 !/Roam Free Ride/models/cars-premium/
 !/Roam Free Ride/models/cars-crafted/
@@ -70,6 +73,13 @@
 !/Roam Free Ride/models/my-cars/shared.json
 !/Roam Free Ride/models/my-cars/mclaren-620r-250-followers/
 !/Roam Free Ride/models/my-cars/shelby-cobra-daytona-coupe-200-followers/
+
+# the small stand-ins the Garage shows at once; those of your own cars stay here, except the two shared ones
+/Roam Free Ride/models/preview/*
+!/Roam Free Ride/models/preview/*.rfp
+!/Roam Free Ride/models/preview/photos.json
+!/Roam Free Ride/models/preview/own-mclaren-620r-250-followers.webp
+!/Roam Free Ride/models/preview/own-shelby-cobra-daytona-coupe-200-followers.webp
 
 # cars: only the four in the game, plus their lighter traffic copies
 /Roam Free Ride/models/cars-real/*

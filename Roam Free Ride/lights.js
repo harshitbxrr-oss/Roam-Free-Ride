@@ -44,12 +44,14 @@ export function setBeams(u, head, braking, dark) {
   if (u.tail) { const k = (braking ? 0.75 : head ? 0.2 : 0) * (0.15 + 0.85 * dark); u.tail.material.opacity = k; u.tail.visible = k > 0.01; }
 }
 
+/** The same lamp on the other side of the car. */
+export const otherSide = (p) => Object.assign(p.clone(), { x: -p.x, r: p.r, more: (p.more || []).map(otherSide) });
 /** The bulb inside each headlamp, left and right, in the car's own space (the car faces -z), found from the parts that light up. Those parts
     are sorted into separate lamps (a light strip in the bumper is not part of the headlamp above it); the main lamp's middle is where the bulb
-    is, a little behind its lens. r: how large that lamp is. */
+    is, a little behind its lens. r: how large that lamp is; more: the bulbs next to it, where a car has two or three headlamps on each side. */
 export function lampPlaces(body, size, mats) {
   body.updateMatrixWorld(true);
-  const inv = new THREE.Matrix4().copy(body.matrixWorld).invert(), m = new THREE.Matrix4(), v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()], sides = [[], []], C = 0.035;
+  const inv = new THREE.Matrix4().copy(body.matrixWorld).invert(), m = new THREE.Matrix4(), v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()], sides = [[], []];
   body.traverse((o) => {
     if (!o.isMesh || o.userData.lamp) return;
     const list = [].concat(o.material); if (!list.some((x) => mats.includes(x))) return;
@@ -62,24 +64,40 @@ export function lampPlaces(body, size, mats) {
       sides[x > 0 ? 1 : 0].push({ bulb: /projector|bulb/i.test((list[g.materialIndex] || list[0]).name), v: v.map((q) => q.toArray()) });
     }
   });
+  const mid = (q) => [(q.lo[0] + q.hi[0]) / 2, (q.lo[1] + q.hi[1]) / 2], apart = (some, least) => {      // the round ones, one for each place, all of about one size
+    const kept = [];
+    for (const q of some) { const s = Math.max(q.w, q.h); if (Math.min(q.w, q.h) < s * 0.62 || s < Math.max(0.03, least * 0.4)) continue; if (kept.every((o) => Math.hypot(mid(o)[0] - mid(q)[0], mid(o)[1] - mid(q)[1]) > Math.max(o.w, o.h, s) * 0.7) && (!kept.length || s > Math.max(kept[0].w, kept[0].h) * 0.6)) kept.push(q); }
+    return kept;
+  };
   const found = sides.map((tris) => {
-    const lamps = (some) => {
+    const lamps = (some, C = 0.035) => {
       const up = new Map(), root = (k) => { while (up.get(k) !== k) k = up.get(k); return k; }, key = (q) => q.map((n) => Math.floor(n / C)).join();
       for (const t of some) { const k = t.v.map(key); for (const q of k) if (!up.has(q)) up.set(q, q); up.set(root(k[0]), root(k[1])); up.set(root(k[1]), root(k[2])); t.k = k[0]; }
       for (const k of [...up.keys()]) { const [x, y, z] = k.split(",").map(Number); for (let i = 0; i < 27; i++) { const n = [x + i % 3 - 1, y + Math.floor(i / 3) % 3 - 1, z + Math.floor(i / 9) - 1].join(); if (up.has(n)) up.set(root(n), root(k)); } }
       const out = new Map();
-      for (const t of some) { const r = root(t.k), l = out.get(r) || { lo: [9, 9, 9], hi: [-9, -9, -9], v: [] }; for (const q of t.v) { l.v.push(q); q.forEach((n, i) => { l.lo[i] = Math.min(l.lo[i], n); l.hi[i] = Math.max(l.hi[i], n); }); } out.set(r, l); }
+      for (const t of some) { const r = root(t.k), l = out.get(r) || { lo: [9, 9, 9], hi: [-9, -9, -9], v: [], t: [] }; l.t.push(t); for (const q of t.v) { l.v.push(q); q.forEach((n, i) => { l.lo[i] = Math.min(l.lo[i], n); l.hi[i] = Math.max(l.hi[i], n); }); } out.set(r, l); }
       for (const l of out.values()) { l.w = l.hi[0] - l.lo[0]; l.h = l.hi[1] - l.lo[1]; l.y = (l.lo[1] + l.hi[1]) / 2; l.score = Math.min(l.w, 0.3) * Math.min(l.h, 0.3) * (0.4 + l.y / size.y); }
-      return [...out.values()].sort((p, q) => q.score - p.score)[0];
+      return [...out.values()].sort((p, q) => q.score - p.score);
     };
-    const bulbs = tris.filter((t) => t.bulb), own = bulbs.length ? lamps(bulbs) : null, l = own && Math.min(own.w, own.h) > 0.03 ? own : tris.length ? lamps(tris) : null;
+    const bulbs = tris.filter((t) => t.bulb), own = bulbs.length ? lamps(bulbs) : [], every = own[0] && Math.min(own[0].w, own[0].h) > 0.03 ? own : tris.length ? lamps(tris) : [], l = every[0];
     if (!l) return null;
+    const middle = (l) => {
     const x = (l.lo[0] + l.hi[0]) / 2, y = l.y; let z = 9;
     for (const q of l.v) if (Math.hypot(q[0] - x, q[1] - y) < Math.max(0.06, Math.min(l.w, l.h) * 0.6)) z = Math.min(z, q[2]);      // the front of the lamp there
     const at = new THREE.Vector3(x, y, (z > 8 ? (l.lo[2] + l.hi[2]) / 2 : z) + 0.05); at.r = Math.min(0.13, Math.max(0.05, Math.min(l.w, l.h) / 2)); at.score = l.score; return at;
+    };
+    // several headlamps side by side (or one above the other): the others are about as large and as round as the first
+    // (lamps that nearly touch were taken for one: looked at more closely, they come apart)
+    const set = new Set(l.t), fine = (l.w > l.h * 1.5 || l.h > l.w * 1.5) ? [bulbs.filter((t) => set.has(t)), l.t].map((some) => apart(some.length ? lamps(some, 0.011) : [], Math.min(l.w, l.h))).find((some) => some.length > 1) : null;
+    if (fine) { const [first, ...rest] = fine.slice(0, 3).map(middle); first.more = rest; first.score = l.score; first.every = fine.map((q) => [(q.lo[0] + q.hi[0]) / 2, q.y, q.w, q.h, q.score]); return first; }
+    const at = middle(l), size1 = Math.max(l.w, l.h), roundish = (q) => Math.max(q.w, q.h) < Math.min(q.w, q.h) * 2.1;
+    at.every = every.slice(0, 5).map((q) => [(q.lo[0] + q.hi[0]) / 2, q.y, q.w, q.h, q.score]);
+    at.more = !roundish(l) ? [] : every.slice(1).filter((q) => { const s2 = Math.max(q.w, q.h) / size1, dx = Math.abs(q.lo[0] + q.hi[0] - l.lo[0] - l.hi[0]) / 2, dy = Math.abs(q.y - l.y); return roundish(q) && s2 > 0.6 && s2 < 1.6 && Math.hypot(dx, dy) > size1 * 0.8 && dx < 0.45 && dy < 0.3 && q.lo[0] * l.lo[0] > 0; });
+    at.more = at.more.slice(0, 2).map(middle);
+    return at;
   });
   const [l, r] = found;                                                        // the two lamps of a car are alike
-  if (l && r && Math.hypot(l.x + r.x, l.y - r.y, l.z - r.z) > 0.06) { const good = l.score > r.score ? l : r, other = good === l ? r : l; other.set(-good.x, good.y, good.z); other.r = good.r; }
+  if (l && r && Math.hypot(l.x + r.x, l.y - r.y, l.z - r.z) > 0.06) { const good = l.score > r.score ? l : r, other = good === l ? r : l; other.set(-good.x, good.y, good.z); other.r = good.r; other.more = good.more.map(otherSide); }
   return found;
 }
 /* What makes the beam visibly come out of the lamps: a bright glow on each lens, faint rays through the air, and light on the road that
@@ -109,13 +127,18 @@ function rayKit() {
   return ray;
 }
 const starSize = (p) => 0.25 + (p.r || 0.08) * 3;                              // the glow fills the lamp and no more
+/** The same where several bulbs sit together: small enough that each is seen as a light of its own. */
+const starAmong = (p, all) => all.reduce((s, q) => (q === p ? s : Math.min(s, Math.max(0.11, p.distanceTo(q) * 2.1))), starSize(p));
 export function makeRays(body, places) {
   const k = rayKit(), all = new THREE.Group();
   for (const p of places) {
-    const s = new THREE.Sprite(k.star); s.position.copy(p); s.scale.setScalar(starSize(p));
-    const c = new THREE.Mesh(k.cone, k.air); c.position.copy(p);
-    const road = new THREE.Mesh(glowKit().flat, k.road); road.position.set(p.x, 0.085, p.z - 7.6); road.scale.set(4.6, 1, 16);
-    c.renderOrder = 3; s.renderOrder = 4; road.renderOrder = 1; all.add(s, c, road);
+    const lamps = [p, ...(p.more || [])], x = lamps.reduce((s, q) => s + q.x, 0) / lamps.length;
+    for (const [i, q] of lamps.entries()) {
+      const s = new THREE.Sprite(k.star); s.position.copy(q); s.scale.setScalar(starAmong(q, lamps)); s.renderOrder = 4; all.add(s); if (i > 1) continue;      // (two shafts of light a side are enough: the rest would lie on top of them)
+      const c = new THREE.Mesh(k.cone, k.air); c.position.copy(q); c.renderOrder = 3; all.add(c);
+    }
+    const road = new THREE.Mesh(glowKit().flat, k.road); road.position.set(x, 0.085, p.z - 7.6); road.scale.set(4.6, 1, 16);
+    road.renderOrder = 1; all.add(road);
   }
   all.traverse((o) => { o.userData.lamp = true; }); body.add(all); return all;
 }
@@ -148,12 +171,14 @@ export function carGlow(g, size, places) {
   const k = glowKit(), add = (geo, mat, x, y, z, sx, sy, sz, turn = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.scale.set(sx, sy, sz); m.rotation.y = turn; m.renderOrder = 2; m.userData.lamp = m.userData.glow = true; g.add(m); return m; };
   const r = rayKit(), thrown = [], air = [];
   for (const p of places) {                                  // from inside each lamp: its glow, the light through the air, and the light on the road
-    const s = new THREE.Sprite(r.starCars); s.position.copy(p); s.scale.setScalar(starSize(p)); s.renderOrder = 4; s.userData.lamp = s.userData.glow = true; g.add(s);
-    const c = add(r.cone, r.airCars, p.x, p.y, p.z, 1, 1, 1); c.renderOrder = 3; air.push(c);
+    const near = [p, ...(p.more || [])]; for (const [i, q] of near.entries()) {
+    const s = new THREE.Sprite(r.starCars); s.position.copy(q); s.scale.setScalar(starAmong(q, near)); s.renderOrder = 4; s.userData.lamp = s.userData.glow = true; g.add(s); if (i > 1) continue;
+    const c = add(r.cone, r.airCars, q.x, q.y, q.z, 1, 1, 1); c.renderOrder = 3; air.push(c);
+    }
     thrown.push(add(k.flat, k.beam, p.x, 0.08, p.z - 10.7, 6, 1, 22));
   }
   for (const s of [-1, 1]) { add(k.up, k.rear, s * size.x * 0.34, size.y * 0.56, size.z / 2 + 0.06, 0.5, 0.34, 1); }
-  return (room) => { const l = Math.min(22, Math.max(1, room)); places.forEach((p, i) => { thrown[i].scale.z = l; thrown[i].position.z = p.z + 0.3 - l / 2; air[i].scale.z = Math.min(1, l / 8); }); };      // the light stops at whatever is in front of the car
+  return (room) => { const l = Math.min(22, Math.max(1, room)); places.forEach((p, i) => { thrown[i].scale.z = l; thrown[i].position.z = p.z + 0.3 - l / 2; }); for (const c of air) c.scale.z = Math.min(1, l / 8); };      // the light stops at whatever is in front of the car
 }
 /** How strongly the pools show: 0 by day to 1 at night. cars: the same for the other cars' lamps. */
 export function setGlow(dark, cars) {

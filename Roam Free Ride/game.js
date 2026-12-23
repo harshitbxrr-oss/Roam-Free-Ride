@@ -52,9 +52,10 @@ import { CRAFTED, isCrafted, craftedFile, craftedPlate } from "./crafted.js";
 }
 import { fitWheel, moveWheel } from "./steering.js";
 import { boom, prepareBoom } from "./boom.js";
-import { makeBeams, setBeams, lampPlaces, makeRays, streetPools, carGlow, setGlow } from "./lights.js";
+import { makeBeams, setBeams, lampPlaces, otherSide, makeRays, streetPools, carGlow, setGlow } from "./lights.js";
 import { createJourney } from "./journey.js";
 import { Picture, AirPass, scatterSky, livingWater, waterSheet, waterU, roomU, peelingPaint, tileColours, roomsBehind, sway, fireflies } from "./effects.js";
+import { makeRain, makeSpray, makeClouds } from "./weather.js";
 import { blackTyres, FINISHES, BARE_FIBRE, isFinish, finishCopy, finishShader } from "./finish.js";
 import { createRace, place } from "./race.js";
 import { createNet, cleanName, cleanCode } from "./net.js";
@@ -1028,11 +1029,14 @@ function roadLamps(model) {
   };
   model.traverse((o) => { if (o.isMesh) o.material = Array.isArray(o.material) ? o.material.map(own) : own(o.material); });
 }
-/* Cars whose lit parts don't tell where the main bulb is (it is under a flap, or the lit part is a day light): how far to the side, how high. */
-const BULBS = { Seabreeze: [0.72, 0.575], Nimbus: [0.62, 0.69], "Corvette Sting Ray 427": [0.5, 0.62], "Lamborghini Terzo Millennio": [0.74, 0.35], "Pagani Huayra BC": [0.79, 0.69] };
+/* Cars whose lit parts don't tell where the main bulb is (it is under a flap, or the lit part is a day light): how far to the side, how high,
+   and the same for each further lamp where there are several on each side. */
+const BULBS = { Seabreeze: [0.72, 0.575], Nimbus: [0.62, 0.69], "Corvette Sting Ray 427": [0.5, 0.62], "Lamborghini Terzo Millennio": [0.74, 0.35], "Pagani Huayra BC": [0.765, 0.695, 0.615, 0.59, 0.64, 0.675, 0.745, 0.61],
+  Cobra: [0.69, 0.638, 0.6, 0.63], Phoenix: [0.69, 0.642, 0.6, 0.638], Orion: [0.657, 0.66, 0.56, 0.653], Titan: [0.728, 0.883, 0.597, 0.883, 0.664, 0.883], Behemoth: [0.8, 0.662, 0.653, 0.58, 0.735, 0.622],
+  Hammerhead: [0.825, 0.687, 0.67, 0.655, 0.763, 0.67], "Bugatti Veyron 16.4": [0.657, 0.59, 0.52, 0.585], "Pagani Zonda R": [0.737, 0.59, 0.637, 0.567], "Corvette C1": [0.77, 0.73, 0.597, 0.73], "Buick GSX": [0.835, 0.63, 0.618, 0.63] };
 /** Where another car's two headlamps are: its lamp parts, or else the front of the car at the usual height. */
 function roadPlaces(g, model, size) {
-  const [l, r] = lampPlaces(g, size, [...roadLit.values()].filter((m) => /^(LED|Projector_Glass|Bulb)$/.test(m.name))), flip = (p) => p && Object.assign(p.clone(), { x: -p.x, r: p.r });
+  const [l, r] = lampPlaces(g, size, [...roadLit.values()].filter((m) => /^(LED|Projector_Glass|Bulb)$/.test(m.name))), flip = (p) => p && otherSide(p);
   return [l || flip(r), r || flip(l)].map((p, i) => {
     if (p) return p;
     const x = (i ? 1 : -1) * size.x * 0.34, y = size.y * 0.47, s = lampSpot(model, -x, y, 1);
@@ -1366,14 +1370,14 @@ function buildPlayerCar(spec) {
   // the light starts at this car's own headlamps
   const shine = spec.own ? lampParts.filter((l) => l.kind === "head").map((l) => l.m) : headMats.filter((m) => m.userData.head);
   const places = lampPlaces(body, size, shine), [pl, pr] = places;
-  if (!pl !== !pr) { const p = (pl || pr).clone(); p.x *= -1; places[pl ? 1 : 0] = p; }
+  if (!pl !== !pr) places[pl ? 1 : 0] = otherSide(pl || pr);
   if (!pl && !pr) { const l = extra.filter((x) => x.kind === "head"); if (l.length) l.forEach((x, i) => { places[i] = x.l.position.clone(); }); else [-1, 1].forEach((s, i) => { places[i] = new THREE.Vector3(s * size.x * 0.34, size.y * 0.5, -size.z / 2 - 0.02); }); }
-  if (spec.own) for (const p of places) {                  // lamps set deep behind a cover: the light shows at the cover, not inside the bodywork
+  if (spec.own) for (const p of places.flatMap((p) => [p, ...(p?.more || [])])) {                  // lamps set deep behind a cover: the light shows at the cover, not inside the bodywork
     const s = p && lampSpot(model, -p.x, p.y, 1);      // (at most 8 cm behind the cover)
     if (s) p.z = Math.max(p.z - 0.5, Math.min(p.z, -s.z + 0.08));
   }
   const known = BULBS[spec.name];
-  if (known) [-1, 1].forEach((side, i) => { const s = lampSpot(model, -side * known[0], known[1], 1); if (s) places[i] = new THREE.Vector3(side * known[0], known[1], -s.z + 0.05); });
+  if (known) [-1, 1].forEach((side, i) => { const at = (x, y) => { const s = lampSpot(model, -side * x, y, 1); return s && Object.assign(new THREE.Vector3(side * x, y, -s.z + 0.05), { r: known.length > 4 ? 0.045 : known.length > 2 ? 0.065 : 0.08 }); }, p = at(known[0], known[1]); if (!p) return; places[i] = p; p.more = []; for (let k = 2; k < known.length; k += 2) { const q = at(known[k], known[k + 1]); if (q) p.more.push(q); } });
   const lit = places.filter(Boolean), rays = makeRays(body, lit), { beam, tail } = makeBeams(size.z, !LOW_MEM && settings.quality === "ultra", lit.reduce((s, p) => s + p.y, 0) / lit.length, Math.min(...lit.map((p) => p.z)), lit.reduce((s, p) => s + Math.abs(p.x), 0) / lit.length);
   body.add(beam, beam.target, tail);
   g.userData = { mirrors, cluster, eye, wipers, openings, lampParts, extra, wipe: 0, beam, tail, rays, places: lit, blinkers, headMats, body, wheels: model.userData.wheels, wheelR: model.userData.wheelR, steeringWheel, spec, paint, brakeMats,
@@ -1727,7 +1731,11 @@ function initWorldMaterials() {
     sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vRoad;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvRoad = (modelMatrix * vec4(position, 1.0)).xyz;");
     sh.fragmentShader = sh.fragmentShader
       .replace("#include <common>", `#include <common>
-        uniform sampler2D uRefl, uMarks; uniform mat4 uReflM; uniform float uReflOn, uWater; varying vec3 vRoad;
+        uniform sampler2D uRefl, uMarks; uniform mat4 uReflM; uniform float uReflOn, uWater, uRain, uNow; varying vec3 vRoad;
+        vec2 rings(vec2 p, float s) {                                             // rings spreading where drops hit the water
+          vec2 c = floor(p), f = fract(p) - 0.5; float h = fract(sin(dot(c, vec2(127.1, 311.7)) + s) * 43758.5), t = fract(uNow * (1.1 + h * 0.7) + h * 9.0);
+          vec2 q = f - (vec2(h, fract(h * 57.3)) - 0.5) * 0.5; float l = length(q), w = l - t * 0.42;
+          return q / max(l, 0.01) * sin(clamp(w * 48.0, -6.283, 6.283)) * smoothstep(0.12, 0.0, abs(w)) * (1.0 - t) * smoothstep(0.5, 0.36, max(abs(f.x), abs(f.y))); }
         float rh(float n) { return fract(sin(n * 91.345) * 47453.21); }`)
       .replace("#include <map_fragment>", `#include <map_fragment>
         float lat = vMapUv.x * 5.0, along = vMapUv.y * 5.0, al = abs(lat);
@@ -1754,10 +1762,11 @@ function initWorldMaterials() {
       .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\n        vec3 bumpy = normal; normal = normalize(mix(normal, nonPerturbedNormal, puddle * 0.97));")
       .replace("#include <opaque_fragment>", `{
           vec4 mp = uReflM * vec4(vRoad, 1.0); vec2 muv = mp.xy / max(mp.w, 0.001) + (bumpy - nonPerturbedNormal).xy * vec2(0.012, 0.03) * (0.15 + damp) * (1.0 - 0.88 * puddle);
+          if (uRain > 0.01 && puddle > 0.01 && length(vViewPosition) < 34.0) muv += (rings(vRoad.xz * 3.1, 1.0) + rings(vRoad.xz * 4.7 + 0.37, 5.0) + 0.7 * rings(vRoad.zx * 7.3 + 0.7, 9.0)) * vec2(0.016, 0.04) * uRain * puddle * (1.0 - smoothstep(14.0, 34.0, length(vViewPosition)));
           float facing = 1.0 - clamp(dot(normalize(vViewPosition), nonPerturbedNormal), 0.0, 1.0), away = length(vViewPosition);
           float show = 0.1 + 0.9 * pow(facing, 2.4);
           float amount = uReflOn * step(0.0, mp.w) * show * (puddle * 0.95 + (damp - damp * puddle) * 0.3) * (1.0 - 0.75 * smoothstep(45.0, 150.0, away));
-          vec3 mirrored = textureLod(uRefl, clamp(muv, 0.002, 0.998), mix(3.2, 0.0, puddle)).rgb;
+          vec3 mirrored = textureLod(uRefl, clamp(muv, 0.002, 0.998), mix(3.2, 1.3 * uRain, puddle)).rgb;
           if (amount > 0.0) outgoingLight = mix(outgoingLight, clamp(mirrored, 0.0, 30.0), clamp(amount, 0.0, 1.0));
           outgoingLight = min(outgoingLight, vec3(24.0));          // the sun's glint in still water would be brighter than the picture can hold
         }
@@ -2106,7 +2115,7 @@ function ribbon(z0, z1, a, b, lift, keep, step = 2) {
 // too low beside the road to show in a puddle: left out of the mirrored picture, which saves about half its work
 const LEANS = new Set(["rock", "boulder", "log", "stump"]), leanQ = new THREE.Quaternion(), leanV = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
 const LOW_LYING = new Set(["rock", "boulder", "log", "fern", "wildflower", "moss", "succulent", "stump", "shrub2", "sapling"]);
-const wetRoad = { show: 0, rt: null, cam: null, turn: 0, u: { uRefl: { value: null }, uReflM: { value: new THREE.Matrix4() }, uReflOn: { value: 0 }, uWater: { value: 0 }, uMarks: { value: null } } };
+const wetRoad = { show: 0, rt: null, cam: null, turn: 0, u: { uRefl: { value: null }, uReflM: { value: new THREE.Matrix4() }, uReflOn: { value: 0 }, uWater: { value: 0 }, uMarks: { value: null }, uRain: { value: 0 }, uNow: { value: 0 } } };
 const mirrorsRoad = () => inspect.on || settings.reflections && !LOW_MEM && (settings.quality === "high" || settings.quality === "ultra");
 /** One tiling picture holding everything uneven about the road: hollows where water stays (red), cracks (green) and stains (blue). */
 function roadMarks() {
@@ -2169,10 +2178,10 @@ function updateWetRoad() {
   clipV.multiplyScalar(2 / clipV.dot(qV));
   e[2] = clipV.x; e[6] = clipV.y; e[10] = clipV.z + 1; e[14] = clipV.w;
   c.projectionMatrixInverse.copy(c.projectionMatrix).invert();
-  const auto = renderer.shadowMap.autoUpdate, was = renderer.getRenderTarget(), roads = [];
+  const auto = renderer.shadowMap.autoUpdate, was = renderer.getRenderTarget(), roads = [], rains = rainFx?.visible; if (rains) rainFx.visible = false;      // (falling drops are too fine to show in it)
   scene.traverse((o) => { if (o.userData.roadFlat && o.visible) { o.visible = false; roads.push(o); } }); updateCrowd(c, wetRoad.rt.height, 0);
   renderer.shadowMap.autoUpdate = false; renderer.setRenderTarget(wetRoad.rt); renderer.clear(); renderer.render(scene, c); renderer.setRenderTarget(was); renderer.shadowMap.autoUpdate = auto;
-  for (const o of roads) o.visible = true;
+  for (const o of roads) o.visible = true; if (rains) rainFx.visible = true;
   wetRoad.drawn = true;
 }
 
@@ -3654,15 +3663,15 @@ function initTyreEffects() {
   scene.add(fx.dust);
   for (let i = 0; i < N; i++) fx.parts.push({ life: 0, max: 1, v: new THREE.Vector3(), col: new THREE.Color() });
 }
-const DUST = new THREE.Color(1.5, 1.22, 0.9), SMOKE = new THREE.Color(1.05, 1.05, 1.1), SPRAY = new THREE.Color(0.95, 1.0, 1.08);
+const DUST = new THREE.Color(1.5, 1.22, 0.9), SMOKE = new THREE.Color(1.05, 1.05, 1.1);
 function updateTyreEffects(dt, onRoad) {
   const sp = Math.abs(state.speed), rear = car.userData.wheels.filter((w) => !w.steer.userData.front);
   const skid = onRoad && sp > 6 && (Math.abs(state.slide) > 0.1 || (keys.has("Space") && sp > 10) || (state.braking && sp > 18));
-  const dusty = !onRoad && sp > 3, spray = onRoad && wx.wet > 0.5 && sp > 7;     // a wet road throws up spray
+  const dusty = !onRoad && sp > 3, wetRoadUnder = onRoad && wx.wet > 0.35, tyres = [];     // (a wet road throws up water instead: see makeSpray in weather.js)
   const p = new THREE.Vector3();
   rear.forEach((w, k) => {
     w.steer.getWorldPosition(p);
-    p.y = roadY(p.z) + 0.03;
+    p.y = roadY(p.z) + 0.03; tyres.push(p.clone());
     const prev = fx.prev[k];
     if (skid && prev && prev.distanceTo(p) > 0.05) {
       const m = new THREE.Matrix4(), q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(p.x - prev.x, p.z - prev.z));
@@ -3673,8 +3682,8 @@ function updateTyreEffects(dt, onRoad) {
       fx.marks.instanceMatrix.needsUpdate = true;
     }
     fx.prev[k] = skid ? (prev && prev.distanceTo(p) <= 0.05 ? prev : p.clone()) : null;
-    if (dusty || skid || spray) {                         // a puff or two behind each rear wheel
-      const n = dusty ? Math.min(3, 1 + sp / 15) : spray ? Math.min(3, sp / 18) : 1;
+    if (dusty || (skid && !wetRoadUnder)) {                         // a puff or two behind each rear wheel
+      const n = dusty ? Math.min(3, 1 + sp / 15) : 1;
       for (let j = 0; j < n; j++) {
         const q = fx.parts[fx.next]; fx.next = (fx.next + 1) % fx.parts.length;
         q.life = q.max = (dusty ? 1.4 : 1.0) + Math.random() * 0.8;
@@ -3683,11 +3692,12 @@ function updateTyreEffects(dt, onRoad) {
         if (dusty) q.pos.y = ground(p.x, p.z) + 0.1;
         q.v.set((Math.random() - 0.5) * 1.5, 0.6 + Math.random() * 1.2, (Math.random() - 0.5) * 1.5)
            .add(new THREE.Vector3(Math.sin(state.yaw), 0, Math.cos(state.yaw)).multiplyScalar(sp * 0.12));
-        q.col.copy(dusty ? DUST : spray && !skid ? SPRAY : SMOKE);
-        q.a = dusty ? Math.min(0.45, 0.12 + sp / 60) : spray && !skid ? Math.min(0.3, 0.06 + sp / 200) * wx.wet : 0.14;
+        q.col.copy(dusty ? DUST : SMOKE);
+        q.a = dusty ? Math.min(0.45, 0.12 + sp / 60) : 0.14;
       }
     }
   });
+  if (sprayFx && tyres.length) sprayFx.update(state.paused ? 0 : dt, camera, rainO.high || 720, rainO.sky, tyres, new THREE.Vector3(Math.sin(state.yaw), 0, Math.cos(state.yaw)).multiplyScalar(state.speed < 0 ? -1 : 1), sp, onRoad && !tunnelAt(p.z) ? wx.wet : 0);
   const pos = fx.dust.geometry.attributes.position, col = fx.dust.geometry.attributes.color;
   fx.parts.forEach((q, i) => {
     if (q.life > 0) {
@@ -3702,39 +3712,9 @@ function updateTyreEffects(dt, onRoad) {
   pos.needsUpdate = col.needsUpdate = true;
 }
 
-/* Clouds: a dome of slowly drifting cloud drawn over the photographed sky (which has none), lit warm on the
-   side facing the low sun, with bright edges when you look towards it. */
+/* Clouds: drawn over the photographed sky, which has none (weather.js). */
 let clouds = null;
-function initClouds() {
-  const mat = new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 }, uSun: { value: SUN_DIR }, uSky: { value: FOG_RAW }, uGlow: { value: 1 }, uCover: { value: 0 } },
-    vertexShader: `varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-    fragmentShader: `
-      uniform float uTime, uGlow, uCover; uniform vec3 uSun, uSky; varying vec3 vDir;
-      float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-      float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-        return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
-      float fbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { v += a * n(p); p = p * 2.03 + 7.1; a *= 0.5; } return v; }
-      void main() {
-        vec3 d = normalize(vDir);
-        if (d.y < 0.01) discard;
-        vec2 p = d.xz / (d.y + 0.1) * 0.9 + vec2(uTime * 0.012, uTime * 0.004);
-        float c = fbm(p), dens = smoothstep(0.42 - uCover * 0.42, 0.72 - uCover * 0.3, c);
-        if (dens < 0.01) discard;
-        float lit = clamp(0.5 + (fbm(p + uSun.xz * 0.06) - c) * 4.0, 0.0, 1.0);        // brighter on the sun side
-        float toSun = pow(max(dot(d, uSun), 0.0), 6.0);
-        vec3 shade = uSky * vec3(0.45, 0.44, 0.58), light = uSky * vec3(1.35, 1.12, 0.95);
-        vec3 col = mix(shade, light, lit) + vec3(1.6, 1.1, 0.7) * toSun * (1.0 - dens) * 2.0 * uGlow;   // glowing silver lining
-        col *= 1.0 - uCover * 0.6;                                           // heavy cloud is dark grey
-        gl_FragColor = vec4(col, min(1.0, dens * (0.9 + uCover * 0.3)) * smoothstep(0.01, 0.12, d.y));
-      }`,
-    transparent: true, depthWrite: false, side: THREE.BackSide, fog: false,
-  });
-  clouds = new THREE.Mesh(new THREE.SphereGeometry(2200, 48, 24), mat);
-  clouds.renderOrder = -1;
-  clouds.frustumCulled = false;
-  scene.add(clouds);
-}
+function initClouds() { clouds = makeClouds(SUN_DIR, FOG_RAW); scene.add(clouds); }
 
 /* Far mountains: real 3D ranges all round the horizon — rock with ridges and gullies, lit by the sun, dense forest on the
    lower slopes, snow on the peaks — fading into the haze with distance. They travel with the camera. */
@@ -4185,15 +4165,10 @@ function weatherWanted() {
   const slot = Math.floor(state.time / 120), half = Math.floor((-state.z + BIOME_OFFSET) / (BIOME_LEN / 2));   // a new draw every 2 minutes or 750 m
   return list[Math.floor(rng(half * 7 + slot * 13 + 5)() * list.length)];
 }
-let rainFx = null, snowFx = null;
+let rainFx = null, snowFx = null, sprayFx = null;
 function initWeather() {
   const N = 2600, box = (n, sz) => { const a = new Float32Array(n * sz); return a; };
-  // rain: short streaks in a box that travels with the camera
-  const rp = box(N * 2, 3);
-  for (let i = 0; i < N; i++) { const x = (Math.random() - 0.5) * 50, y = Math.random() * 30, z = (Math.random() - 0.5) * 50; rp.set([x, y, z, x, y - 0.9, z], i * 6); }
-  const rg = new THREE.BufferGeometry(); rg.setAttribute("position", new THREE.BufferAttribute(rp, 3));
-  rainFx = new THREE.LineSegments(rg, new THREE.LineBasicMaterial({ color: "#c8d4e2", transparent: true, opacity: 0, depthWrite: false, fog: false }));
-  rainFx.frustumCulled = false;
+  rainFx = makeRain(); sprayFx = makeSpray();
   // snow: soft flakes drifting down
   const sp = box(N, 3);
   for (let i = 0; i < N; i++) sp.set([(Math.random() - 0.5) * 50, Math.random() * 30, (Math.random() - 0.5) * 50], i * 3);
@@ -4202,8 +4177,16 @@ function initWeather() {
   { const g = flake.getContext("2d"), gr = g.createRadialGradient(16, 16, 0, 16, 16, 16); gr.addColorStop(0, "rgba(255,255,255,1)"); gr.addColorStop(0.5, "rgba(255,255,255,0.6)"); gr.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = gr; g.fillRect(0, 0, 32, 32); }
   snowFx = new THREE.Points(sg, new THREE.PointsMaterial({ map: new THREE.CanvasTexture(flake), color: "#ffffff", size: 0.2, transparent: true, opacity: 0, depthWrite: false, fog: false }));
   snowFx.frustumCulled = false;
-  scene.add(rainFx, snowFx);
+  scene.add(rainFx, snowFx, sprayFx);
   wx.kind = weatherWanted(); Object.assign(wx, WEATHERS[wx.kind]);
+}
+/** The rain's light: the sky's, and the car's own headlamps at night. */
+const rainO = { sky: new THREE.Color(), lamp: { at: new THREE.Vector3(), to: new THREE.Vector3(), power: 0 }, ground: (x, z) => (Math.abs(x - roadX(z)) < 11.2 ? roadY(z) + 0.02 : null) };
+function updateRain(dt) {
+  const o = rainO, p = car.userData.places?.[0], L = o.lamp; o.camera = camera; o.dt = state.paused ? 0 : dt; o.amount = wx.rain; o.storm = wx.storm; o.wind = wx.wind; o.hide = tunnelAt(camera.position.z); o.car = car; o.high = composer.world?.height || innerHeight;
+  o.sky.copy(FOG_RAW).multiplyScalar(0.95 - 0.3 * wx.storm);
+  o.lamps = lamps.head && p ? L : null; if (o.lamps) { L.at.set(0, p.y, p.z); car.localToWorld(L.at); L.to.set(0, -0.05, -1).transformDirection(car.matrixWorld); L.power = 0.25 + 0.75 * lamps.dark; }
+  rainFx.update(o); wetRoad.u.uRain.value = rainFx.visible ? wx.rain : 0; wetRoad.u.uNow.value = (wetRoad.u.uNow.value + o.dt) % 600;
 }
 function updateWeather(dt) {
   const want = inspect.on ? "clear" : weatherWanted();
@@ -4214,17 +4197,8 @@ function updateWeather(dt) {
   wx.settle = Math.max(0, Math.min(1, wx.settle + dt * (wx.snow > 0.5 ? 1 / 90 : -1 / 60)));   // snow builds up, then melts
   // falling rain and snow around the camera
   const c = camera.position;
-  rainFx.position.set(c.x, c.y - 12, c.z); snowFx.position.copy(rainFx.position);
-  rainFx.material.opacity = 0.65 * wx.rain; rainFx.visible = wx.rain > 0.02 && !tunnelAt(c.z);
+  snowFx.position.set(c.x, c.y - 12, c.z); updateRain(dt);
   snowFx.material.opacity = 0.9 * wx.snow; snowFx.visible = wx.snow > 0.02 && !tunnelAt(c.z);
-  if (rainFx.visible) {
-    const a = rainFx.geometry.attributes.position.array, fall = (26 + 10 * wx.storm) * dt, drift = wx.wind * 2.2 * dt;
-    for (let i = 0; i < a.length; i += 6) {
-      a[i + 1] -= fall; a[i + 4] -= fall; a[i] += drift; a[i + 3] += drift * 0.8;
-      if (a[i + 1] < 0) { const x = (Math.random() - 0.5) * 50, z = (Math.random() - 0.5) * 50, y = 30; a.set([x, y, z, x - 0.12 * wx.wind, y - 0.9, z], i); }
-    }
-    rainFx.geometry.attributes.position.needsUpdate = true;
-  }
   if (snowFx.visible) {
     const a = snowFx.geometry.attributes.position.array, tm = state.time;
     for (let i = 0; i < a.length; i += 3) {
@@ -4241,7 +4215,7 @@ function updateWeather(dt) {
   // wet roads: darker and shiny; snow: whitening roads and land
   // some water always stays on the road, except where it is dry country; rain fills the hollows
   if (inspect.on) wetRoad.u.uWater.value = 0.86;
-  else wetRoad.u.uWater.value += (Math.max(0.52 * (1 - P(state.z, "sandy")) * (1 - 0.6 * P(state.z, "snow")), wx.wet) * (1 - 0.7 * wx.settle) - wetRoad.u.uWater.value) * (wetRoad.filled ? Math.min(1, dt * 0.6) : 1); wetRoad.filled = true;
+  else wetRoad.u.uWater.value += (Math.max(0.52 * (1 - P(state.z, "sandy")) * (1 - 0.6 * P(state.z, "snow")), wx.wet * 0.8) * (1 - 0.7 * wx.settle) - wetRoad.u.uWater.value) * (wetRoad.filled ? Math.min(1, dt * 0.6) : 1); wetRoad.filled = true;
   mats.road.roughness = 1 - 0.62 * wx.wet;
   mats.road.color.setRGB(0.48, 0.48, 0.48).multiplyScalar(1 - 0.3 * wx.wet).lerp(tmpColor.setRGB(0.85, 0.87, 0.9), wx.settle * 0.45);
   mats.terrain.userData.snowAll.value = wx.settle * 0.75;
@@ -5336,7 +5310,7 @@ function frame(t) {
   mountains.position.set(camera.position.x, roadY(state.z), camera.position.z);
   mountains.material.userData.u.uSnowLine.value = 330 - 230 * P(state.z, "snow") + 260 * P(state.z, "sandy");   // low snow on the pass, none over the desert
   updateMusic();
-  clouds.material.uniforms.uTime.value = t / 1000;
+  clouds.update(renderer, state.paused ? 0 : dt, wx.wind);
   updateBirds(t / 1000);
   if (!state.paused && !state.photo) { updateFoxes(dt); updateCritters(dt); }
   if (crashShake > 0.01) {                                  // the jolt of a crash
@@ -5485,7 +5459,7 @@ async function begin(step) {
 }
 
 // Testing aid: open the page with #debug to reach the game state from the browser console.
-if (location.hash === "#debug") window.__rfr = { critters, updateCritters, landAt, roadX, roadY, RAIL, get journey() { return journey; }, get car() { return car; }, get composer() { return composer; }, menu, inspect, garage, wetRoad, chooseCar, setCarColor, setCarFinish, startTrial, race, party, friends, startRace, setPhoto, perf, togglePart, updateParts, updateCritters, across, tunnelAt, checkRails, wreckTraffic, resetToRoad, updateChunks, physics, updateTraffic, checkCollisions, repairAll, wreckPlayer, foxes, critters, roadX, roadY, roadYaw, LANE, CARS, wx, WEATHERS, setRoute, setCar, settings, applyTime, applyQuality, mirror, drawCluster, box, lamps, updateHud, updateLamps, signal, fx, updateTyreEffects, physics, keys, state, pieces, resetToRoad, placeCar, placeCamera, updateChunks, updateTraffic, biomeIndex, traffic, chunks,
+if (location.hash === "#debug") window.__rfr = { get rainFx() { return rainFx; }, get clouds() { return clouds; }, critters, updateCritters, landAt, roadX, roadY, RAIL, get journey() { return journey; }, get car() { return car; }, get composer() { return composer; }, menu, inspect, garage, wetRoad, chooseCar, setCarColor, setCarFinish, startTrial, race, party, friends, startRace, setPhoto, perf, togglePart, updateParts, updateCritters, across, tunnelAt, checkRails, wreckTraffic, resetToRoad, updateChunks, physics, updateTraffic, checkCollisions, repairAll, wreckPlayer, foxes, critters, roadX, roadY, roadYaw, LANE, CARS, wx, WEATHERS, setRoute, setCar, settings, applyTime, applyQuality, mirror, drawCluster, box, lamps, updateHud, updateLamps, signal, fx, updateTyreEffects, physics, keys, state, pieces, resetToRoad, placeCar, placeCamera, updateChunks, updateTraffic, biomeIndex, traffic, chunks,
   get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; } };
 
 applyHud();

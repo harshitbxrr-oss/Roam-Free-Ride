@@ -194,7 +194,8 @@
     window.RFR_slideCars = (all) => { cars = mix(all.map((c) => [DIR + (c.own ? "own-" : "car-") + c.name.toLowerCase().replace(/[^a-z0-9]+/g, "-") + ".webp", c.name, "Car"])); };
     const pick = () => (turn++ % 3 === 0 || !cars.length ? land[il++ % land.length] : cars[ic++ % cars.length]);      // one place, two cars
     const box = document.getElementById("slides"), cap = document.getElementById("slideCap"), loader = document.getElementById("loader"), tip = document.getElementById("loadTip");
-    const imgs = [0, 1].map(() => { const im = new Image(); im.alt = ""; box.appendChild(im); return im; });
+    const imgs = [0, 1].map(() => { const im = new Image(); im.alt = ""; im.fetchPriority = "low";      // the game itself comes first
+      box.appendChild(im); return im; });
     let show = 0, timer = 0, n = 0, ready = null, missed = 0;
     const fetchNext = () => { const im = imgs[show ^ 1], s = pick(); ready = null; im.onload = () => { ready = s; missed = 0; }; im.onerror = () => { if (++missed < 12 && !loader.hidden) setTimeout(fetchNext, 400); }; im.src = s[0]; };
     fetchNext();

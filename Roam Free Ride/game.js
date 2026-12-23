@@ -14,9 +14,9 @@ import { CRAFTED, isCrafted, craftedFile, craftedPlate } from "./crafted.js";
    reset, which would leave the loading screen stuck. So files are requested a few at a time, and any that fail are retried. */
 {
   const realFetch = window.fetch.bind(window), MAX = 8;
-  let busy = 0; const waiting = [];
-  const turn = () => new Promise((go) => { if (busy < MAX) { busy++; go(); } else waiting.push(go); });
-  const done = () => { const next = waiting.shift(); if (next) next(); else busy--; };
+  let busy = 0; const waiting = [[], [], []];                       // small lists first, then what the building waits for, large pictures last
+  const turn = (rank) => new Promise((go) => { if (busy < MAX) { busy++; go(); } else waiting[rank].push(go); });
+  const done = () => { const next = waiting.find((w) => w.length)?.shift(); if (next) next(); else busy--; };
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   window.fetch = async (input, init) => {
     const url = typeof input === "string" ? input : input.url;
@@ -24,7 +24,7 @@ import { CRAFTED, isCrafted, craftedFile, craftedPlate } from "./crafted.js";
     let last;
     const get = !(init?.method || input.method || "GET").match(/^(HEAD|POST|PUT|DELETE)$/i);
     for (let i = 0; i < 7; i++) {
-      await turn();
+      await turn(!get || init?.priority === "high" ? 0 : init?.priority === "low" ? 2 : 1);
       const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 90000);   // a download that stalls is dropped and tried again
       try {
         const res = await realFetch(input, { ...init, signal: init?.signal || stop.signal });
@@ -63,7 +63,7 @@ import { createMenu } from "./menu.js";
 import { createDial, createMap } from "./hud.js";
 import { makeHands } from "./gloves.js";
 import { powerAndWeight } from "./carfacts.js";
-import { canUnpack, pause, readModel, readTexture, readSky, readCards, cardMaterials, forest, addShapes, thin, Crowd } from "./scenery.js";
+import { canUnpack, pause, askFor, fuller, readModel, readFine, readTexture, readSky, readCards, cardMaterials, forest, addShapes, thin, Crowd } from "./scenery.js";
 
 // The sun's glint on polished metal or water can be brighter than the picture format holds; the glow would then spread a black square
 // from that one point. Every surface is therefore kept below a limit that is still far past white.
@@ -399,13 +399,14 @@ const WHITE = new THREE.Color(1, 1, 1);
 const SCENERY_KINDS = [...new Set(SCENERY.map((s) => s.kind))], VILLAGE_KINDS = new Set(["lamp", "hydrant", "bench"]);
 const landHas = (b, key) => (BIOMES[b][key] ?? BIOME_DEFAULT[key]) > 0;
 const landKinds = (b) => SCENERY_KINDS.filter((k) => landHas(b, VILLAGE_KINDS.has(k) ? "village" : k) || k === "cliff" && landHas(b, "canyonCliff"));
-const kindJobs = {};
+const kindJobs = {}, finer = [];            // finer: models drawn without their details under 2 cm so far
 let cardSheet = null;                       // the far trees: { list, map }, then { mat, shade } once the drawing starts
 function loadKind(kind) {
   return kindJobs[kind] ||= (async () => {
     const all = [];
     for (const s of SCENERY.filter((x) => x.kind === kind)) {
       const list = await readModel(s.id, { big: 1024, small: LOW_MEM ? 256 : 512, aniso: 16, glow: GLOW });
+      if (list.some((p) => p.first)) finer.push({ id: s.id, kind, list });
       list.forEach((p, n) => { p.card = cardSheet?.list.find((c) => c.id === s.id && c.n === n); });
       all.push(...list);
     }
@@ -418,18 +419,29 @@ function loadKind(kind) {
 }
 /** The landscapes from just behind z to `ahead` metres in front of it, nearest first. */
 function landsNear(z, ahead) { const out = new Set(); for (let d = -150; d <= ahead; d += 100) for (const [b] of biomeMix(z - d)) out.add(b); return [...out]; }
-/** Loads what the road round z needs. Two at a time: more would only fill the memory. */
+/** Loads what the road round z needs. Two or three at a time: more would only fill the memory. */
 async function loadLand(z, ahead = 450, onEach) {
   const want = [...new Set(landsNear(z, ahead).flatMap(landKinds))].filter((k) => !pieces[k]);
   const run = async () => { for (let k; (k = want.shift()); ) { await loadKind(k); onEach?.(); } };
-  await Promise.all([run(), run()]);
+  await Promise.all([run(), run(), !state.running && !LOW_MEM && run()]);
 }
 /** During the drive: the next landscape, one kind at a time, long before its first stretch comes into view. */
 let landBusy = false;
 async function keepLoading() {
   if (!PACKED || landBusy || !state.running) return;
   const next = landsNear(state.z, 1300).flatMap(landKinds).find((k) => !pieces[k]);
-  if (!next) return;
+  if (!next) {                                                          // everything is here: now the finest details, nearest landscape first
+    if (!mats.grass || !finer.length && !fuller.length) return;
+    if (fuller.length) {
+      landBusy = true; const f = fuller.shift();
+      try { await f(); } catch (e) { fuller.push(f); console.warn("A picture will be asked for again:", e.message); await new Promise((r) => setTimeout(r, 4000)); }
+      landBusy = false; return;
+    }
+    const here = new Set(landsNear(state.z, 300).flatMap(landKinds)), at = Math.max(0, finer.findIndex((f) => here.has(f.kind))), f = finer.splice(at, 1)[0];
+    landBusy = true;
+    try { for (const part of await readFine(f.id, f.list)) crowd?.forget(part); sharedGeos = null; } catch (e) { finer.push(f); console.warn("Details will be asked for again:", e.message); await new Promise((r) => setTimeout(r, 4000)); }
+    landBusy = false; return;
+  }
   landBusy = true;
   try { await loadKind(next); } catch (e) { console.warn("Scenery will be asked for again:", e.message); await new Promise((r) => setTimeout(r, 4000)); }
   landBusy = false;
@@ -472,6 +484,9 @@ async function loadModels(onProgress) {
   const manager = new THREE.LoadingManager();
   const embedded = window.RFR_FILES || null;
   // Optional cars that may not be present (the published copy leaves the Ferrari out): drop any whose file isn't there.
+  const lists = Object.fromEntries(["my-cars/list.json", "my-cars/cars.json", "my-cars/shared.json", "my-animals/animals.json"].map((f) => {      // all asked at once, not one after the other
+    const p = fetch(MODEL_DIR + f, { cache: "no-store", priority: "high" }).then((r) => (r.ok ? r.json() : null)); p.catch(() => {}); return [f, p];
+  }));
   const sameTime = [];                        // these questions are asked while the models already load
   if (!embedded) for (const [name, file] of Object.entries(CAR_FILES)) sameTime.push((async () => {
     const ok = await fetch(MODEL_DIR + file, { method: "HEAD" }).then((r) => r.ok).catch(() => false);
@@ -482,7 +497,7 @@ async function loadModels(onProgress) {
     if (!await fetch(MODEL_DIR + craftedFile(c.model), { method: "HEAD" }).then((r) => r.ok).catch(() => false)) { const i = CARS.findIndex((x) => x.model === c.model); if (i >= 0) CARS.splice(i, 1); }
   }));
   if (embedded) manager.setURLModifier((url) => (url.startsWith("embedded/") ? embedded[url.slice(9)] || url : url));
-  manager.onProgress = (_url, done, total) => onProgress(done, total);
+  if (!PACKED) manager.onProgress = (_url, done, total) => onProgress(done, total);      // packed: counted below, scenery included
   const loader = new GLTFLoader(manager);
   /** Starts loading models/<path>. In the single file, the model's textures and data are looked up beside it. */
   const load = (path) => {
@@ -518,7 +533,7 @@ async function loadModels(onProgress) {
   };
   // Cars you dropped into models/my-cars (the local server lists them). Any size, any facing: they're measured here.
   const ownList = (async () => { await Promise.all(sameTime); try {
-    const list = await fetch(MODEL_DIR + "my-cars/list.json", { cache: "no-store" }).then((r) => (r.ok ? r.json() : []));
+    const list = await lists["my-cars/list.json"] || [];
     for (const f of list) {
       const n = "my:" + f;
       CAR_FILES[n] = "my-cars/" + f;
@@ -527,7 +542,7 @@ async function loadModels(onProgress) {
     }
     // Cars that come with their own list (models/my-cars/cars.json) keep their exact look: no emblem, no repaint, no renamed parts.
     // The published game has no cars.json; it gets shared.json, the cars whose makers allow sharing (see models/CREDITS.txt).
-    const listed = (f) => fetch(MODEL_DIR + "my-cars/" + f, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null));
+    const listed = (f) => lists["my-cars/" + f];
     const own = await listed("cars.json") || await listed("shared.json") || [];
     for (const c of own) {
       const n = "own:" + c.id;
@@ -536,7 +551,7 @@ async function loadModels(onProgress) {
     }
     renderCarButtons();
     window.RFR_slideCars?.(CARS);                          // the loading screen shows them all
-    ownAnimals = await fetch(MODEL_DIR + "my-animals/animals.json", { cache: "no-store" }).then((r) => (r.ok ? r.json() : [])).catch(() => []);
+    ownAnimals = await lists["my-animals/animals.json"].catch(() => null) || [];
   } catch { /* no local server listing: built-in cars only */ } })();
   // Only the car being driven is kept at full detail, so the graphics memory holds one, not eight.
   const loadOwn = async (n) => {
@@ -550,20 +565,21 @@ async function loadModels(onProgress) {
   loadCarModel = (n) => (templates[n] ? Promise.resolve() : OWN_CARS.has(n) ? loadOwn(n) : load(CAR_FILES[n] || craftedFile(n) || `cars-real/${n}.glb`).then(keep(templates, n)));
   if (PACKED) {
     const jobs = [], small = LOW_MEM ? 1024 : 2048;
-    const firstLand = resumeDrive?.z ?? 0, landJobs = new Set(landsNear(firstLand, 450).flatMap(landKinds)).size;
+    const firstLand = resumeDrive?.z ?? 0, firstKinds = new Set(landsNear(firstLand, 450).flatMap(landKinds)), landJobs = firstKinds.size;
+    askFor(SCENERY.filter((s) => firstKinds.has(s.kind)).map((s) => s.id));
     let done = 0; const one = () => onProgress(++done, jobs.length + landJobs), job = (p) => jobs.push(p.then(one));
     need.sky = readSky().then((k) => { skyTex = k.tex; skyFacts(k.by, k.H, k.sum); });
     need.car = ownList.then(() => { firstCar(); return loadCarModel(CARS[state.carIdx].model).catch(() => { state.carIdx = 0; return loadCarModel(CARS[0].model); }); });
     need.fox = load("animals/Fox.glb").then((g) => { foxTemplate = g; }).catch(() => {});
     need.traffic = Promise.all([...new Set(TRAFFIC_MODELS)].map((n) => { const p = load(REAL_CARS.has(n) ? `cars-real/lite/${n}.glb` : `cars/${n}.glb`).then(keep(trafficTemplates, n)); job(p); return p; }));
     for (const p of [ownList, need.sky, need.car, need.fox]) job(p);
+    need.cards = readCards().then((c) => { cardSheet = c; for (const card of c.list) { impostors.push(card); (impostorsByKind[card.kind] ||= []).push(card); } });
     for (const name of GROUND_TEXTURES) for (const map of ["diff", "nor", "rough"]) {
       const t = groundTex[`${name}_${map}`] = readTexture(`${name}_${map}`, map === "rough" || /clay_roof|plaster/.test(name) ? (LOW_MEM ? 512 : 1024) : small);
       if (map === "diff") t.colorSpace = THREE.SRGBColorSpace;
       else t.anisotropy = map === "nor" ? 8 : 4;
       job(t.userData.ready);
     }
-    need.cards = readCards().then((c) => { cardSheet = c; for (const card of c.list) { impostors.push(card); (impostorsByKind[card.kind] ||= []).push(card); } });
     job(need.cards.then(() => loadLand(firstLand, 450, one)));
     building = build(buildStep); building.catch(() => {});                       // the world is built while the rest still arrives; an error is shown when Play is pressed
     await Promise.all(jobs);

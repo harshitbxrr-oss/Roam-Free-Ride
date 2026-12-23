@@ -4,6 +4,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { RGBELoader } from "three/addons/loaders/RGBELoader.js";
+import { unpack, shape, thin } from "/scenery.js";
 const log = (s) => { document.getElementById("log").textContent += "\n" + s; };
 const put = (name, body) => fetch("/" + name, { method: "PUT", body }).then((r) => { if (!r.ok) throw new Error(name); return r.text(); });
 const src = await fetch("/game.js").then((r) => r.text());
@@ -152,11 +153,43 @@ async function ground() {
     log(`${n}_${m}: ${(await put(`${n}_${m}.webp`, im.bytes)) / 1000 | 0} KB`);
   }
 }
+/* ---- the heaviest models once more without their finest details (under 2 cm; 6 cm where that saves too little, as with leaves) ---- */
+/** Leaves are loose little pieces that can't be made coarser: the first file has every third one, larger, so the crown stays as full. */
+function fewerLeaves(g) {
+  const p = g.attributes.position, ix = g.index.array, up = new Int32Array(p.count).map((_, i) => i), top = (i) => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
+  for (let t = 0; t < ix.length; t += 3) { const a = top(ix[t]); up[top(ix[t + 1])] = a; up[top(ix[t + 2])] = a; }
+  const all = new Map(); for (const i of new Set(ix)) { const r = top(i); let c = all.get(r); if (!c) all.set(r, c = { n: 0, x: 0, y: 0, z: 0, at: all.size }); c.n++; c.x += p.getX(i); c.y += p.getY(i); c.z += p.getZ(i); }
+  if (all.size < 5000 || all.size * 12 < p.count) return null;
+  const t = g.clone(), q = t.attributes.position; for (let i = 0; i < p.count; i++) { const c = all.get(top(i)); if (!c) continue; q.setXYZ(i, ...["x", "y", "z"].map((k, j) => { const m = c[k] / c.n; return m + (p.getComponent(i, j) - m) * 1.6; })); }
+  const keep = []; for (let j = 0; j < ix.length; j += 3) if (all.get(top(ix[j])).at % 3 === 0) keep.push(ix[j], ix[j + 1], ix[j + 2]);
+  t.setIndex(keep); return t;
+}
+async function firstGoes() {
+  const list = [];
+  for (const { id } of SCENERY) {
+    const whole = (await fetch("/models/packed/" + id + ".rfr").then((r) => r.arrayBuffer())).byteLength; if (whole < 900000) continue;
+    const b = await unpack(id + ".rfr"), hl = new DataView(b.buffer, b.byteOffset).getUint32(0, true), head = JSON.parse(new TextDecoder().decode(b.subarray(4, 4 + hl))), chunks = []; let at = 4 + hl;
+    head.pieces = head.pieces.map((parts) => parts.map((p) => { const [g, next] = shape(p, b, at), few = p.v > 20000 ? fewerLeaves(g) : null;
+      if (few) { at = next; const k = packGeo(few); chunks.push(...k.bytes); return { m: p.m, cell: 0, ...k.head }; }
+      const two = thin(g, 0.02), six = two && two.index.count < g.index.count * 0.45 ? null : thin(two || g, 0.06), t = six || two, cell = six ? 0.06 : 0.02; if (!t || p.v < 3000) { chunks.push(b.slice(at, next)); at = next; return { ...p, whole: 1 }; } at = next; const k = packGeo(t); chunks.push(...k.bytes); return { m: p.m, cell, ...k.head }; }));
+    chunks.push(b.slice(at));                                                                        // the pictures are the same
+    const h = new TextEncoder().encode(JSON.stringify(head)), all = new Uint8Array(4 + h.length + chunks.reduce((a, c) => a + c.length, 0)); new DataView(all.buffer).setUint32(0, h.length, true); all.set(h, 4); let o = 4 + h.length; for (const c of chunks) { all.set(c, o); o += c.length; }
+    const small = await new Response(new Blob([all]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer();
+    if (small.byteLength > whole * 0.75) { log(id + ": stays in one go"); continue; }
+    list.push(id); log(`${id}: ${whole / 1000 | 0} -> ${(await put(id + "-first.rfr", all)) / 1000 | 0} KB`);
+  }
+  for (const n of ["asphalt_02", "aerial_grass_rock", "aerial_rocks_02", "coast_sand_01"]) for (const m of ["diff", "nor"]) {      // the large ground pictures at half size
+    const img = await createImageBitmap(await fetch(`/models/packed/${n}_${m}.webp`).then((r) => r.blob()), { premultiplyAlpha: "none", colorSpaceConversion: "none" }), im = await shrink(img, 1024, m === "nor" ? 0.92 : 0.9);
+    list.push(`${n}_${m}`); log(`${n}_${m}: ${(await put(`${n}_${m}-first.webp`, im.bytes)) / 1000 | 0} KB`);
+  }
+  await put("first.json", JSON.stringify(list));
+}
 try {
+  if (only === "first") { await firstGoes(); log("done"); document.title = "done"; throw 0; }
   log("sky"); await sky();
   if (!only || only === "ground") await ground();
   for (const s of SCENERY) if (!only || only === s.id) await packModel(s);
-  if (!only) await sheet();
+  if (!only) { await sheet(); await firstGoes(); }
   log("done"); document.title = "done";
-} catch (e) { log("FAILED " + (e.stack || e)); document.title = "failed"; }
+} catch (e) { if (e) log("FAILED " + (e.stack || e)); if (e) document.title = "failed"; }
 </script>

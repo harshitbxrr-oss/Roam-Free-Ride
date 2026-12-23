@@ -74,7 +74,7 @@ You can add your own cars: see `Roam Free Ride/models/my-cars/README.txt`.
 
 Edit the files in `Roam Free Ride` and push to `main`. Vercel then runs `build.js`, which puts a shortened, scrambled copy of the code in `dist/` and publishes that; the readable code stays here. Never edit `dist/`. If a build fails, the website keeps the last working version.
 
-The scenery is loaded from small packed files in `Roam Free Ride/models/packed`, made from the originals in `models/lite`, `models/polyhaven`, `models/Textures` and `models/sky`. After changing one of those originals, run `node tools/pack.js`, open the address it needs (http://127.0.0.1:8774/) until it says done, and commit the packed files too.
+Files ending in `-first` are lighter copies of the heaviest ones: the game opens with them and fetches the full ones right after. The scenery is loaded from small packed files in `Roam Free Ride/models/packed`, made from the originals in `models/lite`, `models/polyhaven`, `models/Textures` and `models/sky`. After changing one of those originals, run `node tools/pack.js`, open the address it needs (http://127.0.0.1:8774/) until it says done, and commit the packed files too.
 
 To play on your own computer nothing changes: `node serve.js`. To try the website's copy of the code first: `npm ci --ignore-scripts`, then `node build.js --code`.
 

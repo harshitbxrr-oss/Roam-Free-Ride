@@ -4,9 +4,18 @@ import * as THREE from "three";
 const DIR = "models/packed/", utf8 = new TextDecoder();
 export const canUnpack = () => typeof DecompressionStream === "function" && typeof createImageBitmap === "function";
 export const pause = () => new Promise((go) => setTimeout(go, 0));
-const get = async (name) => { const r = await fetch(DIR + name); if (!r.ok) throw new Error(name + " " + r.status); return r; };
-async function unpack(name) {
-  const b = new Uint8Array(await (await get(name)).arrayBuffer());
+/** later: files that others should overtake, as the building can start without them. */
+const get = async (name, later) => { const r = await fetch(DIR + name, { priority: later ? "low" : "high" }); if (!r.ok) throw new Error(name + " " + r.status); return r; };
+const fetchBytes = async (name) => (await get(name, name !== "sky.rfr")).arrayBuffer();
+/** Files asked for ahead of time, so that they arrive side by side while the ones before them are still being unpacked. */
+const asked = new Map();
+export async function askFor(ids) {
+  const first = await inTwoGoes();
+  for (const id of ids) { const name = id + (first.has(id) ? "-first.rfr" : ".rfr"); if (asked.has(name)) continue; const p = fetchBytes(name); p.catch(() => {}); asked.set(name, p); }
+}
+export async function unpack(name) {
+  const early = asked.get(name); asked.delete(name);
+  const b = new Uint8Array(await (early ? early.catch(() => fetchBytes(name)) : fetchBytes(name)));
   if (b[0] !== 31 || b[1] !== 139) return b;                             // the server already undid the squeezing
   return new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());
 }
@@ -20,7 +29,7 @@ async function bitmap(bytes, max, flip) {
   if (k < 1) { const s = await createImageBitmap(b, { ...o, imageOrientation: "from-image", resizeWidth: Math.round(b.width * k), resizeHeight: Math.round(b.height * k), resizeQuality: "high" }); b.close(); b = s; }
   return b;
 }
-function shape(h, b, at) {
+export function shape(h, b, at) {
   const n = h.v, pos = new Float32Array(n * 3), nor = new Int8Array(n * 4), wide = Array.isArray(h.uv), uv = wide ? new Float32Array(n * 2) : new Uint16Array(n * 2);
   let o = at;
   for (let k = 0; k < 3; k++, o += 2 * n) { const s = h.size[k] / 65535, l = h.lo[k]; for (let i = 0, x = 0; i < n; i++) { x = (x + unzig(b[o + i] | b[o + n + i] << 8)) & 65535; pos[i * 3 + k] = l + x * s; } }
@@ -41,8 +50,24 @@ function dot(r, g, b, colour) {
   const t = dots[key] = new THREE.DataTexture(new Uint8Array([r, g, b, 255]), 1, 1); if (colour) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t;
 }
 /** One scenery model: its separate pieces, each standing on y = 0 at x = z = 0. */
+/** The heaviest plants and rocks come in two goes: first a file without the finest details (under 2 or 6 cm, or with fewer but larger leaves), then every detail
+    (readFine) as soon as the start screen is up. The list of those is made by tools/pack.js. */
+let twoGoes = null;
+const inTwoGoes = () => (twoGoes ||= get("first.json").then((r) => r.json()).then((l) => new Set(l)).catch(() => new Set()));
+export async function readFine(id, pieces) {
+  const b = await unpack(id + ".rfr"), hl = new DataView(b.buffer, b.byteOffset).getUint32(0, true), head = JSON.parse(utf8.decode(b.subarray(4, 4 + hl))), changed = [];
+  let at = 4 + hl;
+  for (let n = 0; n < head.pieces.length; n++) for (let k = 0; k < head.pieces[n].length; k++) {
+    const h = head.pieces[n][k], part = pieces[n].parts[k];
+    if (part.whole) { at += h.v * 13 + h.ib; continue; }
+    const [g, next] = shape(h, b, at), cell = part.cell, mid = [], from = part.shapes; at = next; await pause();
+    for (const c of CELLS) if (!cell || c < cell) { const t = thin(mid.at(-1)?.[0] || g, c); if (t) mid.push([t, c]); await pause(); }
+    part.shapes = [[g, 0], ...mid, ...(cell ? [[part.geo, cell], ...from.filter((s) => s[1] > cell)] : [])]; part.geo = g; part.whole = true; changed.push(part);
+  }
+  return changed;
+}
 export async function readModel(id, { big, small, aniso, glow }) {
-  const b = await unpack(id + ".rfr"), hl = new DataView(b.buffer, b.byteOffset).getUint32(0, true), head = JSON.parse(utf8.decode(b.subarray(4, 4 + hl)));
+  const first = (await inTwoGoes()).has(id), b = await unpack(id + (first ? "-first.rfr" : ".rfr")), hl = new DataView(b.buffer, b.byteOffset).getUint32(0, true), head = JSON.parse(utf8.decode(b.subarray(4, 4 + hl)));
   let at = 4 + hl;
   const shapes = [];
   for (const parts of head.pieces) for (const p of parts) { const [g, next] = shape(p, b, at); at = next; shapes.push(g); if (p.v > 40000) await pause(); }
@@ -69,15 +94,21 @@ export async function readModel(id, { big, small, aniso, glow }) {
     return x;
   });
   let k = 0;
-  return head.pieces.map((parts) => ({ parts: parts.map((p) => ({ geo: shapes[k++], mat: mats[p.m] })) }));
+  return head.pieces.map((parts) => ({ first, parts: parts.map((p) => ({ geo: shapes[k++], mat: mats[p.m], whole: !first || !!p.whole, cell: p.cell })) }));
 }
 /** A ground, road or wall picture. */
 export function readTexture(name, max) {
   const t = new THREE.Texture(null);                       // usable at once; its picture follows
   t.flipY = false; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 16;
-  t.userData.ready = (async () => { t.image = await bitmap(await (await get(name + ".webp")).arrayBuffer(), max, true); t.needsUpdate = true; })();
+  const read = async (file) => bitmap(await (await get(file, true)).arrayBuffer(), max, true);
+  t.userData.ready = (async () => {
+    const first = (await inTwoGoes()).has(name); t.image = await read(name + (first ? "-first.webp" : ".webp")); t.needsUpdate = true;
+    if (first && max > t.image.width) fuller.push(async () => { const im = await read(name + ".webp"), was = t.image; t.dispose(); t.image = im; t.needsUpdate = true; was.close?.(); });
+  })();
   return t;
 }
+/** The large ground pictures come at half size first; each of these fetches one at its full size. */
+export const fuller = [];
 /** The evening sky, already turned so its sun stands ahead of the road. Colours and brightness are stored apart; here they are put together again. */
 export async function readSky() {
   const b = await unpack("sky.rfr"), v = new DataView(b.buffer, b.byteOffset), hl = v.getUint32(0, true), h = JSON.parse(utf8.decode(b.subarray(4, 4 + hl))), { W, H, B } = h, q = W / B + 1, n = q * (H / B + 1), half = h.raw.length * B * B * 3;
@@ -185,6 +216,8 @@ export async function addShapes(pieces) {
 const grow = (s) => { if ((s.n + 1) * 16 > s.m.length) { const more = Math.max(8, s.n * 2), m = new Float32Array(more * 16), c = new Float32Array(more * 3); m.set(s.m); if (s.c) c.set(s.c); s.m = m; s.c = c; } };
 export class Crowd {
   constructor(scene) { this.scene = scene; this.pools = new Map(); this.sight = new THREE.Frustum(); this.ball = new THREE.Sphere(); this.m = new THREE.Matrix4(); }
+  /** A part has got new shapes: its copies are set out afresh with the next picture. */
+  forget(part) { for (const s of this.pools.get(part) || []) if (s.mesh) { this.scene.remove(s.mesh); s.mesh.dispose(); } this.pools.delete(part); }
   /** Puts in place what `camera` is about to see. groups: lists of { part, n, m: matrices, c: colours, low, shadow }. dots: how many dots a
       metre covers at one metre away. near: what stands closer than this stays in even out of sight, for its shadow. */
   update(camera, dots, groups, near = 0) {

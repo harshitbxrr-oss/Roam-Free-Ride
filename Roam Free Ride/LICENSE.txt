@@ -1,0 +1,15 @@
+Roam Free Ride
+Copyright (c) 2026 harshitbxrr-oss. All rights reserved.
+
+This covers the parts made for this game: its code, page design, text, logo,
+car emblems and loading pictures. You may play the game on its own website.
+Without written permission from the copyright holder you may not copy,
+republish, sell, host elsewhere, or make another game from those parts.
+
+Not covered: work by other people that the game uses under its own licence.
+That includes the 3D models, textures and skies listed in models/CREDITS.txt
+(Creative Commons and public domain), the car models adapted from them, and
+the three.js and PeerJS libraries (MIT). Their own licences apply, and nothing
+here limits the rights those licences give you.
+
+Real car names and badges belong to their owners.

@@ -70,6 +70,10 @@ The McLaren 620R and Shelby Daytona Coupe models are licensed **CC BY-NC 4.0**: 
 
 You can add your own cars: see `Roam Free Ride/models/my-cars/README.txt`.
 
+## Copyright
+
+The game's own code, design, text, emblems and loading pictures are © 2026 harshitbxrr-oss, all rights reserved: see `LICENSE`. The 3D models and libraries by other people keep their own licences.
+
 ## Credits
 
 3D models: Poly Haven (CC0), "Realistic Cars" and "Premium Vehicles" by vinish.dev (CC BY 4.0), the "Free Concept Car 004" by Unity Fan (public domain, via the Khronos glTF Sample Assets), the Khronos glTF sample fox (CC0 / CC BY 4.0), "Mclaren 620R" and "Shelby Cobra Daytona Coupe" by Chaser-fan (CC BY-NC 4.0). The twenty cars built for this game are adapted from the vinish.dev models and the concept car. Full list and licences in `Roam Free Ride/models/CREDITS.txt`. The car emblems are original artwork drawn in code (`badges.js`).

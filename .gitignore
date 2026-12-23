@@ -5,11 +5,13 @@
 /*
 !/.gitignore
 !/README.md
+!/LICENSE
 !/serve.js
 !/Roam Free Ride/
 
 /Roam Free Ride/*
 !/Roam Free Ride/index.html
+!/Roam Free Ride/LICENSE.txt
 !/Roam Free Ride/styles.css
 !/Roam Free Ride/game.js
 !/Roam Free Ride/journey.js

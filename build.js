@@ -46,6 +46,9 @@ for (const f of CSS) {
   fs.writeFileSync(path.join(OUT, f), NOTE + css);
 }
 
+// which push the website is showing
+fs.writeFileSync(path.join(OUT, "version.txt"), (process.env.VERCEL_GIT_COMMIT_SHA || "local").slice(0, 7) + "\n");
+
 let files = 0;
 if (!process.argv.includes("--code")) {
   const copy = (from, to) => {

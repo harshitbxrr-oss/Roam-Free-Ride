@@ -3,6 +3,7 @@
    weathered walls and roofs, and leaves that move. Everything is worked out here: no pictures are loaded for it. */
 import * as THREE from "three";
 import { Pass, FullScreenQuad } from "three/addons/postprocessing/Pass.js";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 
 const NOISE = `
   float eh(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
@@ -297,11 +298,11 @@ export function roomsBehind(m) {
 /** Nearby trees, ferns and flowers move as the far ones and the grass do. `give`: how far a point one metre up is pushed (m), growing with the square of its height. */
 export function sway(m, give, time, gust) {
   if (m.userData.sways) return; m.userData.sways = true;
-  also(m, "sway" + give, (sh) => {
-    sh.uniforms.uWindT = time; sh.uniforms.uGustT = gust;
-    sh.vertexShader = "uniform float uWindT, uGustT;\n" + sh.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
+  also(m, "sway", (sh) => {
+    sh.uniforms.uWindT = time; sh.uniforms.uGustT = gust; sh.uniforms.uGive = { value: give };
+    sh.vertexShader = "uniform float uWindT, uGustT, uGive;\n" + sh.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
       #ifdef USE_INSTANCING
-      { vec2 at = instanceMatrix[3].xz; float k = min(position.y * position.y * ${give.toFixed(5)}, 0.35) * (0.3 + uGustT), ph = at.x * 0.7 + at.y * 0.5;
+      { vec2 at = instanceMatrix[3].xz; float k = min(position.y * position.y * uGive, 0.35) * (0.3 + uGustT), ph = at.x * 0.7 + at.y * 0.5;
         transformed.x += (sin(uWindT * 1.1 + at.x * 0.07 + at.y * 0.05) + 0.35 * sin(uWindT * 3.1 + ph + position.x * 1.3)) * k; transformed.z += (cos(uWindT * 0.9 + at.y * 0.06) * 0.6 + 0.3 * sin(uWindT * 2.7 + ph + position.z * 1.7)) * k; }
       #endif`);
   });
@@ -319,4 +320,90 @@ export function fireflies(scene) {
         vec4 v = viewMatrix * vec4(w, 1.0); gl_Position = projectionMatrix * v; gl_PointSize = clamp(uH * 0.09 / max(1.0, -v.z), 1.5, 9.0); }`,
     fragmentShader: `uniform float uOn; varying float vA; void main() { float r = length(gl_PointCoord - 0.5) * 2.0; gl_FragColor = vec4(vec3(1.6, 2.6, 0.55) * uOn * vA * pow(max(0.0, 1.0 - r), 2.0), 1.0); }` }));
   pts.frustumCulled = false; pts.visible = false; pts.layers.set(1); scene.add(pts); return pts;
+}
+
+/* ---------------------------------------------------------------- the picture */
+/** Puts the picture together. Only the world itself is drawn into the large, smooth-edged target; everything after it needs a plain one.
+    When `scale` is below 1 the world is drawn with fewer dots and brought to full size along its edges (the method of AMD's FSR 1), so lines
+    stay sharp where simple stretching would blur them. */
+/** Light in full range at half the memory of the usual kind: these pictures have no use for see-through values. */
+export function lightFormat(rt) { rt.texture.format = THREE.RGBFormat; rt.texture.internalFormat = "R11F_G11F_B10F"; return rt; }
+export class Picture extends EffectComposer {
+  constructor(renderer, samples) {
+    super(renderer, lightFormat(new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false })));
+    this.world = lightFormat(new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples }));
+    this.world.depthTexture = new THREE.DepthTexture(1, 1, THREE.UnsignedIntType);      // how far away everything is, for the air and the shade
+    this.small = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false });
+    this.scale = 1;
+    this.up = new THREE.ShaderMaterial({ uniforms: { tIn: { value: null }, uSize: { value: new THREE.Vector2() }, uTime: { value: 0 } }, depthTest: false, depthWrite: false, toneMapped: false, vertexShader: VERT, fragmentShader: `
+      uniform sampler2D tIn; uniform vec2 uSize; uniform float uTime; varying vec2 vUv;
+      vec2 dir_; float len_; vec2 at_, len2_, turn_; float lob_, clp_, sumW; vec3 sumC;
+      vec3 tap(ivec2 p) { return texelFetch(tIn, clamp(p, ivec2(0), ivec2(uSize) - 1), 0).rgb; }
+      float lu(vec3 c) { return c.g + 0.5 * (c.r + c.b); }
+      void look(float w, float a, float b, float c, float d, float e) {
+        float x = d - b, y = e - a; dir_ += vec2(x, y) * w;
+        float lx = clamp(abs(x) / max(max(abs(d - c), abs(c - b)), 1e-4), 0.0, 1.0), ly = clamp(abs(y) / max(max(abs(e - c), abs(c - a)), 1e-4), 0.0, 1.0);
+        len_ += (lx * lx + ly * ly) * w; }
+      void add(vec2 o, vec3 c) {
+        o -= at_; vec2 v = vec2(dot(o, turn_), dot(o, vec2(-turn_.y, turn_.x))) * len2_; float d = min(dot(v, v), clp_), b = 0.4 * d - 1.0, a = lob_ * d - 1.0;
+        float w = (1.5625 * b * b - 0.5625) * a * a; sumC += c * w; sumW += w; }
+      void main() {
+        vec2 pp = vUv * uSize - 0.5; ivec2 f0 = ivec2(floor(pp)); at_ = pp - vec2(f0);
+        vec3 f = tap(f0), g = tap(f0 + ivec2(1, 0)), j = tap(f0 + ivec2(0, 1)), k = tap(f0 + ivec2(1, 1)), lo4 = min(min(f, g), min(j, k)), hi4 = max(max(f, g), max(j, k)), col;
+        if (lu(hi4 - lo4) < 0.035) col = mix(mix(f, g, at_.x), mix(j, k, at_.x), at_.y);                // sky, tarmac: nothing here has an edge to follow
+        else {
+        vec3 b = tap(f0 + ivec2(0, -1)), c = tap(f0 + ivec2(1, -1)), e = tap(f0 + ivec2(-1, 0)), h = tap(f0 + ivec2(2, 0));
+        vec3 i = tap(f0 + ivec2(-1, 1)), l = tap(f0 + ivec2(2, 1)), n = tap(f0 + ivec2(0, 2)), o = tap(f0 + ivec2(1, 2));
+        float lb = lu(b), lc = lu(c), le = lu(e), lf = lu(f), lg = lu(g), lh = lu(h), li = lu(i), lj = lu(j), lk = lu(k), ll = lu(l), ln = lu(n), lo = lu(o);
+        dir_ = vec2(0.0); len_ = 0.0;
+        look((1.0 - at_.x) * (1.0 - at_.y), lb, le, lf, lg, lj); look(at_.x * (1.0 - at_.y), lc, lf, lg, lh, lk);
+        look((1.0 - at_.x) * at_.y, lf, li, lj, lk, ln); look(at_.x * at_.y, lg, lj, lk, ll, lo);
+        float r = dot(dir_, dir_); turn_ = r < 3.0e-5 ? vec2(1.0, 0.0) : dir_ / sqrt(r);
+        float t = len_ * 0.5; t *= t; float st = 1.0 / max(abs(turn_.x), abs(turn_.y)); len2_ = vec2(1.0 + (st - 1.0) * t, 1.0 - 0.5 * t); lob_ = 0.5 - 0.29 * t; clp_ = 1.0 / lob_;
+        sumC = vec3(0.0); sumW = 0.0;
+        add(vec2(0, -1), b); add(vec2(1, -1), c); add(vec2(-1, 0), e); add(vec2(0, 0), f); add(vec2(1, 0), g); add(vec2(2, 0), h);
+        add(vec2(-1, 1), i); add(vec2(0, 1), j); add(vec2(1, 1), k); add(vec2(2, 1), l); add(vec2(0, 2), n); add(vec2(1, 2), o);
+        col = clamp(sumC / sumW, lo4, hi4);
+        }
+        float gr = fract(sin(dot(gl_FragCoord.xy + fract(uTime) * 517.0, vec2(12.9898, 78.233))) * 43758.5453);
+        gl_FragColor = vec4(col * (1.0 + (gr - 0.5) * 0.013), 1.0);                                  // the film's grain, as fine as the screen
+      }` });
+    /* Smooth edges worked out from the finished picture (after FXAA), for when the graphics chip is spared from doing it four times over. */
+    this.calm = new THREE.ShaderMaterial({ uniforms: { tIn: { value: null }, uPx: { value: new THREE.Vector2() } }, depthTest: false, depthWrite: false, toneMapped: false, vertexShader: VERT, fragmentShader: `
+      uniform sampler2D tIn; uniform vec2 uPx; varying vec2 vUv;
+      vec3 at(vec2 o) { return textureLod(tIn, vUv + o * uPx, 0.0).rgb; } float lu(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+      void main() {
+        vec3 c = at(vec2(0.0)); float m = lu(c), n = lu(at(vec2(0, 1))), s = lu(at(vec2(0, -1))), e = lu(at(vec2(1, 0))), w = lu(at(vec2(-1, 0)));
+        float lo = min(m, min(min(n, s), min(e, w))), hi = max(m, max(max(n, s), max(e, w))), span = hi - lo;
+        if (span < max(0.05, hi * 0.14)) { gl_FragColor = vec4(c, 1.0); return; }
+        float ne = lu(at(vec2(1, 1))), nw = lu(at(vec2(-1, 1))), se = lu(at(vec2(1, -1))), sw = lu(at(vec2(-1, -1)));
+        float flat_ = abs(ne + nw - 2.0 * n) + 2.0 * abs(e + w - 2.0 * m) + abs(se + sw - 2.0 * s), tall = abs(ne + se - 2.0 * e) + 2.0 * abs(n + s - 2.0 * m) + abs(nw + sw - 2.0 * w);
+        bool level = tall >= flat_; float a = level ? s : w, b = level ? n : e, ga = abs(a - m), gb = abs(b - m); vec2 across = level ? vec2(0, 1) : vec2(1, 0), along = level ? vec2(1, 0) : vec2(0, 1);
+        if (ga >= gb) { across = -across; b = a; } float grad = max(ga, gb) * 0.25, mid = (m + b) * 0.5; vec2 at0 = across * 0.5; float d1 = 0.0, d2 = 0.0, l1 = 0.0, l2 = 0.0; bool done1 = false, done2 = false;
+        for (int i = 0; i < 6; i++) { float step_ = i < 3 ? 1.0 : 2.0 * float(i - 2);
+          if (!done1) { d1 += step_; l1 = lu(at(at0 - along * d1)) - mid; done1 = abs(l1) >= grad; }
+          if (!done2) { d2 += step_; l2 = lu(at(at0 + along * d2)) - mid; done2 = abs(l2) >= grad; }
+          if (done1 && done2) break; }
+        float near = min(d1, d2), off = ((d1 < d2 ? l1 : l2) < 0.0) != (m - mid < 0.0) ? 0.5 - near / (d1 + d2) : 0.0;
+        float sub = clamp(abs((2.0 * (n + s + e + w) + ne + nw + se + sw) / 12.0 - m) / span, 0.0, 1.0); sub = sub * sub * (3.0 - 2.0 * sub); off = max(off, sub * sub * 0.4);
+        gl_FragColor = vec4(at(across * off), 1.0);
+      }` });
+    this.even = this.small.clone(); this.quad = new FullScreenQuad(this.up);
+  }
+  /** The last pass must be the lens: it is the one that goes to the screen. */
+  render() {
+    const r = this.renderer, on = this.passes.filter((p) => p.enabled), was = r.getRenderTarget();
+    let from = this.world, to = this.renderTarget1, spare = this.renderTarget2;
+    on.forEach((p, n) => {
+      if (n === on.length - 1) { p.renderToScreen = this.scale === 1 && this.world.samples > 0; p.render(r, this.small, from, 0, false); return; }
+      p.renderToScreen = false; p.render(r, to, from, 0, false);
+      if (p.needsSwap) { from = to; to = spare; spare = from; }
+    });
+    let last = this.small;
+    if (!this.world.samples) { const u = this.calm.uniforms; u.tIn.value = last.texture; u.uPx.value.set(1 / last.width, 1 / last.height); this.quad.material = this.calm; last = this.even; r.setRenderTarget(this.scale === 1 ? null : last); this.quad.render(r); this.quad.material = this.up; }
+    if (this.scale !== 1) { const u = this.up.uniforms; u.tIn.value = last.texture; u.uSize.value.set(this.small.width, this.small.height); u.uTime.value = performance.now() / 1000; r.setRenderTarget(null); this.quad.render(r); }
+    r.setRenderTarget(was);
+  }
+  setSize(w, h) { super.setSize(w, h); const x = Math.floor(w * this._pixelRatio), y = Math.floor(h * this._pixelRatio); this.world.setSize(x, y); this.small.setSize(x, y); this.even.setSize(x, y); }
+  smooth(samples) { if (samples !== this.world.samples) { this.world.samples = samples; this.world.dispose(); } }
 }

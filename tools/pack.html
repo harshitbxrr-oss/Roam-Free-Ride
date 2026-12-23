@@ -1,0 +1,162 @@
+<!doctype html><meta charset="utf-8"><title>Packing the scenery</title><pre id="log">starting…</pre>
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/" } }</script>
+<script type="module">
+import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { RGBELoader } from "three/addons/loaders/RGBELoader.js";
+const log = (s) => { document.getElementById("log").textContent += "\n" + s; };
+const put = (name, body) => fetch("/" + name, { method: "PUT", body }).then((r) => { if (!r.ok) throw new Error(name); return r.text(); });
+const src = await fetch("/game.js").then((r) => r.text());
+const SCENERY = new Function("return " + src.match(/const SCENERY = (\[[\s\S]*?\n\]);/)[1])();
+const LITE = new Set(new Function("return " + src.match(/const LITE_IDS = new Set\((\[[\s\S]*?\])\)/)[1])());
+const CARDS = ["conifer", "youngtree", "broadleaf", "bigtree", "deserttree", "palm"];
+const only = new URLSearchParams(location.search).get("only");
+
+/* ---- pictures ---- */
+async function shrink(img, max, q) {
+  const k = Math.min(1, max / Math.max(img.width, img.height)), w = Math.max(1, Math.round(img.width * k)), h = Math.max(1, Math.round(img.height * k));
+  const bmp = k < 1 ? await createImageBitmap(img, { resizeWidth: w, resizeHeight: h, resizeQuality: "high", premultiplyAlpha: "none", colorSpaceConversion: "none" }) : img;
+  const c = new OffscreenCanvas(w, h); c.getContext("2d").drawImage(bmp, 0, 0);
+  const b = await c.convertToBlob({ type: "image/webp", quality: q });
+  return { bytes: new Uint8Array(await b.arrayBuffer()), w, h };
+}
+/* ---- shapes: 16-bit places, corners shared where they are the same, small steps from one to the next ---- */
+const zig = (d) => ((d << 1) ^ (d >> 31)) >>> 0;
+function packGeo(geo, unit) {
+  const P = geo.attributes.position, N = geo.attributes.normal, U = geo.attributes.uv, n = P.count, ix = geo.index;
+  geo.computeBoundingBox(); const lo = geo.boundingBox.min.toArray(), size = geo.boundingBox.getSize(new THREE.Vector3()).toArray().map((v) => v || 1e-6);
+  let ulo = [0, 0], usz = [1, 1];
+  if (U) { const a = [1e9, 1e9], b = [-1e9, -1e9]; for (let i = 0; i < n; i++) for (let k = 0; k < 2; k++) { const v = U.getComponent(i, k); a[k] = Math.min(a[k], v); b[k] = Math.max(b[k], v); } if (a[0] < 0 || a[1] < 0 || b[0] > 1 || b[1] > 1) { ulo = a; usz = b.map((v, k) => v - a[k] || 1e-6); } }
+  const unitUV = ulo[0] === 0 && ulo[1] === 0 && usz[0] === 1 && usz[1] === 1;
+  const seen = new Map(), out = [], idx = [], count = ix ? ix.count : n, remap = new Int32Array(n).fill(-1);
+  for (let j = 0; j < count; j++) {
+    const i = ix ? ix.getX(j) : j;
+    if (remap[i] < 0) {
+      const v = [];
+      for (let k = 0; k < 3; k++) v.push(Math.round((P.getComponent(i, k) - lo[k]) / size[k] * 65535));
+      const l = N ? Math.hypot(N.getX(i), N.getY(i), N.getZ(i)) || 1 : 1; for (let k = 0; k < 3; k++) v.push(N ? Math.round(N.getComponent(i, k) / l * 127) & 255 : 0);
+      for (let k = 0; k < 2; k++) v.push(U ? Math.round((U.getComponent(i, k) - ulo[k]) / usz[k] * 65535) : 0);
+      const key = v.join(); let at = seen.get(key); if (at === undefined) { at = out.length; seen.set(key, at); out.push(v); }
+      remap[i] = at;
+    }
+    idx.push(remap[i]);
+  }
+  const m = out.length, vb = new Uint8Array(m * 13), last = new Array(8).fill(0);
+  for (let i = 0; i < m; i++) {
+    let o = 0;
+    for (let k = 0; k < 8; k++) {
+      const wide = k < 3 || k > 5, x = out[i][k], d = zig(wide ? ((x - last[k]) << 16) >> 16 : ((x - last[k]) << 24) >> 24); last[k] = x;
+      vb[o * m + i] = d & 255; o++; if (wide) { vb[o * m + i] = d >> 8 & 255; o++; }
+    }
+  }
+  const ib = []; let high = 0;                              // each corner as "how far back from the newest one"
+  for (const i of idx) { let c = high - i; if (i === high) high++; while (c > 127) { ib.push(c & 127 | 128); c >>>= 7; } ib.push(c); }
+  return { head: { v: m, i: idx.length, ib: ib.length, lo, size, uv: U ? (unitUV ? 1 : [...ulo, ...usz]) : 0, n: N ? 1 : 0 }, bytes: [vb, new Uint8Array(ib)] };
+}
+/* ---- one scenery model -> one file ---- */
+const loader = new GLTFLoader(), byKind = {};
+function takeApart(kind, root, whole) {                       // the same steps as addScenery in game.js
+  root.updateMatrixWorld(true); const seen = new Set(), list = [];
+  for (const top of whole ? [root] : root.children) {
+    const box = new THREE.Box3().setFromObject(top), c = box.getCenter(new THREE.Vector3()), parts = [];
+    top.traverse((o) => { if (!o.isMesh) return;
+      const geo = (seen.has(o.geometry) ? o.geometry.clone() : o.geometry).applyMatrix4(o.matrixWorld).translate(-c.x, -box.min.y, -c.z); seen.add(o.geometry); parts.push({ geo, mat: o.material }); });
+    if (parts.length) list.push({ parts });
+  }
+  return list;
+}
+const cards = [];
+async function packModel(s) {
+  const dir = LITE.has(s.id) || s.lite ? "lite" : "polyhaven", gltf = await loader.loadAsync(`/models/${dir}/${s.id}/${s.id}.gltf`), pieces = takeApart(s.kind, gltf.scene, s.whole);
+  const mats = [], images = [], chunks = [], matAt = new Map(), imgAt = new Map();
+  const image = async (t, max, q) => {
+    if (!t) return -1; const key = t.source.uuid + max; if (imgAt.has(key)) return imgAt.get(key);
+    const im = await shrink(t.image, max, q); const at = images.length; images.push({ b: im.bytes.length }); images[at].data = im.bytes; imgAt.set(key, at); return at;
+  };
+  const texOf = async (t, max, q) => { if (!t) return 0; const o = { i: await image(t, max, q), ws: t.wrapS, wt: t.wrapT }; if (t.channel) throw new Error("second uv set in " + s.id); if (t.offset.x || t.offset.y || t.repeat.x !== 1 || t.repeat.y !== 1 || t.rotation) Object.assign(o, { o: t.offset.toArray(), r: t.repeat.toArray(), a: t.rotation }); return o; };
+  const head = { id: s.id, kind: s.kind, pieces: [] };
+  for (const p of pieces) { const parts = []; for (const { geo, mat } of p.parts) {
+    if (!matAt.has(mat)) {
+      const glow = /_glass|_bulb/.test(mat.name), col = mat.map?.image, big = col ? Math.max(col.width, col.height) : 0; void big;
+      const m = glow ? { name: mat.name, glow: 1 } : { name: mat.name, phys: mat.isMeshPhysicalMaterial ? 1 : 0, c: mat.color.toArray(), r: mat.roughness, m: mat.metalness, side: mat.side, cut: mat.transparent || mat.alphaTest > 0 ? 1 : 0,
+        ns: mat.normalScale.toArray(), map: await texOf(mat.map, 1024, 0.9), nor: await texOf(mat.normalMap, 512, 0.92), rough: await texOf(mat.roughnessMap, 512, 0.9), metal: await texOf(mat.metalnessMap, 512, 0.9), ao: await texOf(mat.aoMap, 512, 0.9), ...(mat.isMeshPhysicalMaterial ? { ior: mat.ior, spec: mat.specularIntensity, specCol: mat.specularColor.toArray() } : {}) };
+      if (mat.emissive?.getHex() || mat.emissiveMap || mat.alphaMap || mat.specularIntensityMap) throw new Error("material part not handled in " + s.id);
+      if (m.cut && col) {                                     // a cut-out surface whose picture has no see-through parts needs no cutting
+        const c = new OffscreenCanvas(col.width, col.height), g = c.getContext("2d"); g.drawImage(col, 0, 0); const d = g.getImageData(0, 0, c.width, c.height).data; let solid = true; for (let i = 3; i < d.length; i += 4) if (d[i] < 255) { solid = false; break; } m.solid = solid ? 1 : 0;
+      }
+      matAt.set(mat, mats.length); mats.push(m);
+    }
+    const g = packGeo(geo); chunks.push(...g.bytes); parts.push({ m: matAt.get(mat), ...g.head });
+  } head.pieces.push(parts); }
+  head.mats = mats; head.images = images.map((i) => i.b);
+  const h = new TextEncoder().encode(JSON.stringify(head)), size = 4 + h.length + chunks.reduce((a, b) => a + b.length, 0) + images.reduce((a, b) => a + b.b, 0), all = new Uint8Array(size);
+  new DataView(all.buffer).setUint32(0, h.length, true); all.set(h, 4); let at = 4 + h.length;
+  for (const b of [...chunks, ...images.map((i) => i.data)]) { all.set(b, at); at += b.length; }
+  if (!only || only === s.id) log(`${s.id}: ${(await put(s.id + ".rfr", all)) / 1000 | 0} KB, ${mats.map((m) => m.cut ? (m.solid ? "solid" : "CUT") : "-").join(" ")}`);
+  if (CARDS.includes(s.kind)) { await photograph(s, pieces); }
+  for (const p of pieces) for (const { geo, mat } of p.parts) { geo.dispose(); for (const k of ["map", "normalMap", "roughnessMap", "metalnessMap", "aoMap"]) { mat[k]?.image?.close?.(); mat[k]?.dispose(); } mat.dispose(); }
+}
+/* ---- the far trees: a picture of each, taken in the evening light, all on one sheet ---- */
+const renderer = new THREE.WebGLRenderer(), studio = new THREE.Scene();
+async function photograph(s, pieces) {
+  pieces.forEach((piece, n) => {
+    const g = new THREE.Group();
+    for (const pt of piece.parts) { const m = pt.mat; if (m.transparent || m.alphaTest > 0) { m.transparent = false; m.alphaTest = 0.5; m.side = THREE.DoubleSide; } for (const t of [m.map, m.normalMap, m.roughnessMap]) if (t) t.anisotropy = 16; g.add(new THREE.Mesh(pt.geo, m)); }
+    const size = new THREE.Box3().setFromObject(g).getSize(new THREE.Vector3()), hw = Math.max(size.x, size.z) / 2 * 1.02, h = size.y * 1.01;
+    const cam = new THREE.OrthographicCamera(-hw, hw, h, 0, 0.1, 200); cam.position.set(0, 0, 100);
+    const W = 256, H = Math.min(1024, Math.round(256 * h / (2 * hw))), rt = new THREE.WebGLRenderTarget(W, H, { samples: 4 });
+    studio.add(g); renderer.setRenderTarget(rt); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(studio, cam);
+    const px = new Uint8ClampedArray(W * H * 4); renderer.readRenderTargetPixels(rt, 0, 0, W, H, px); renderer.setRenderTarget(null); studio.remove(g); rt.dispose();
+    cards.push({ id: s.id, n, kind: s.kind, hw, h, W, H, px });
+  });
+}
+async function sheet() {
+  const S = 4096, pad = 8; cards.sort((a, b) => b.H - a.H); let x = pad, y = pad, row = 0;
+  for (const c of cards) { if (x + c.W + pad > S) { x = pad; y += row + pad; row = 0; } c.x = x; c.y = y; x += c.W + pad; row = Math.max(row, c.H); }
+  const H = [512, 1024, 1536, 2048, 3072, 4096].find((h) => h >= y + row + pad), all = new OffscreenCanvas(S, H), g = all.getContext("2d");
+  for (const c of cards) g.putImageData(new ImageData(c.px, c.W, c.H), c.x, c.y);              // first row of each picture is its foot
+  await put("cards.webp", await all.convertToBlob({ type: "image/webp", quality: 0.95 }));
+  await put("cards.json", JSON.stringify(cards.map(({ id, n, kind, hw, h, W, H: ch, x, y }) => ({ id, n, kind, hw: +hw.toFixed(4), h: +h.toFixed(4), uv: [x / S, y / H, W / S, ch / H].map((v) => +v.toFixed(6)) }))));
+  log(`cards: ${cards.length} on ${S} x ${H}`);
+}
+/* ---- the evening sky: turned to its place beforehand; brightness of each part kept apart from its colours, the sun kept exactly ---- */
+async function sky() {
+  const tex = await new RGBELoader().setDataType(THREE.FloatType).loadAsync("/models/sky/qwantani_dusk_2_puresky_4k.hdr"), { data, width: W, height: H } = tex.image, ch = data.length / (W * H);
+  let best = -1, bx = 0, by = 0; for (let y = 0; y < H / 2; y++) for (let x = 0; x < W; x += 2) { const k = (y * W + x) * ch, l = data[k] + data[k + 1] + data[k + 2]; if (l > best) { best = l; bx = x; by = y; } }
+  const want = Math.atan2(-1, 0.35) / (Math.PI * 2) + 0.5, mod = (a, b) => ((a % b) + b) % b, shift = mod(Math.round(want * W - bx), W), A = new Float32Array(W * H * 3);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const f = (y * W + x) * ch, t = (y * W + (x + shift) % W) * 3; for (let c = 0; c < 3; c++) A[t + c] = data[f + c]; }
+  const row = Math.round(H * (0.5 - 0.012)), sum = [0, 0, 0]; for (let x = 0; x < W; x++) for (let c = 0; c < 3; c++) sum[c] += A[(row * W + x) * 3 + c];
+  // light grid: the brightest value in each 32-pixel square; squares with very uneven light (round the sun) are kept as they are
+  const B = 32, gw = W / B, gh = H / B, top = new Float32Array(gw * gh), low = new Float32Array(gw * gh).fill(1e9);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const k = (y / B | 0) * gw + (x / B | 0), i = (y * W + x) * 3, m = Math.max(A[i], A[i + 1], A[i + 2]); if (m > top[k]) top[k] = m; if (m < low[k]) low[k] = m; }
+  const raw = []; for (let k = 0; k < gw * gh; k++) if (top[k] > 14 && top[k] / Math.max(low[k], 1e-4) > 1.6 || top[k] / Math.max(low[k], 1e-4) > 40) { raw.push(k); }
+  const isRaw = new Set(raw), grid = new Float32Array((gw + 1) * (gh + 1));
+  for (let y = 0; y <= gh; y++) for (let x = 0; x <= gw; x++) { let m = 1e-4; for (let dy = -1; dy <= 0; dy++) for (let dx = -1; dx <= 0; dx++) { const yy = y + dy, k = yy * gw + mod(x + dx, gw); if (yy >= 0 && yy < gh && !isRaw.has(k)) m = Math.max(m, top[k]); } grid[y * (gw + 1) + x] = m; }
+  const cv = new OffscreenCanvas(W, H), g = cv.getContext("2d"), im = g.createImageData(W, H), srgb = (v) => (v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const gx = x / B, gy = y / B, a = gx | 0, b = gy | 0, u = gx - a, v = gy - b, q = gw + 1, M = (grid[b * q + a] * (1 - u) + grid[b * q + a + 1] * u) * (1 - v) + (grid[(b + 1) * q + a] * (1 - u) + grid[(b + 1) * q + a + 1] * u) * v, i = (y * W + x) * 3, o = (y * W + x) * 4; for (let c = 0; c < 3; c++) im.data[o + c] = srgb(Math.min(1, A[i + c] / M)) * 255 + 0.5; im.data[o + 3] = 255; }
+  g.putImageData(im, 0, 0); const pic = new Uint8Array(await (await cv.convertToBlob({ type: "image/webp", quality: 0.96 })).arrayBuffer());
+  const rawPx = new Float32Array(raw.length * B * B * 3); raw.forEach((k, j) => { const ty = (k / gw | 0) * B, tx = k % gw * B; for (let y = 0; y < B; y++) for (let x = 0; x < B; x++) for (let c = 0; c < 3; c++) rawPx[(j * B * B + y * B + x) * 3 + c] = A[((ty + y) * W + tx + x) * 3 + c]; });
+  const half = new Uint16Array(rawPx.length); for (let i = 0; i < half.length; i++) half[i] = THREE.DataUtils.toHalfFloat(Math.min(65000, rawPx[i]));
+  const head = new TextEncoder().encode(JSON.stringify({ W, H, B, by, sum: sum.map((v) => v / W), raw, pic: pic.length }).padEnd(4)), hl = Math.ceil(head.length / 4) * 4, h4 = new Uint8Array(hl).fill(32); h4.set(head);
+  const all = new Uint8Array(4 + hl + grid.byteLength + half.byteLength + pic.length); new DataView(all.buffer).setUint32(0, hl, true); let at = 4; for (const b of [h4, new Uint8Array(grid.buffer), new Uint8Array(half.buffer), pic]) { all.set(b, at); at += b.length; }
+  log(`sky: ${(await put("sky.rfr", all)) / 1000 | 0} KB, ${raw.length} squares kept whole, brightest ${best / 3}`);
+  tex.dispose(); const T = new THREE.DataTexture(new Uint16Array(W * H * 4), W, H, THREE.RGBAFormat, THREE.HalfFloatType, THREE.EquirectangularReflectionMapping, THREE.RepeatWrapping, THREE.ClampToEdgeWrapping, THREE.LinearFilter, THREE.LinearFilter);
+  for (let i = 0; i < W * H; i++) { for (let c = 0; c < 3; c++) T.image.data[i * 4 + c] = THREE.DataUtils.toHalfFloat(Math.min(65000, A[i * 3 + c])); T.image.data[i * 4 + 3] = 15360; }
+  T.flipY = true; T.colorSpace = THREE.LinearSRGBColorSpace; T.needsUpdate = true;
+  const pm = new THREE.PMREMGenerator(renderer); studio.environment = pm.fromEquirectangular(T).texture; T.dispose();
+  const key = new THREE.DirectionalLight("#ffd6b0", 2.4); key.position.set(0.5, 0.7, 1); studio.add(key, new THREE.HemisphereLight("#9fb0d8", "#3a3026", 0.5));
+}
+async function ground() {
+  for (const n of ["asphalt_02", "aerial_grass_rock", "aerial_rocks_02", "coast_sand_01", "clay_roof_tiles", "white_plaster_02", "plastered_stone_wall"]) for (const m of ["diff", "nor", "rough"]) {
+    const img = await createImageBitmap(await fetch(`/models/Textures/${n}_${m}.jpg`).then((r) => r.blob()), { premultiplyAlpha: "none", colorSpaceConversion: "none" }), small = m === "rough" || /clay_roof|plaster/.test(n), im = await shrink(img, small ? 1024 : 2048, m === "nor" ? 0.92 : 0.9); img.close();
+    log(`${n}_${m}: ${(await put(`${n}_${m}.webp`, im.bytes)) / 1000 | 0} KB`);
+  }
+}
+try {
+  log("sky"); await sky();
+  if (!only || only === "ground") await ground();
+  for (const s of SCENERY) if (!only || only === s.id) await packModel(s);
+  if (!only) await sheet();
+  log("done"); document.title = "done";
+} catch (e) { log("FAILED " + (e.stack || e)); document.title = "failed"; }
+</script>

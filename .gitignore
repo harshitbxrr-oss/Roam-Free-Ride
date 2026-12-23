@@ -10,6 +10,7 @@
 !/package-lock.json
 !/build.js
 !/serve.js
+!/tools/
 !/Roam Free Ride/
 
 /Roam Free Ride/*
@@ -30,6 +31,7 @@
 !/Roam Free Ride/race.js
 !/Roam Free Ride/net.js
 !/Roam Free Ride/effects.js
+!/Roam Free Ride/scenery.js
 !/Roam Free Ride/boom.js
 !/Roam Free Ride/gloves.js
 !/Roam Free Ride/carfacts.js
@@ -52,6 +54,7 @@
 !/Roam Free Ride/models/Textures/
 !/Roam Free Ride/models/sky/
 !/Roam Free Ride/models/lite/
+!/Roam Free Ride/models/packed/
 !/Roam Free Ride/models/animals/
 !/Roam Free Ride/models/my-cars/
 !/Roam Free Ride/models/cars-real/

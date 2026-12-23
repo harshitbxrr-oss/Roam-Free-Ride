@@ -1018,6 +1018,26 @@ function initCarMaterials() {
 /** A copy of a car model, turned to face -z (the way the road runs). Each wheel gets a steer pivot at its hub with a
     spin pivot inside; the wheel's parts are moved into it keeping their place, so any model's wheels can turn.
     Wheels are found by name (Wheel_FL…) or, for cars you add, by name and size. */
+/** The lamps of the other cars on the road: materials of their own, lit at night only. */
+const roadLit = new Map();
+function roadLamps(model) {
+  const own = (m) => {
+    if (!/^(LED|Projector_Glass|Bulb|LED_Red|Taillight_Glass)$/.test(m.name)) return m;
+    if (!roadLit.has(m)) { const c = m.clone(), like = { LED: 2.2, Projector_Glass: 0.8, Bulb: 1.6, LED_Red: 0.9, Taillight_Glass: 0.6 }; c.userData.on = like[m.name]; c.emissiveIntensity = lamps.night ? c.userData.on : 0; roadLit.set(m, c); }
+    return roadLit.get(m);
+  };
+  model.traverse((o) => { if (o.isMesh) o.material = Array.isArray(o.material) ? o.material.map(own) : own(o.material); });
+}
+/** Where another car's two headlamps are: its lamp parts, or else the front of the car at the usual height. */
+function roadPlaces(g, model, size) {
+  const [l, r] = lampPlaces(g, size, [...roadLit.values()].filter((m) => /^(LED|Projector_Glass|Bulb)$/.test(m.name))), flip = (p) => p && new THREE.Vector3(-p.x, p.y, p.z);
+  return [l || flip(r), r || flip(l)].map((p, i) => {
+    if (p) return p;
+    const x = (i ? 1 : -1) * size.x * 0.34, y = size.y * 0.47, s = lampSpot(model, -x, y, 1);
+    return new THREE.Vector3(x, y, s ? -s.z - 0.03 : -size.z / 2 - 0.02);
+  });
+}
+function setRoadLamps() { if (roadLit.night === lamps.night) return; roadLit.night = lamps.night; for (const c of roadLit.values()) c.emissiveIntensity = lamps.night ? c.userData.on : 0; }
 function modelInstance(tpl) {
   const m = tpl.clone(true);
   m.rotation.y = Math.PI;
@@ -1349,7 +1369,7 @@ function buildPlayerCar(spec) {
     const s = p && lampSpot(model, -p.x, p.y, 1);
     if (s) p.z = Math.max(p.z - 0.5, Math.min(p.z, -s.z - 0.03));
   }
-  const lit = places.filter(Boolean), rays = makeRays(body, lit), { beam, tail } = makeBeams(size.z, !LOW_MEM && settings.quality === "ultra", lit.reduce((s, p) => s + p.y, 0) / lit.length);
+  const lit = places.filter(Boolean), rays = makeRays(body, lit), { beam, tail } = makeBeams(size.z, !LOW_MEM && settings.quality === "ultra", lit.reduce((s, p) => s + p.y, 0) / lit.length, Math.min(...lit.map((p) => p.z)), lit.reduce((s, p) => s + Math.abs(p.x), 0) / lit.length);
   body.add(beam, beam.target, tail);
   g.userData = { mirrors, cluster, eye, wipers, openings, lampParts, extra, wipe: 0, beam, tail, rays, places: lit, blinkers, headMats, body, wheels: model.userData.wheels, wheelR: model.userData.wheelR, steeringWheel, spec, paint, brakeMats,
                  length: size.z, width: size.x, height: size.y, lastSpeed: 0 };
@@ -1419,13 +1439,13 @@ function smallPartsApart(g) {
 /** A traffic vehicle: everyday cars, vans, trucks and a bus. */
 function buildTrafficCar(i) {
   const name = TRAFFIC_MODELS[i % TRAFFIC_MODELS.length];
-  const g = new THREE.Group(), model = modelInstance(trafficTemplates[name]);
+  const g = new THREE.Group(), model = modelInstance(trafficTemplates[name]); roadLamps(model);
   fitBadges(model, carName(name));
   if (i > 3) {                                            // the second and third of each model come in another colour
     const { paint } = ownPaintwork(model, {}); if (paint) { paint.color.set(TRAFFIC_PAINT[(i - 4) % TRAFFIC_PAINT.length]); }
   }
   const size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
-  g.add(model, blobShadow(size.z, size.x)); const throwRoom = carGlow(g, size);
+  g.add(model, blobShadow(size.z, size.x)); const throwRoom = carGlow(g, size, roadPlaces(g, model, size));
   g.userData = { throwRoom, length: size.z, width: size.x, wheels: model.userData.wheels, wheelR: model.userData.wheelR };
   const far = farCopy(model);
   smallPartsApart(model);
@@ -1658,7 +1678,7 @@ function updateAir(dt) {
     if (glowFlies.visible) { const c = camera.position; u.uC.value.set(c.x, 0, c.z); u.uRoad.value.set(roadX(c.z), (roadX(c.z + 30) - roadX(c.z - 30)) / 60, roadY(c.z), (roadY(c.z + 30) - roadY(c.z - 30)) / 60); u.uH.value = renderer.domElement.height; }
   }
   if (cabin && car) {                                       // the light in the car: in the dark when you sit in it or a door is open
-    const u = car.userData, open = (u.openings || []).some((p) => p.kind === "door" && p.a > 0.05), dark = TIMES[hourNow()]?.lights || tunnelAt(state.z, 0), want = settings.cabin === "off" ? 0 : settings.cabin === "on" || (dark && (open || state.cam === "cockpit" && !state.photo)) ? 1 : 0;
+    const u = car.userData, open = (u.openings || []).some((p) => p.kind === "door" && p.a > 0.05), dark = TIMES[hourNow()]?.lights || tunnelAt(state.z, 0), want = settings.cabin === "off" || state.wrecked ? 0 : settings.cabin === "on" || (dark && (open || state.cam === "cockpit" && !state.photo)) ? 1 : 0;
     cabin.intensity += (want * (state.cam === "cockpit" ? 0.35 : 1.1) - cabin.intensity) * Math.min(1, dt * 4 + 0.02);
     if (cabin.intensity > 0.002 && u.body) { cabin.position.copy(u.eye || cabinAt.set(-0.36, u.height * 0.83, u.length * 0.06)); cabin.position.x = 0; cabin.position.y += 0.1; cabin.position.z -= 0.12; u.body.localToWorld(cabin.position); }
   }
@@ -2922,6 +2942,7 @@ function charred(m) {
 /** A wreck: scorched paint and glass. on = false puts it all back. */
 function wreckLook(g, on) {
   g.traverse((o) => {
+    if (o.userData.glow) o.visible = !on;                       // its lights go out with it
     if (!o.isMesh || o.userData.lamp || o.material === carMats.shadow || o.material.blending > THREE.NormalBlending) return;      // the soft shadow and the lights' glow don't burn
     if (on && !o.userData.whole) { o.userData.whole = o.material; o.material = Array.isArray(o.material) ? o.material.map(charred) : charred(o.material); }
     else if (!on && o.userData.whole) { o.material = o.userData.whole; delete o.userData.whole; }
@@ -3244,8 +3265,9 @@ function gearbox(dt, up, maxSpeed) {
 
 /* Lamps: L switches the headlights, , and . signal left and right (they cancel themselves once a turn is done),
    / is hazard lights. */
-const lamps = { head: true, high: false, dark: 0, gloomy: false, blink: null, turned: false };
-const blinkOn = () => !!lamps.blink && (performance.now() % 760) < 400;
+/* They come on by themselves at night only; at any other time they stay off until the player switches them on. A wrecked car has no lights. */
+const lamps = { on: false, get head() { return this.on && !state.wrecked; }, night: null, high: false, dark: 0, blink: null, turned: false };
+const blinkOn = () => !!lamps.blink && !state.wrecked && (performance.now() % 760) < 400;
 function signal(which) {
   lamps.blink = lamps.blink === which ? null : which; lamps.turned = false;
 }
@@ -3255,7 +3277,12 @@ function updateLamps() {
   // How dark it is: the time of day, heavy weather, or being inside a tunnel.
   const want = Math.max({ late: 0.75, night: 1 }[hourNow()] || 0, 0.75 * Math.min(1, Math.max(0, 1 - wx.sun)), tunnelAt(state.z) ? 0.8 : 0);
   lamps.dark += (want - lamps.dark) * 0.05;
-  setBeams(u, lamps.head && (lamps.high ? "high" : "low"), state.braking, lamps.dark); setGlow(lamps.dark);
+  setBeams(u, lamps.head && (lamps.high ? "high" : "low"), state.braking && !state.wrecked, lamps.dark); setRoadLamps(); setGlow(lamps.dark, lamps.night ? Math.max(0.6, lamps.dark) : 0);
+  const reverse = state.speed < -0.3 && !state.wrecked;
+  const blink = blinkOn();
+  setLamps(u.lampParts, { head: lamps.head, brake: state.braking && !state.wrecked, reverse, left: blink && ["left", "hazard"].includes(lamps.blink), right: blink && ["right", "hazard"].includes(lamps.blink) });
+  for (const e of u.extra) e.l.visible = e.kind === "brake" ? state.braking && !state.wrecked : e.kind === "head" ? lamps.head : reverse;
+  for (const m of u.brakeMats) m.emissiveIntensity = state.wrecked ? 0 : state.braking ? 6 : lamps.head ? 0.9 : 0;
   for (const m of u.headMats) m.emissiveIntensity = lamps.head ? m.userData.on * (m.userData.head ? (lamps.high ? 5 : 3.6) : 1) : 0;
   if (lamps.blink === "left" || lamps.blink === "right") {           // self-cancel after the wheel comes back
     const dir = lamps.blink === "left" ? 1 : -1;
@@ -3352,10 +3379,6 @@ function updateParts(dt) {
   if (Math.abs(state.speed) > 2) for (const p of u.openings) p.want = 0;
   moveOpenings(u.openings, dt);
   for (const m of u.mirrors) if (m.side !== "C") m.mesh.visible = state.cam !== "bumper";
-  const reverse = state.speed < -0.3;
-  const blink = blinkOn();
-  setLamps(u.lampParts, { head: lamps.head, brake: state.braking, reverse, left: blink && ["left", "hazard"].includes(lamps.blink), right: blink && ["right", "hazard"].includes(lamps.blink) });
-  for (const e of u.extra) e.l.visible = e.kind === "brake" ? state.braking : e.kind === "head" ? lamps.head : reverse;
   const on = wiperMode === "on" || (wiperMode === "auto" && wx.rain > 0.15 && !tunnelAt(state.z));
   if (on || u.wipe % (Math.PI * 2) > 0.05) {
     const before = Math.floor(u.wipe / (Math.PI * 2));
@@ -3432,7 +3455,7 @@ function placeCar(dt) {
   const { body, wheels } = car.userData;
   if (car.userData.bodyY === undefined) car.userData.bodyY = body.position.y;
   if (state.wrecked) {                                   // slumped on a broken wheel
-    body.rotation.set(-0.035, state.slide, 0.085); body.position.y = car.userData.bodyY - 0.1;
+    body.rotation.set(-0.035, state.slide, 0.085); body.position.y = car.userData.bodyY - 0.1; if (PACKED) { shadowInOne(car.userData); carInOne(car.userData); }      // the burnt parts show, not the joined clean ones
     updateLamps();
     return;
   }
@@ -3450,7 +3473,6 @@ function placeCar(dt) {
     w.spin.rotation.x += (state.speed * dt) / car.userData.wheelR;   // models face +z inside the car, so forward is a positive spin
     if (w.steer.userData.front) w.steer.rotation.y = state.steer * 0.45;
   }
-  for (const m of car.userData.brakeMats) m.emissiveIntensity = state.braking ? 6 : 0.9;
   updateLamps();
   updateParts(dt);
   const sw = car.userData.steeringWheel;
@@ -3970,7 +3992,7 @@ function applyTime() {
   stars.material.opacity = t.stars; stars.visible = t.stars > 0;
 
   renderer.toneMappingExposure = t.exp; renderer.userData = { ...(renderer.userData || {}), baseExposure: t.exp };
-  lamps.head = t.lights || lamps.head;
+  if (lamps.night !== !!t.lights) { lamps.night = lamps.on = !!t.lights; lamps.high = false; }           // night falls: on; day breaks: off
 }
 function initStars() {
   const n = 2500, p = new Float32Array(n * 3), v = new THREE.Vector3();
@@ -4220,9 +4242,6 @@ function updateWeather(dt) {
   mats.terrain.userData.snowAll.value = wx.settle * 0.75;
   mats.grass.userData.gust.value = wx.wind;
   for (const f of flocks) f.im.visible = hourNow() !== "night" && wx.rain + wx.snow < 0.3;   // birds shelter from rain and snow
-  const gloomy = wx.sun < 0.3 && state.running;
-  if (gloomy && !lamps.gloomy) lamps.head = true;                                                // it has just turned gloomy: headlights on (L still works)
-  lamps.gloomy = gloomy;
   // lightning in storms: a double flash, thunder a moment later
   wx.flash = Math.max(0, wx.flash - dt * 6);
   if (wx.storm > 0.6 && state.time > wx.nextFlash) {
@@ -4869,8 +4888,8 @@ function dressFriend(f) {
 }
 function buildFriendCar(spec) {
   const g = new THREE.Group(), model = modelInstance(templates[spec.model]), size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
-  if (!spec.own) fitBadges(model, spec.name);
-  g.add(model, blobShadow(size.z, size.x)); const throwRoom = carGlow(g, size), { paint, brakeMats } = ownPaintwork(model, spec);
+  if (!spec.own) { fitBadges(model, spec.name); roadLamps(model); }
+  g.add(model, blobShadow(size.z, size.x)); const throwRoom = carGlow(g, size, roadPlaces(g, model, size)), { paint, brakeMats } = ownPaintwork(model, spec);
   g.userData = { throwRoom, spec, paint, brakeMats, body: g, length: size.z, width: size.x, height: size.y, wheels: model.userData.wheels, wheelR: model.userData.wheelR };
   return g;
 }
@@ -4894,7 +4913,7 @@ function updateFriends(dt) {
     const g = f.mesh, u = g.userData; g.visible = true;
     g.position.set(f.x, P(1) + 0.034, f.z); g.rotation.set(P(4), yaw + P(7), 0, "YXZ");
     for (const w of u.wheels) { w.spin.rotation.x += (sp * dt) / u.wheelR; if (w.steer.userData.front) w.steer.rotation.y = P(6) * 0.45; }
-    for (const m of u.brakeMats || []) m.emissiveIntensity = b.p[8] & 1 ? 6 : 0.9;
+    for (const m of u.brakeMats || []) m.emissiveIntensity = b.p[8] & 1 ? 6 : lamps.night ? 0.9 : 0;
     const d = camera.position.distanceTo(g.position), s = Math.min(9, 2.2 * Math.max(1, d / 16)); f.tag.scale.set(s, s * 0.1875, 1); f.tag.visible = d > 5 && d < 700;
   }
 }
@@ -5083,7 +5102,8 @@ addEventListener("keydown", (e) => {
   if (e.code === "KeyX" && box.manual) shift(box.gear + 1);
   if (e.code === "KeyZ" && box.manual) shift(box.gear - 1);
   if (e.code === "KeyL") {                                // low beam, high beam, off
-    if (!lamps.head) { lamps.head = true; lamps.high = false; } else if (!lamps.high) lamps.high = true; else lamps.head = lamps.high = false;
+    if (state.wrecked) return flashWarn("Lights broken · K to repair", 1500);
+    if (!lamps.on) { lamps.on = true; lamps.high = false; } else if (!lamps.high) lamps.high = true; else lamps.on = lamps.high = false;
     flashWarn("Headlights " + (lamps.head ? (lamps.high ? "high beam" : "low beam") : "off"), 1200);
   }
   if (e.code === "KeyU") togglePart("door");
@@ -5291,7 +5311,7 @@ function frame(t) {
     updateTrial(dt); race.update(dt);
     updateHud(onRoad);
     updateSound();
-  } else if (state.photo) placeCamera(dt, false);
+  } else if (state.photo) { updateLamps(); updateParts(0); placeCamera(dt, false); }      // the hour can be changed here: the lamps follow
   updateFriends(dt);
   sun.target.position.copy(car.position);                           // keep the shadow square round the car
   if (sun.shadow.camera.right < 45) { const ahead = ["hood", "cockpit", "bumper", "chase", "far"].includes(state.cam) && !state.photo ? 14 : 0; sun.target.position.x -= Math.sin(state.yaw) * ahead; sun.target.position.z -= Math.cos(state.yaw) * ahead; }      // the smaller one reaches further forward than back

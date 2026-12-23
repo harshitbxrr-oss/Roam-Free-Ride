@@ -3248,15 +3248,61 @@ function shadowInOne(u) {
       for (const turn of both ? [false, true] : [flip]) for (let i = 0; i < n; i += 3) for (let e = 0; e < 3; e++) { const c = i + (turn ? 2 - e : e); v.fromBufferAttribute(p, ix ? ix.getX(c) : c).applyMatrix4(rel).toArray(pos, k); k += 3; }
     }
     const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-    u.shade.mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false })); u.shade.mesh.castShadow = true; u.shade.mesh.visible = false; u.shade.mesh.name = "shadow"; u.body.add(u.shade.mesh);
+    u.shade.mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false })); u.shade.mesh.castShadow = true; u.shade.mesh.visible = false; u.shade.mesh.name = "shadow"; u.shade.mesh.userData.lamp = true; u.body.add(u.shade.mesh);
   }
   const s = u.shade, want = !!s.mesh && !inspect.on && !state.photo && !state.wrecked && Math.abs(state.speed) > 1 && !u.openings.some((p) => p.a > 0.001);
   if (want === s.on) return;
   s.on = want; s.mesh.visible = want; for (const o of s.parts) o.castShadow = !want;
 }
+/** Seen from outside while driving, the fixed parts of the car that share a material are drawn together: the same triangles, normals, pictures and materials, in about a third
+    of the drawings. Wheels, steering wheel, wipers, mirrors, lamps and glass stay on their own; with anything open, damaged or looked at closely every part is itself again. */
+function carInOne(u) {
+  const want = !!u.shade?.on && !["cockpit", "hood", "bumper"].includes(state.cam) && car.visible;
+  if (want === !!u.joined?.on) return;
+  if (want && (!u.joined || u.joined.parts.some((p) => p.o.material !== p.m))) {
+    u.joined?.meshes.forEach((m) => { u.body.remove(m); m.geometry.dispose(); });
+    u.joined = { on: false, parts: [], meshes: [] }; car.updateMatrixWorld(true);
+    const moving = new Set([u.steeringWheel, ...u.wheels.flatMap((w) => [w.steer, w.spin]), ...u.wipers.map((w) => w.pivot), ...u.mirrors.map((m) => m.mesh)].filter(Boolean));
+    const inv = new THREE.Matrix4().copy(u.body.matrixWorld).invert(), lots = new Map(), names = ["position", "normal", "uv", "uv1", "color", "tangent"];
+    u.body.traverseVisible((o) => {
+      if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || Array.isArray(o.material) || o.material.transparent || o.material.isShaderMaterial || o === u.shade.mesh || o.userData.lamp || Object.hasOwn(o, "onBeforeRender") || o.morphTargetInfluences) return;
+      for (let p = o; p && p !== u.body; p = p.parent) if (moving.has(p)) return;
+      const has = Object.keys(o.geometry.attributes); if (!has.includes("normal") || has.some((n) => !names.includes(n)) || o.geometry.drawRange.count !== Infinity) return;
+      const key = [o.material.uuid, o.layers.mask, o.receiveShadow, o.renderOrder, ...names.map((n) => (o.geometry.attributes[n] ? o.geometry.attributes[n].itemSize : 0))].join(); if (!lots.has(key)) lots.set(key, []); lots.get(key).push(o);
+    });
+    const rel = new THREE.Matrix4(), nm = new THREE.Matrix3(), v = new THREE.Vector3(); let room = 700000;
+    for (const lot of lots.values()) {
+      const verts = lot.reduce((n, o) => n + o.geometry.attributes.position.count, 0); if (lot.length < 2 || verts > room) continue; room -= verts;
+      const g = new THREE.BufferGeometry(), out = {}; let at = 0;
+      for (const n of names) { const a = lot[0].geometry.attributes[n]; if (a) out[n] = { size: a.itemSize, to: new Float32Array(verts * a.itemSize) }; }
+      const index = new Uint32Array(lot.reduce((n, o) => n + (o.geometry.index || o.geometry.attributes.position).count, 0)); let k = 0;
+      for (const o of lot) {
+        rel.multiplyMatrices(inv, o.matrixWorld); nm.getNormalMatrix(rel); const A = o.geometry.attributes, count = A.position.count, ix = o.geometry.index, n = ix ? ix.count : count, turn = rel.determinant() < 0;
+        for (const name in out) {
+          const { size, to } = out[name], a = A[name];
+          for (let i = 0; i < count; i++) {
+            const j = (at + i) * size;
+            if (name === "position") v.fromBufferAttribute(a, i).applyMatrix4(rel).toArray(to, j);
+            else if (name === "normal") v.fromBufferAttribute(a, i).applyNormalMatrix(nm).toArray(to, j);
+            else if (name === "tangent") { v.fromBufferAttribute(a, i).transformDirection(rel).toArray(to, j); to[j + 3] = a.getW(i) * (turn ? -1 : 1); }
+            else for (let c = 0; c < size; c++) to[j + c] = a.getComponent(i, c);
+          }
+        }
+        for (let i = 0; i + 2 < n; i += 3) for (let e = 0; e < 3; e++) { const c = i + (turn ? 2 - e : e); index[k++] = at + (ix ? ix.getX(c) : c); }
+        at += count;
+      }
+      for (const n in out) g.setAttribute(n, new THREE.BufferAttribute(out[n].to, out[n].size));
+      g.setIndex(new THREE.BufferAttribute(verts > 65535 ? index : new Uint16Array(index), 1));
+      const m = new THREE.Mesh(g, lot[0].material); m.layers.mask = lot[0].layers.mask; m.receiveShadow = lot[0].receiveShadow; m.renderOrder = lot[0].renderOrder; m.visible = false; m.name = "joined"; m.userData.lamp = true;      // (marked so that nothing restyles it: it shares the parts' own materials)
+      u.body.add(m); u.joined.meshes.push(m); for (const o of lot) u.joined.parts.push({ o, m: o.material, mask: o.layers.mask });
+    }
+  }
+  const j = u.joined; if (!j) return;
+  j.on = want; for (const m of j.meshes) m.visible = want; for (const p of j.parts) p.o.layers.mask = want ? 0 : p.mask;
+}
 function updateParts(dt) {
   const u = car.userData;
-  if (PACKED && state.running && !state.paused) shadowInOne(u);
+  if (PACKED && state.running && !state.paused) { shadowInOne(u); carInOne(u); }
   if (Math.abs(state.speed) > 2) for (const p of u.openings) p.want = 0;
   moveOpenings(u.openings, dt);
   for (const m of u.mirrors) if (m.side !== "C") m.mesh.visible = state.cam !== "bumper";
@@ -3841,7 +3887,7 @@ const inspect = { on: false, wx: null, car: null, fresh: 0 };
 const hourNow = () => (inspect.on ? "day" : party.sky?.time || settings.time);
 function setInspect(on) {
   if (inspect.on === on || !car) return;
-  inspect.on = on; seeCar(true);
+  inspect.on = on; seeCar(true); if (car.userData.shade) { shadowInOne(car.userData); carInOne(car.userData); }
   if (on) inspect.wx = { ...wx }; else Object.assign(wx, inspect.wx);
   wetRoad.filled = false;
   if (on && !reflect.big) reflect.big = makeReflectRt(256);

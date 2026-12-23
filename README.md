@@ -54,7 +54,7 @@ The page needs the internet once to load the Three.js engine from a CDN.
 - **Time trial**, alone or with one rival beside you, **road race** against the other cars, and **private drive** — share a code and drive the same road with friends (`race.js`, `net.js`)
 - **Route map** with the height of the road, tunnels and ten scenic places to start from, a saved drive, and photo mode with lens and focus
 - Golden and blue hour, light shafts, height fog, soft shadows, wet reflections, moving water and glowing lamps (`effects.js`), scaled to the picture quality you choose
-- Nothing stands on the road: animals and scenery stay behind the barriers. If you add your own animals in `models/my-animals`, up to 70 of them roam beside the road
+- Nothing stands on the road: animals and scenery stay behind the barriers. On every map 100 animals roam behind the barriers where the driver can see them: the whitetail deer and foxes, or your own animals if you add them in `models/my-animals`
 - Settings for frame limit, handling, controller vibration and music
 - Loading pictures of every car and landscape, captured in the game itself: 3840×2160 on large screens, 1920×1080 on phones (`slides/`, `slides/hd/`)
 - Dusk, late dusk and night; five resolution settings; low graphics memory mode for laptops and phones

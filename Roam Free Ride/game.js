@@ -489,7 +489,7 @@ async function loadModels(onProgress) {
   const manager = new THREE.LoadingManager();
   const embedded = window.RFR_FILES || null;
   // Optional cars that may not be present (the published copy leaves the Ferrari out): drop any whose file isn't there.
-  const lists = Object.fromEntries(["my-cars/list.json", "my-cars/cars.json", "my-cars/shared.json", "my-animals/animals.json"].map((f) => {      // all asked at once, not one after the other
+  const lists = Object.fromEntries(["my-cars/list.json", "my-cars/cars.json", "my-cars/shared.json", "my-animals/animals.json", "my-animals/shared.json"].map((f) => {      // all asked at once, not one after the other
     const p = fetch(MODEL_DIR + f, { cache: "no-store", priority: "high" }).then((r) => (r.ok ? r.json() : null)); p.catch(() => {}); return [f, p];
   }));
   const sameTime = [];                        // these questions are asked while the models already load
@@ -557,7 +557,7 @@ async function loadModels(onProgress) {
     }
     renderCarButtons();
     window.RFR_slideCars?.(CARS);                          // the loading screen shows them all
-    ownAnimals = await lists["my-animals/animals.json"].catch(() => null) || [];
+    ownAnimals = await lists["my-animals/animals.json"].catch(() => null) || await lists["my-animals/shared.json"].catch(() => null) || [];      // the published game has only the shared ones
   } catch { /* no local server listing: built-in cars only */ } })();
   // Only the car being driven is kept at full detail, so the graphics memory holds one, not eight.
   const loadOwn = async (n) => {
@@ -4333,6 +4333,7 @@ function updateFoxes(dt) {
 /* Your own animals (models/my-animals), looking exactly as they are. They live behind the barriers and never come onto the road:
    they stroll about, stop to look round, and run further off when a car comes close. The files have no skeleton, so the legs are
    swung as the animal is drawn: an easy lope, front legs then hind legs. The legs of a pair are joined in the models, so they go nearly together. */
+const HERD = 100;                        // animals beside the road on every map; foxes make up the number where fewer of your own are at hand
 const critters = []; let critterTurn = 0;
 const FENCE = RAIL + 2;                  // the nearest an animal's middle comes to the road's centre (m)
 function walkable(m, inner) {            // one animal's own copy of its surface, with its own stride (the pictures are shared)
@@ -4361,7 +4362,26 @@ function walkable(m, inner) {            // one animal's own copy of its surface
   });
   return u;
 }
+function addCritter(a, body, u, more) {
+  const g = new THREE.Group().add(body), skin = [];
+  body.traverse((o) => { if (o.isMesh) skin.push(o); });
+  g.visible = false; scene.add(g);
+  critters.push({ g, a, u, skin, x: 0, z: 0, yaw: 0, speed: 0, go: null, rest: 0, ok: false, wait: (critters.length % 40) * 0.04, late: 0, ...more });
+}
+async function foxHerd(count) {
+  if (!foxTemplate || count <= 0) return;
+  const a = { id: "fox", height: 0.66, near: 2, spread: 13 }, u = () => ({ uStep: { value: 0 }, uGo: { value: 0 } });
+  for (let i = 0; i < count; i++) {
+    const body = SkeletonUtils.clone(foxTemplate.scene), mixer = new THREE.AnimationMixer(body), act = {};
+    body.scale.setScalar(0.0085);
+    body.traverse((o) => { if (o.isMesh) { o.receiveShadow = true; o.layers.set(1); o.computeBoundingSphere?.(); if (o.boundingSphere) o.boundingSphere.radius *= 1.5; } });
+    for (const clip of foxTemplate.animations) act[clip.name] = mixer.clipAction(clip);
+    addCritter(a, body, u(), { mixer, act, mode: "" });
+    if (i % 10 === 9) await new Promise((r) => setTimeout(r, 30));      // a few at a time, so the drive never stops for them
+  }
+}
 async function initCritters() {
+  await foxHerd(HERD - ownAnimals.reduce((n, a) => n + (a.count || 1), 0));
   if (!ownAnimals.length) return;
   const { GLTFLoader } = await import("three/addons/loaders/GLTFLoader.js");
   const { loadOwnModel } = await import("./mycars.js");
@@ -4375,13 +4395,11 @@ async function initCritters() {
     inner.traverse((o) => { if (o.isMesh) { o.receiveShadow = true; o.layers.set(1); if (o.material.map) o.material.map.anisotropy = 8; } });
     const trial = inner.clone(true); walkable(trial, trial); await readyPrograms(trial);      // its program is ready before it walks in
     for (let i = 0; i < (a.count || 1); i++) {
-      const body = inner.clone(true), g = new THREE.Group().add(body), u = walkable(body, body);
+      const body = inner.clone(true), u = walkable(body, body);
       u.uTall.value = a.height;
-      g.visible = false; scene.add(g);
-      const skin = []; body.traverse((o) => { if (o.isMesh) skin.push(o); });
-      critters.push({ g, a, u, skin, x: 0, z: 0, yaw: 0, speed: 0, go: null, rest: 0, ok: false, wait: i * 0.04, late: 0 });
+      addCritter(a, body, u);
     }
-  } catch (e) { console.warn("Couldn't load " + a.id, e); }
+  } catch (e) { console.warn("Couldn't load " + a.id, e); foxHerd(a.count || 1); }
 }
 /** Can an animal stand here? Behind the barrier, on dry, fairly level, open ground. */
 function grazing(x, z, side) {
@@ -4389,22 +4407,27 @@ function grazing(x, z, side) {
   let clear = true; solidContacts(x, z, 0.8, () => { clear = false; });
   return clear;
 }
+/** Would the driver see it there, over the top of the barrier? (a sight line from the car's lane, 2 m up) */
+function overRail(x, z, side, tall) {
+  const lane = Math.max(-RAIL + 3, Math.min(RAIL - 3, across(state.x, state.z))) * side, d = across(x, z) * side - lane;
+  return 2 + (ground(x, z) + tall * 0.4 - roadY(z) - 2) * (RAIL - lane) / d > 0.85;
+}
 const SEES = { ultra: 1, high: 1, medium: 0.85, low: 0.7, verylow: 0.55 };
 function updateCritters(frame) {
   critterTurn++;
   for (let n = 0; n < critters.length; n++) {
-    const f = critters[n], far = Math.hypot(f.x - state.x, f.z - state.z), view = (70 + f.a.height * 75) * (SEES[settings.quality] || 1);     // small ones are lost from sight sooner
+    const f = critters[n], far = Math.hypot(f.x - state.x, f.z - state.z), view = Math.min(140, 70 + f.a.height * 75) * (SEES[settings.quality] || 1);     // small ones are lost from sight sooner
     let dt = frame;
     if (f.ok && far > 60) { f.late += frame; if ((critterTurn + n) % 3) continue; dt = Math.min(0.15, f.late); f.late = 0; }      // far away they take a step every third frame
     if (far > 700) f.seen = false;                                   // the car was put somewhere else: they are there already
-    if (!f.ok || far > view + 90 || f.z - state.z > 25) {                  // appear somewhere ahead, behind a barrier
+    if (!f.ok || far > view + 45 || f.z - state.z > 25) {                  // appear somewhere ahead, behind a barrier
       f.g.visible = f.ok = false;
       if ((f.wait -= dt) > 0) continue;
       f.wait = 0.3;
       let x, z, side, found = false;
-      for (let k = 0; k < 5 && !found; k++) {
-        z = state.z - (f.seen ? view : 4) - Math.random() * (f.seen ? 70 : view); side = Math.random() < 0.5 ? -1 : 1; x = roadX(z) + side * wide(z) * (FENCE + 1 + (f.a.near || 4) * 0.5 + Math.random() ** 1.5 * (f.a.spread || 6));
-        found = (!f.a.lands || f.a.lands.includes(BIOMES[biomeMix(z)[0][0]].name)) && grazing(x, z, side) && !critters.some((o) => o !== f && o.ok && Math.abs(o.x - x) + Math.abs(o.z - z) < 1.5 + f.a.height + o.a.height);
+      for (let k = 0; k < 8 && !found; k++) {
+        z = state.z - (f.seen ? view : 4) - Math.random() * (f.seen ? 35 : view); side = Math.random() < 0.5 ? -1 : 1; x = roadX(z) + side * wide(z) * (FENCE + 1 + (f.a.near || 4) * 0.5 + Math.random() ** 1.5 * (f.a.spread || 6) * (1 + k * 0.12));
+        found = (k > 6 || overRail(x, z, side, f.a.height)) && (!f.a.lands || f.a.lands.includes(BIOMES[biomeMix(z)[0][0]].name)) && grazing(x, z, side) && !critters.some((o) => o !== f && o.ok && Math.abs(o.x - x) + Math.abs(o.z - z) < 1.5 + f.a.height + o.a.height);
       }
       if (!found) continue;
       f.seen = true;
@@ -4420,7 +4443,7 @@ function updateCritters(frame) {
     } else if (far > 40) f.fled = false;
     if (!f.go && (f.rest -= dt) <= 0) {                              // somewhere new to stroll to
       const z = f.home[1] + (Math.random() - 0.5) * 18, x = f.home[0] + (Math.random() - 0.5) * 14;
-      if (grazing(x, z, f.side)) { f.go = [x, z]; f.fast = Math.random() < 0.15; } else f.rest = 0.3;
+      if (grazing(x, z, f.side) && (overRail(x, z, f.side, f.a.height) || Math.random() < 0.2)) { f.go = [x, z]; f.fast = Math.random() < 0.15; } else f.rest = 0.3;
     }
     let want = 0;
     if (f.go) {
@@ -4440,6 +4463,10 @@ function updateCritters(frame) {
     f.x += sx * f.speed * dt; f.z += cz * f.speed * dt; f.run += f.speed * dt; f.y = f.y0 + (f.y1 - f.y0) * Math.min(1, f.run * 2);
     f.u.uStep.value += dt * f.speed / size * 5.2; f.u.uGo.value += (Math.min(1, f.speed / (0.5 + size * 0.4)) * (f.fast ? 1.25 : 0.85) - f.u.uGo.value) * Math.min(1, dt * 6);
     const go = f.u.uGo.value, step = f.u.uStep.value;
+    if (f.mixer) {                                                   // a fox has a skeleton of its own
+      foxPlay(f, f.speed > 2.4 ? "Run" : f.speed > 0.15 ? "Walk" : "Survey"); f.mixer.update(dt);
+      f.g.position.set(f.x, f.y, f.z); f.g.rotation.set(0, f.yaw, 0); continue;
+    }
     f.g.position.set(f.x, f.y + Math.abs(Math.sin(step)) * size * 0.025 * go, f.z);
     f.g.rotation.set(Math.sin(step * 2) * 0.02 * go, f.yaw, Math.sin(step) * 0.025 * go + Math.sin(state.time * 1.7 + f.home[0]) * 0.006, "YXZ");
   }

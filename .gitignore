@@ -76,6 +76,13 @@
 !/Roam Free Ride/models/my-cars/mclaren-620r-250-followers/
 !/Roam Free Ride/models/my-cars/shelby-cobra-daytona-coupe-200-followers/
 
+# your own animals stay here too, except the deer (CC BY, models/CREDITS.txt)
+!/Roam Free Ride/models/my-animals/
+/Roam Free Ride/models/my-animals/*
+!/Roam Free Ride/models/my-animals/shared.json
+!/Roam Free Ride/models/my-animals/male-deer-animal-3d-model-free/
+/Roam Free Ride/models/my-animals/male-deer-animal-3d-model-free/textures/
+
 # the small stand-ins the Garage shows at once; those of your own cars stay here, except the two shared ones
 /Roam Free Ride/models/preview/*
 !/Roam Free Ride/models/preview/*.rfp

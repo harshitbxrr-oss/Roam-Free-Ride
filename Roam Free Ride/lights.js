@@ -27,9 +27,9 @@ let tick = false; const pictures = new Map();
 export function makeBeams(length, shadows, lampY = 0.7, lampZ = -length / 2, lampX = 0.65) {
   const apart = Math.round(lampX / lampY * 5) / 5; if (!pictures.has(apart)) pictures.set(apart, [beamPicture(false, apart), beamPicture(true, apart)]); const [low, high] = pictures.get(apart);
   const beam = new THREE.SpotLight("#fff0da", 400, 130, HALF, 0.25, 1.2), tail = new THREE.Mesh(glowKit().flat, added(glowKit().street.map, new THREE.Color(1, 0.07, 0.035)));
-  const y = lampY, z = lampZ + 0.12;                                           // at the lamps' own height, just behind their glass
+  const y = lampY, z = Math.min(lampZ, -length / 2 - 0.02);                    // level with the bulbs. Between the two lamps it has to clear the nose, which it would light up
   beam.map = low; beam.userData.low = low; beam.userData.high = high; beam.position.set(0, y, z); beam.target.position.set(0, y, z - 30); beam.userData.gain = (1.75 / (y + 0.15)) ** 0.9;
-  if (shadows) { beam.castShadow = true; beam.shadow.mapSize.set(512, 512); beam.shadow.autoUpdate = false; beam.shadow.bias = -0.0015; beam.shadow.normalBias = 0.04; beam.shadow.camera.near = Math.max(0.3, Math.min(y * 1.3, z + length / 2 + 0.08)); /* past the car's own nose, yet before the first lit bit of road: nearer than this the beam's picture is not applied */ beam.shadow.radius = 1.5; }
+  if (shadows) { beam.castShadow = true; beam.shadow.mapSize.set(512, 512); beam.shadow.autoUpdate = false; beam.shadow.bias = -0.0015; beam.shadow.normalBias = 0.04; beam.shadow.camera.near = 0.1; beam.shadow.radius = 1.5; }
   tail.material.polygonOffsetUnits = -6000;                                  // drawn over the road even where it slopes away from the car
   tail.position.set(0, 0.1, length / 2 + 0.9); tail.scale.set(4.6, 1, 4.2); tail.renderOrder = 1; tail.userData.lamp = true;      // a red pool on the road behind
   return { beam, tail };
@@ -44,52 +44,76 @@ export function setBeams(u, head, braking, dark) {
   if (u.tail) { const k = (braking ? 0.75 : head ? 0.2 : 0) * (0.15 + 0.85 * dark); u.tail.material.opacity = k; u.tail.visible = k > 0.01; }
 }
 
-/** The middle of each headlamp, left and right, in the car's own space (the car faces -z), found from the parts that light up. */
+/** The bulb inside each headlamp, left and right, in the car's own space (the car faces -z), found from the parts that light up. Those parts
+    are sorted into separate lamps (a light strip in the bumper is not part of the headlamp above it); the main lamp's middle is where the bulb
+    is, a little behind its lens. r: how large that lamp is. */
 export function lampPlaces(body, size, mats) {
   body.updateMatrixWorld(true);
-  const inv = new THREE.Matrix4().copy(body.matrixWorld).invert(), m = new THREE.Matrix4(), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3(), sides = [[], []];
+  const inv = new THREE.Matrix4().copy(body.matrixWorld).invert(), m = new THREE.Matrix4(), v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()], sides = [[], []], C = 0.035;
   body.traverse((o) => {
     if (!o.isMesh || o.userData.lamp) return;
     const list = [].concat(o.material); if (!list.some((x) => mats.includes(x))) return;
-    const p = o.geometry.attributes.position, ix = o.geometry.index, all = (ix || p).count, parts = Array.isArray(o.material) && o.geometry.groups.length ? o.geometry.groups.filter((g) => mats.includes(o.material[g.materialIndex])) : [{ start: 0, count: all }];
+    const p = o.geometry.attributes.position, ix = o.geometry.index, all = (ix || p).count, parts = Array.isArray(o.material) && o.geometry.groups.length ? o.geometry.groups.filter((g) => mats.includes(o.material[g.materialIndex])) : [{ start: 0, count: all, materialIndex: 0 }];
     m.multiplyMatrices(inv, o.matrixWorld);
     for (const g of parts) for (let t = g.start; t < Math.min(all, g.start + g.count); t += 3) {
-      const v = (k, to) => to.fromBufferAttribute(p, ix ? ix.getX(t + k) : t + k).applyMatrix4(m); v(0, a); v(1, b); v(2, c);
-      const x = (a.x + b.x + c.x) / 3, y = (a.y + b.y + c.y) / 3, z = (a.z + b.z + c.z) / 3;
+      v.forEach((q, k) => q.fromBufferAttribute(p, ix ? ix.getX(t + k) : t + k).applyMatrix4(m));
+      const x = (v[0].x + v[1].x + v[2].x) / 3, y = (v[0].y + v[1].y + v[2].y) / 3, z = (v[0].z + v[1].z + v[2].z) / 3;
       if (z > -size.z * 0.27 || Math.abs(x) < size.x * 0.18 || y > size.y * 0.75 || y < size.y * 0.2) continue;
-      const area = n.crossVectors(b.sub(a), c.sub(a)).length();
-      sides[x > 0 ? 1 : 0].push([x, y, z, area * x * x]);
+      sides[x > 0 ? 1 : 0].push({ bulb: /projector|bulb/i.test((list[g.materialIndex] || list[0]).name), v: v.map((q) => q.toArray()) });
     }
   });
-  return sides.map((l) => {
-    let w = 0, x = 0, y = 0, z = 0; for (const q of l) { w += q[3]; x += q[0] * q[3]; y += q[1] * q[3]; z += q[2] * q[3]; }
-    if (!(w > 1e-7)) return null;
-    x /= w; y /= w; z /= w;
-    for (const q of l) if (Math.hypot(q[0] - x, q[1] - y) < 0.12) z = Math.min(z, q[2]);      // the front of the lamp
-    return new THREE.Vector3(x, y, z - 0.03);
+  const found = sides.map((tris) => {
+    const lamps = (some) => {
+      const up = new Map(), root = (k) => { while (up.get(k) !== k) k = up.get(k); return k; }, key = (q) => q.map((n) => Math.floor(n / C)).join();
+      for (const t of some) { const k = t.v.map(key); for (const q of k) if (!up.has(q)) up.set(q, q); up.set(root(k[0]), root(k[1])); up.set(root(k[1]), root(k[2])); t.k = k[0]; }
+      for (const k of [...up.keys()]) { const [x, y, z] = k.split(",").map(Number); for (let i = 0; i < 27; i++) { const n = [x + i % 3 - 1, y + Math.floor(i / 3) % 3 - 1, z + Math.floor(i / 9) - 1].join(); if (up.has(n)) up.set(root(n), root(k)); } }
+      const out = new Map();
+      for (const t of some) { const r = root(t.k), l = out.get(r) || { lo: [9, 9, 9], hi: [-9, -9, -9], v: [] }; for (const q of t.v) { l.v.push(q); q.forEach((n, i) => { l.lo[i] = Math.min(l.lo[i], n); l.hi[i] = Math.max(l.hi[i], n); }); } out.set(r, l); }
+      for (const l of out.values()) { l.w = l.hi[0] - l.lo[0]; l.h = l.hi[1] - l.lo[1]; l.y = (l.lo[1] + l.hi[1]) / 2; l.score = Math.min(l.w, 0.3) * Math.min(l.h, 0.3) * (0.4 + l.y / size.y); }
+      return [...out.values()].sort((p, q) => q.score - p.score)[0];
+    };
+    const bulbs = tris.filter((t) => t.bulb), own = bulbs.length ? lamps(bulbs) : null, l = own && Math.min(own.w, own.h) > 0.03 ? own : tris.length ? lamps(tris) : null;
+    if (!l) return null;
+    const x = (l.lo[0] + l.hi[0]) / 2, y = l.y; let z = 9;
+    for (const q of l.v) if (Math.hypot(q[0] - x, q[1] - y) < Math.max(0.06, Math.min(l.w, l.h) * 0.6)) z = Math.min(z, q[2]);      // the front of the lamp there
+    const at = new THREE.Vector3(x, y, (z > 8 ? (l.lo[2] + l.hi[2]) / 2 : z) + 0.05); at.r = Math.min(0.13, Math.max(0.05, Math.min(l.w, l.h) / 2)); at.score = l.score; return at;
   });
+  const [l, r] = found;                                                        // the two lamps of a car are alike
+  if (l && r && Math.hypot(l.x + r.x, l.y - r.y, l.z - r.z) > 0.06) { const good = l.score > r.score ? l : r, other = good === l ? r : l; other.set(-good.x, good.y, good.z); other.r = good.r; }
+  return found;
 }
 /* What makes the beam visibly come out of the lamps: a bright glow on each lens, faint rays through the air, and light on the road that
    begins right in front of each lamp and runs into the main beam. */
 let ray = null;
+/* The bulb sits inside the lamp, behind its lens and reflector: its light is drawn over what is within a hand's breadth in front of it, but not
+   through the rest of the car. */
+const NEARER = "float nearer(vec4 p) { vec4 q = projectionMatrix * vec4(p.xyz * max(0.05, 1.0 - 0.3 / max(length(p.xyz), 0.001)), 1.0); vec4 o = projectionMatrix * p; return q.z / q.w * o.w; }\n";
+function starLike(map) {
+  const m = new THREE.SpriteMaterial({ map, color: new THREE.Color(9, 8.5, 7.5), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false });
+  m.onBeforeCompile = (s) => {                                                 // brightest looking into the lamp, gone from behind it
+    s.vertexShader = s.vertexShader.replace("void main() {", "varying float vFace;\n" + NEARER + "void main() {\nvFace = smoothstep(-0.25, 0.9, dot(normalize(cameraPosition - modelMatrix[3].xyz), normalize(-modelMatrix[2].xyz)));").replace("gl_Position = projectionMatrix * mvPosition;", "gl_Position = projectionMatrix * mvPosition; gl_Position.z = nearer(mvPosition);");
+    s.fragmentShader = s.fragmentShader.replace("void main() {", "varying float vFace;\nvoid main() {").replace("vec4( diffuse, opacity )", "vec4( diffuse, opacity * vFace )");
+  };
+  return m;
+}
 function rayKit() {
   if (ray) return ray;
-  const star = soft(128, 128, (g) => { const im = g.createImageData(128, 128); for (let y = 0; y < 128; y++) for (let x = 0; x < 128; x++) { const r = Math.hypot(x - 63.5, y - 63.5) / 63.5, s = Math.max(0, Math.exp(-((r / 0.16) ** 2)) + 0.16 * Math.exp(-((r / 0.42) ** 2)) - 0.001) * Math.min(1, Math.max(0, (1 - r) * 5)), v = 255 * Math.pow(Math.min(1, s), 1 / 2.2), i = (y * 128 + x) * 4; im.data[i] = im.data[i + 1] = im.data[i + 2] = v; im.data[i + 3] = 255; } g.putImageData(im, 0, 0); });
+  const star = soft(128, 128, (g) => { const im = g.createImageData(128, 128); for (let y = 0; y < 128; y++) for (let x = 0; x < 128; x++) { const r = Math.hypot(x - 63.5, y - 63.5) / 63.5, s = Math.max(0, Math.exp(-((r / 0.16) ** 2)) + 0.05 * Math.exp(-((r / 0.4) ** 2)) - 0.0001) * Math.min(1, Math.max(0, (1 - r) * 5)), v = 255 * Math.pow(Math.min(1, s), 1 / 2.2), i = (y * 128 + x) * 4; im.data[i] = im.data[i + 1] = im.data[i + 2] = v; im.data[i + 3] = 255; } g.putImageData(im, 0, 0); });
   const air = new THREE.ShaderMaterial({
     uniforms: { k: { value: 0 }, color: { value: new THREE.Color("#fff0da") } }, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
-    vertexShader: "varying vec3 n, e; varying float t; void main() { vec4 p = modelViewMatrix * vec4(position, 1.0); n = normalMatrix * normal; e = -p.xyz; t = 1.0 - uv.y; gl_Position = projectionMatrix * p; }",
-    fragmentShader: "uniform float k; uniform vec3 color; varying vec3 n, e; varying float t; void main() { float f = abs(dot(n, e) / max(length(n) * length(e), 0.0001)); float a = (0.12 + f * f) * pow(max(1.0 - t, 0.0), 2.2) * min(1.0, length(e) * 0.4); gl_FragColor = vec4(color * a * k, 1.0);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}",
+    vertexShader: "varying vec3 n, e; varying float t;\n" + NEARER + "void main() { vec4 p = modelViewMatrix * vec4(position, 1.0); n = normalMatrix * normal; e = -p.xyz; t = 1.0 - uv.y; gl_Position = projectionMatrix * p; gl_Position.z = nearer(p); }",
+    fragmentShader: "uniform float k; uniform vec3 color; varying vec3 n, e; varying float t; void main() { float f = abs(dot(n, e) / max(length(n) * length(e), 0.0001)); float a = (0.03 + 1.1 * f * f) * pow(max(1.0 - t, 0.0), 2.2) * min(1.0, length(e) * 0.4); gl_FragColor = vec4(color * a * k, 1.0);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}",
   });
-  const L = 8, cone = new THREE.CylinderGeometry(0.06, 1.15, L, 28, 1, true).translate(0, -L / 2, 0).rotateX(Math.PI / 2 + 0.035).rotateY(0);      // the narrow end at the lamp, opening forwards and a touch down
-  ray = { airCars: air.clone(), star: new THREE.SpriteMaterial({ map: star, color: new THREE.Color(9, 8.5, 7.5), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }), air, cone, road: added(glowKit().beam.map, new THREE.Color(1, 0.94, 0.84)) };
+  const L = 8, cone = new THREE.CylinderGeometry(0.035, 1.15, L, 28, 1, true).translate(0, -L / 2, 0).rotateX(Math.PI / 2 + 0.035).rotateY(0);      // the narrow end at the lamp, opening forwards and a touch down
+  ray = { airCars: air.clone(), star: starLike(star), starCars: starLike(star), air, cone, road: added(glowKit().beam.map, new THREE.Color(1, 0.94, 0.84)) };
   return ray;
 }
+const starSize = (p) => 0.25 + (p.r || 0.08) * 3;                              // the glow fills the lamp and no more
 export function makeRays(body, places) {
-  const k = rayKit(), all = new THREE.Group(), at = new THREE.Vector3(), way = new THREE.Vector3();
+  const k = rayKit(), all = new THREE.Group();
   for (const p of places) {
-    const s = new THREE.Sprite(k.star); s.position.copy(p); s.scale.setScalar(0.85);
-    s.onBeforeRender = (r, sc, cam) => { s.getWorldPosition(at); way.set(0, 0, -1).transformDirection(body.matrixWorld); const f = at.negate().add(cam.getWorldPosition(new THREE.Vector3())).normalize().dot(way); k.star.opacity = k.star.userData.k * (0.3 + 0.7 * Math.max(0, f)); };      // brightest looking into the lamp
-    const c = new THREE.Mesh(k.cone, k.air); c.position.copy(p); c.position.z += 0.16;                 // the light through the air starts inside the lamp, behind its glass
+    const s = new THREE.Sprite(k.star); s.position.copy(p); s.scale.setScalar(starSize(p));
+    const c = new THREE.Mesh(k.cone, k.air); c.position.copy(p);
     const road = new THREE.Mesh(glowKit().flat, k.road); road.position.set(p.x, 0.085, p.z - 7.6); road.scale.set(4.6, 1, 16);
     c.renderOrder = 3; s.renderOrder = 4; road.renderOrder = 1; all.add(s, c, road);
   }
@@ -98,7 +122,7 @@ export function makeRays(body, places) {
 function setRays(all, head, dark) {
   const k = rayKit(), high = head === "high" ? 1.35 : 1;
   all.visible = !!head; if (!head) return;
-  k.star.userData.k = Math.min(1, (0.4 + 0.45 * dark) * high); k.air.uniforms.k.value = 0.17 * dark * dark * high; k.road.opacity = Math.min(1, 0.5 * dark * high);
+  k.star.opacity = Math.min(1, (0.45 + 0.5 * dark) * high); k.air.uniforms.k.value = 0.17 * dark * dark * high; k.road.opacity = Math.min(1, 0.5 * dark * high);
 }
 
 /* Pools of light on the ground, as a soft picture laid just above the road and added to what is there. */
@@ -110,7 +134,7 @@ function glowKit() {
   const round = soft(128, 128, (g) => { const r = g.createRadialGradient(64, 64, 0, 64, 64, 64); r.addColorStop(0, "#fff"); r.addColorStop(0.35, "#8a8a8a"); r.addColorStop(0.7, "#2a2a2a"); r.addColorStop(1, "#000"); g.fillStyle = r; g.fillRect(0, 0, 128, 128); });
   const throwT = soft(128, 256, (g) => { const im = g.createImageData(128, 256); for (let y = 0; y < 256; y++) for (let x = 0; x < 128; x++) { const d = 1 - y / 255, w = 0.05 + Math.sqrt(d) * 0.42, s = Math.exp(-(((x / 127 - 0.5) / w) ** 2) * 2.2) * Math.min(1, d * 9) ** 1.5 * Math.pow(1 - d, 1.3) * Math.min(1, Math.min(x, 127 - x) / 14), v = 255 * Math.pow(s, 1 / 2.2), i = (y * 128 + x) * 4; im.data[i] = im.data[i + 1] = im.data[i + 2] = v; im.data[i + 3] = 255; } g.putImageData(im, 0, 0); });
   const flat = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-  kit = { flat, up: new THREE.PlaneGeometry(1, 1), street: added(round, new THREE.Color(1, 0.66, 0.34)), beam: added(throwT, new THREE.Color(1, 0.94, 0.84)), front: added(round, new THREE.Color(5, 4.7, 4.2)), rear: added(round, new THREE.Color(2.2, 0.09, 0.045)) };
+  kit = { flat, up: new THREE.PlaneGeometry(1, 1), street: added(round, new THREE.Color(1, 0.66, 0.34)), beam: added(throwT, new THREE.Color(1, 0.94, 0.84)), rear: added(round, new THREE.Color(2.2, 0.09, 0.045)) };
   return kit;
 }
 /** Street lamps: a warm pool under each. spots: [x, y, z] on the ground. */
@@ -124,8 +148,8 @@ export function carGlow(g, size, places) {
   const k = glowKit(), add = (geo, mat, x, y, z, sx, sy, sz, turn = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.scale.set(sx, sy, sz); m.rotation.y = turn; m.renderOrder = 2; m.userData.lamp = m.userData.glow = true; g.add(m); return m; };
   const r = rayKit(), thrown = [], air = [];
   for (const p of places) {                                  // from inside each lamp: its glow, the light through the air, and the light on the road
-    add(k.up, k.front, p.x, p.y, p.z - 0.02, 0.5, 0.4, 1, Math.PI);
-    const c = add(r.cone, r.airCars, p.x, p.y, p.z + 0.16, 1, 1, 1); c.renderOrder = 3; air.push(c);
+    const s = new THREE.Sprite(r.starCars); s.position.copy(p); s.scale.setScalar(starSize(p)); s.renderOrder = 4; s.userData.lamp = s.userData.glow = true; g.add(s);
+    const c = add(r.cone, r.airCars, p.x, p.y, p.z, 1, 1, 1); c.renderOrder = 3; air.push(c);
     thrown.push(add(k.flat, k.beam, p.x, 0.08, p.z - 10.7, 6, 1, 22));
   }
   for (const s of [-1, 1]) { add(k.up, k.rear, s * size.x * 0.34, size.y * 0.56, size.z / 2 + 0.06, 0.5, 0.34, 1); }
@@ -134,6 +158,6 @@ export function carGlow(g, size, places) {
 /** How strongly the pools show: 0 by day to 1 at night. cars: the same for the other cars' lamps. */
 export function setGlow(dark, cars) {
   const k = glowKit();
-  k.street.opacity = dark * 0.5; k.beam.opacity = cars * 0.25; const air = rayKit().airCars; air.uniforms.k.value = 0.13 * cars * cars; air.visible = cars > 0.02; k.front.opacity = cars; k.rear.opacity = cars * 0.75;
-  k.street.visible = dark > 0.02; k.beam.visible = k.front.visible = k.rear.visible = cars > 0.02;
+  k.street.opacity = dark * 0.5; k.beam.opacity = cars * 0.25; const air = rayKit().airCars; air.uniforms.k.value = 0.13 * cars * cars; air.visible = cars > 0.02; const star = rayKit().starCars; star.opacity = 0.95 * cars; star.visible = cars > 0.02; k.rear.opacity = cars * 0.75;
+  k.street.visible = dark > 0.02; k.beam.visible = k.rear.visible = cars > 0.02;
 }

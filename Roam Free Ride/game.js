@@ -1028,13 +1028,15 @@ function roadLamps(model) {
   };
   model.traverse((o) => { if (o.isMesh) o.material = Array.isArray(o.material) ? o.material.map(own) : own(o.material); });
 }
+/* Cars whose lit parts don't tell where the main bulb is (it is under a flap, or the lit part is a day light): how far to the side, how high. */
+const BULBS = { Seabreeze: [0.72, 0.575], Nimbus: [0.62, 0.69], "Corvette Sting Ray 427": [0.5, 0.62], "Lamborghini Terzo Millennio": [0.74, 0.35], "Pagani Huayra BC": [0.79, 0.69] };
 /** Where another car's two headlamps are: its lamp parts, or else the front of the car at the usual height. */
 function roadPlaces(g, model, size) {
-  const [l, r] = lampPlaces(g, size, [...roadLit.values()].filter((m) => /^(LED|Projector_Glass|Bulb)$/.test(m.name))), flip = (p) => p && new THREE.Vector3(-p.x, p.y, p.z);
+  const [l, r] = lampPlaces(g, size, [...roadLit.values()].filter((m) => /^(LED|Projector_Glass|Bulb)$/.test(m.name))), flip = (p) => p && Object.assign(p.clone(), { x: -p.x, r: p.r });
   return [l || flip(r), r || flip(l)].map((p, i) => {
     if (p) return p;
     const x = (i ? 1 : -1) * size.x * 0.34, y = size.y * 0.47, s = lampSpot(model, -x, y, 1);
-    return new THREE.Vector3(x, y, s ? -s.z - 0.03 : -size.z / 2 - 0.02);
+    return new THREE.Vector3(x, y, s ? -s.z + 0.05 : -size.z / 2 + 0.05);
   });
 }
 function setRoadLamps() { if (roadLit.night === lamps.night) return; roadLit.night = lamps.night; for (const c of roadLit.values()) c.emissiveIntensity = lamps.night ? c.userData.on : 0; }
@@ -1326,6 +1328,7 @@ function buildPlayerCar(spec) {
   const mirrors = rigMirrors(model, body, size, spec.own, spec.own ? OWN_CARS.get(spec.model)?.mirrors : null);
   const wipers = rigWipers(model, spec.own ? OWN_CARS.get(spec.model)?.wipers || [] : undefined, spec.model), openings = rigOpenings(model, spec.own ? OWN_CARS.get(spec.model)?.opens : undefined);
   hangMirrors(openings, mirrors);
+  if (/Shelby Daytona/.test(spec.name)) model.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (/^Cloth (Linen Fine|Nylon)$/.test(m.name)) m.emissiveIntensity = 0.12; });      // its seat cloth shines by itself in the file: turned down, as its owner asked
   const lampParts = spec.own ? rigLamps(model, OWN_CARS.get(spec.model)?.lamps) : [];
   let eye = null;                                          // the driver's eyes, measured from the steering wheel, whichever side it is on
   if (spec.own && steeringWheel) { const p = steeringWheel.pivot.position; eye = new THREE.Vector3(-p.x, p.y + 0.25, -p.z + 0.5); }
@@ -1366,9 +1369,11 @@ function buildPlayerCar(spec) {
   if (!pl !== !pr) { const p = (pl || pr).clone(); p.x *= -1; places[pl ? 1 : 0] = p; }
   if (!pl && !pr) { const l = extra.filter((x) => x.kind === "head"); if (l.length) l.forEach((x, i) => { places[i] = x.l.position.clone(); }); else [-1, 1].forEach((s, i) => { places[i] = new THREE.Vector3(s * size.x * 0.34, size.y * 0.5, -size.z / 2 - 0.02); }); }
   if (spec.own) for (const p of places) {                  // lamps set deep behind a cover: the light shows at the cover, not inside the bodywork
-    const s = p && lampSpot(model, -p.x, p.y, 1);
-    if (s) p.z = Math.max(p.z - 0.5, Math.min(p.z, -s.z - 0.03));
+    const s = p && lampSpot(model, -p.x, p.y, 1);      // (at most 8 cm behind the cover)
+    if (s) p.z = Math.max(p.z - 0.5, Math.min(p.z, -s.z + 0.08));
   }
+  const known = BULBS[spec.name];
+  if (known) [-1, 1].forEach((side, i) => { const s = lampSpot(model, -side * known[0], known[1], 1); if (s) places[i] = new THREE.Vector3(side * known[0], known[1], -s.z + 0.05); });
   const lit = places.filter(Boolean), rays = makeRays(body, lit), { beam, tail } = makeBeams(size.z, !LOW_MEM && settings.quality === "ultra", lit.reduce((s, p) => s + p.y, 0) / lit.length, Math.min(...lit.map((p) => p.z)), lit.reduce((s, p) => s + Math.abs(p.x), 0) / lit.length);
   body.add(beam, beam.target, tail);
   g.userData = { mirrors, cluster, eye, wipers, openings, lampParts, extra, wipe: 0, beam, tail, rays, places: lit, blinkers, headMats, body, wheels: model.userData.wheels, wheelR: model.userData.wheelR, steeringWheel, spec, paint, brakeMats,

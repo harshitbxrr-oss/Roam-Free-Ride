@@ -165,14 +165,9 @@ export function createMenu(api) {
       ].filter(Boolean).map(goRow).join(""),
     }),
     garage() {
-      const c = CARS[api.chosen()] || CARS[0], own = !!c.user, facts = api.carFacts(c), cur = state.color || "";
       return {
         title: "Garage", slant: true, keys: [["↑ ↓", "Car"], ["← →", "Paint"], ["Q E", "Finish"], ["Drag", "Turn"], ["Scroll", "Closer"], ["Esc", "Done"]],
-        html: `<div class="g-card"><p class="g-kind">${own ? "Your own model" : "Roam Free Ride"} / ${String(api.chosen() + 1).padStart(2, "0")} of ${CARS.length}</p>
-          <h3 class="g-name">${own ? "" : `<img src="${badgeURL(c.name)}" alt="">`}${esc(c.name)}</h3><p class="g-note">${esc(c.note)}</p>
-          <p class="g-mini">${facts.top} · ${facts.power === "Not published" ? "power not published" : facts.power}${facts.weight === "Not published" ? "" : " · " + facts.weight}</p>
-          <dl class="g-facts"><div><dt>Top speed</dt><dd>${facts.top}</dd></div><div><dt>${facts.sprintName}</dt><dd>${facts.sprint}</dd></div><div><dt>Power</dt><dd>${facts.power}</dd></div><div><dt>Weight</dt><dd>${facts.weight}</dd></div><div><dt>Grip in corners</dt><dd>${(facts.grip * 10).toFixed(1)} / 10</dd></div></dl>
-          <p class="g-paint">${PAINT_NAMES[cur] || "Paint"}</p><div class="g-colors" role="radiogroup" aria-label="Paint">${COLORS.map((h) => `<button type="button" role="radio" tabindex="-1" class="swatch${h ? "" : " swatch-own"}${api.isColorLocked(h) ? " locked" : ""}" data-c="${h || ""}" style="${h ? `--c:${h}` : ""}" aria-label="${PAINT_NAMES[h || ""] || h}" aria-checked="${(h || "") === cur}"></button>`).join("")}</div></div>
+        html: `<div class="g-card">${card()}</div>
           <div class="g-list">${CARS.map((k, i) => {
             const locked = api.isCarLocked(k.model), on = i === api.chosen();
             return `<button type="button" class="m-row g-row${on ? " on" : ""}${locked ? " locked" : ""}" data-nav data-act="car" data-arg="${i}" aria-pressed="${on}">${k.user ? icon("car") : `<img class="g-badge" src="${badgeURL(k.name)}" alt="">`}<span class="m-label">${esc(k.name)}</span><span class="m-value">${locked ? "Unlock in the Atlas" : on ? "✓" : ""}</span></button>`;
@@ -300,6 +295,24 @@ export function createMenu(api) {
     },
   };
 
+  /** The chosen car's own part of the Garage. */
+  function card() {
+    const c = CARS[api.chosen()] || CARS[0], own = !!c.user, facts = api.carFacts(c), cur = state.color || "";
+    return `<p class="g-kind">${own ? "Your own model" : "Roam Free Ride"} / ${String(api.chosen() + 1).padStart(2, "0")} of ${CARS.length}</p>
+          <h3 class="g-name">${own ? "" : `<img src="${badgeURL(c.name)}" alt="">`}${esc(c.name)}</h3><p class="g-note">${esc(c.note)}</p>
+          <p class="g-mini">${facts.top} · ${facts.power === "Not published" ? "power not published" : facts.power}${facts.weight === "Not published" ? "" : " · " + facts.weight}</p>
+          <dl class="g-facts"><div><dt>Top speed</dt><dd>${facts.top}</dd></div><div><dt>${facts.sprintName}</dt><dd>${facts.sprint}</dd></div><div><dt>Power</dt><dd>${facts.power}</dd></div><div><dt>Weight</dt><dd>${facts.weight}</dd></div><div><dt>Grip in corners</dt><dd>${(facts.grip * 10).toFixed(1)} / 10</dd></div></dl>
+          <p class="g-paint">${PAINT_NAMES[cur] || "Paint"}</p><div class="g-colors" role="radiogroup" aria-label="Paint">${COLORS.map((h) => `<button type="button" role="radio" tabindex="-1" class="swatch${h ? "" : " swatch-own"}${api.isColorLocked(h) ? " locked" : ""}" data-c="${h || ""}" style="${h ? `--c:${h}` : ""}" aria-label="${PAINT_NAMES[h || ""] || h}" aria-checked="${(h || "") === cur}"></button>`).join("")}</div>`;
+  }
+  /** Another car was chosen: only its card and the mark in the list change, so this takes no time. */
+  function picked() {
+    const box = body.querySelector(".g-card"); if (now() !== "garage" || !box || body.querySelectorAll(".g-row").length !== CARS.length) return refresh();
+    box.innerHTML = card(); const at = String(api.chosen());
+    for (const r of body.querySelectorAll(".g-row")) { const on = r.dataset.arg === at; if (on === r.classList.contains("on")) continue; r.classList.toggle("on", on); r.setAttribute("aria-pressed", on); if (!r.classList.contains("locked")) r.querySelector(".m-value").textContent = on ? "✓" : ""; }
+    body.querySelector(".g-row.on")?.scrollIntoView({ block: "nearest" });      // the card may have grown by a line
+    status();
+  }
+
   /* ---------- drawing ---------- */
   function draw(focus) {
     const name = now(); if (!name) return;
@@ -359,7 +372,7 @@ export function createMenu(api) {
     car: (i) => {
       i = Number(i);
       if (api.isCarLocked(CARS[i].model)) return api.running() ? api.atlas("garage") : (help.textContent = "Unlock this car in Journey's Atlas.");
-      if (i !== api.chosen()) { api.pickCar(i); refresh(); }
+      if (i !== api.chosen()) { api.pickCar(i); if (!api.running()) picked(); }
     },
   };
   function paint(dir) {
@@ -425,5 +438,5 @@ export function createMenu(api) {
   addEventListener("keydown", (e) => { if (!box.hidden && (e.target?.type === "text" || (!e.ctrlKey && !e.metaKey && !e.altKey))) key(e); }, true);
 
   if (joinCode) queueMicrotask(() => { open("events"); go("friends"); });              // opened from a friend's link
-  return { open, go, close, back, refresh, status, screen: () => (box.hidden ? null : now()), isOpen: () => !box.hidden, showroom: () => !box.hidden && ["garage", "customise"].includes(now()), press: (code) => key({ code, preventDefault() {}, stopImmediatePropagation() {} }), panelShare: () => panel.offsetWidth / box.offsetWidth };
+  return { open, go, close, back, refresh, picked, status, screen: () => (box.hidden ? null : now()), isOpen: () => !box.hidden, showroom: () => !box.hidden && ["garage", "customise"].includes(now()), press: (code) => key({ code, preventDefault() {}, stopImmediatePropagation() {} }), panelShare: () => panel.offsetWidth / box.offsetWidth };
 }

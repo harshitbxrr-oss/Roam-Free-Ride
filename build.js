@@ -27,19 +27,22 @@ const noHooks = { name: "no-debug-hooks", setup(b) {
 } };
 
 (async () => {
-const code = (await esbuild.build({
-  entryPoints: [path.join(SRC, "game.js")], bundle: true, minify: true, format: "esm", target: "es2022", charset: "utf8",
+const bundle = async (file) => (await esbuild.build({
+  entryPoints: [path.join(SRC, file)], bundle: true, minify: true, format: "esm", target: "es2022", charset: "utf8",
   external: ["three", "three/*"], legalComments: "none", write: false, logLevel: "error", plugins: [noHooks],
 })).outputFiles[0].text;
 
-const scrambled = scrambler.obfuscate(code, {
+const code = await bundle("game.js");
+const scramble = (text) => scrambler.obfuscate(text, {
   target: "browser-no-eval", compact: true, simplify: false, seed: 2026, identifierNamesGenerator: "mangled-shuffled",
   stringArray: true, stringArrayThreshold: 1, stringArrayEncoding: ["base64"], stringArrayRotate: true, stringArrayShuffle: true,
   stringArrayWrappersCount: 1, stringArrayCallsTransform: false,
   reservedStrings: ["^[A-Za-z_$][\\w$]*$"],        // property names stay plain: looking them up in the list would slow every frame
   controlFlowFlattening: false, deadCodeInjection: false, selfDefending: false, debugProtection: false, sourceMap: false,
 }).getObfuscatedCode();
+const scrambled = scramble(code);
 fs.writeFileSync(path.join(OUT, "game.js"), NOTE + scrambled);
+fs.writeFileSync(path.join(OUT, "carworker.js"), NOTE + scramble(await bundle("carworker.js")));      // runs beside the game, so it is a file of its own (see carload.js)
 
 for (const f of CSS) {
   const css = esbuild.transformSync(fs.readFileSync(path.join(SRC, f), "utf8"), { loader: "css", minify: true, charset: "utf8", legalComments: "none" }).code;

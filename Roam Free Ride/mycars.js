@@ -4,6 +4,8 @@ import { partKind, findWheel, cutPanel } from "./parts.js";
 import { blackTyres, finishCopy, finishShader, BARE_FIBRE } from "./finish.js";
 
 let fbx = null;
+let asked = null;                                           // carworker.js: has the page look at the pictures first, as only a page can draw them exactly
+export const useFbx = (F, ask) => { fbx = F; asked = ask; };
 const BLANK = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==";
 const plain = (s) => decodeURIComponent(s).split(/[\\/]/).pop().toLowerCase().trim();
 
@@ -30,6 +32,7 @@ export async function loadOwnModel(base, spec, gltf) {
   const scene = await new fbx(manager).loadAsync(url(spec.file));
   await pictures;
   scene.userData.missing = [...missing];
+  if (asked) await asked(scene, holes);
   asWritten(scene, missing);
   if (spec.pictures) await connectPictures(scene, spec.pictures, url);
   return scene;
@@ -80,20 +83,22 @@ function asWritten(root, missing) {
 }
 /** A picture's alpha channel written out as brightness, which is where a see-through map is read from. */
 const alphas = new WeakMap();
-function alphaOf(tex) {
+export const alphaFrom = new WeakMap();      // written-out picture -> the picture it came from
+export function alphaOf(tex) {
   if (alphas.has(tex.image)) return alphas.get(tex.image);
   const c = document.createElement("canvas"); c.width = tex.image.width; c.height = tex.image.height;
   const g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(tex.image, 0, 0);
   const d = g.getImageData(0, 0, c.width, c.height);
   for (let i = 0; i < d.data.length; i += 4) { d.data[i] = d.data[i + 1] = d.data[i + 2] = d.data[i + 3]; d.data[i + 3] = 255; }
   g.putImageData(d, 0, 0);
+  alphaFrom.set(c, tex.image);
   const t = tex.clone(); t.image = c; t.source = new THREE.Source(c); t.needsUpdate = true;
   alphas.set(tex.image, t);
   return t;
 }
 /** Does this picture have any see-through part? */
 const holes = new WeakMap();
-function hasHoles(t) {
+export function hasHoles(t) {
   const img = t?.image;
   if (!img?.width) return false;
   if (!holes.has(img)) {
@@ -108,7 +113,7 @@ function hasHoles(t) {
 }
 
 /** Lays a car along z at its own size, on the ground, nose towards +z, and finds its four wheels so they can turn. */
-export function standCar(m, spec) {
+export function standCar(m, spec, plainTyres) {
   const inner = new THREE.Group().add(m), W = new THREE.Group().add(inner), box = new THREE.Box3(), size = new THREE.Vector3(), c = new THREE.Vector3();
   const lights = []; m.traverse((o) => { if (o.isLight || o.isCamera) lights.push(o); }); lights.forEach((o) => o.removeFromParent());
   for (const o of spec.hide || []) m.getObjectByName(o)?.removeFromParent();
@@ -138,11 +143,14 @@ export function standCar(m, spec) {
   const out = new THREE.Group();
   const tyre = new RegExp(spec.tyre || "tyre|tire", "i");
   const body = flatten(W, findHubs(W, tyre), tyre, spec); out.add(body);
-  blackTyres(body, tyre);
+  if (!plainTyres) blackTyres(body, tyre);
   // a door moulded into the body opens along the door line drawn on it (corners in cars.json); shut, nothing looks different
   if (spec.doors?.cut) for (const side of [1, -1]) cutPanel(body, { name: side > 0 ? "Door_L" : "Door_R", side, outlines: spec.doors.cut });
   return out;
 }
+
+/** Black rubber for a car that came back from carworker.js. */
+export const tyresOf = (car, spec) => blackTyres(car.children[0], new RegExp(spec.tyre || "tyre|tire", "i"));
 
 const V = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
 function eachTriangle(o, fn) {

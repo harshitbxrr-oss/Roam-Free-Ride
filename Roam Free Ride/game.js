@@ -561,9 +561,10 @@ async function loadModels(onProgress) {
   } catch { /* no local server listing: built-in cars only */ } })();
   // Only the car being driven is kept at full detail, so the graphics memory holds one, not eight.
   const loadOwn = async (n) => {
-    const mine = await import("./mycars.js"), { loadOwnModel, standCar } = mine, spec = OWN_CARS.get(n);
+    const mine = await import("./mycars.js"), { openOwn, dropOwn } = await import("./carload.js"), spec = OWN_CARS.get(n);
     ownPaint = mine;
-    const m = standCar(await loadOwnModel(MODEL_DIR + "my-cars/", spec, new GLTFLoader()), spec);
+    ownStop = dropOwn;
+    const m = await openOwn(MODEL_DIR + "my-cars/", spec, new GLTFLoader(), async () => { while (wantCar >= 0 && CARS[wantCar].model === n && browsing()) await breathe(); if (wantCar >= 0 && CARS[wantCar].model !== n) throw new Error("another car was chosen"); });
     m.traverse((o) => { if (o.isMesh) for (const k of ["map", "normalMap", "bumpMap"]) if (o.material[k]) o.material[k].anisotropy = 16; });
     m.userData.user = true; m.userData.rigged = m.children[0].userData.rigged;
     templates[n] = m;
@@ -965,6 +966,7 @@ function lightUp(mat) {
   if (mat.name === "Bulb") { mat.emissive = new THREE.Color("#ffe2a8"); mat.emissiveIntensity = 1.6; }
 }
 
+let ownStop = null;             // gives up a car of your own that is still being opened
 let ownPaint = null;            // repainting for your own cars (mycars.js), there once one has loaded
 /* Paint. Each car has named paint materials (Paint_Blue, Paint_Sand…). The one covering the most surface is the
    body colour and takes the chosen paint; a second colour (stripes, a contrasting roof) stays as it is. */
@@ -1304,7 +1306,13 @@ function ownPlate(body, own) {
 }
 
 /** Builds the player's car. Returns a group whose userData.body slides/tilts and whose userData.wheels steer and spin. */
-function buildPlayerCar(spec) {
+function buildPlayerCar(spec) { const work = carSteps(spec); let r; do r = work.next(); while (!r.done); return r.value; }
+/** The same, a step at a time with the game going on in between; null when another car was chosen meanwhile. */
+async function buildCalmly(spec, still) {
+  const work = carSteps(spec);
+  for (;;) { const r = work.next(); if (r.done) return r.value; await breathe(); while (still() && browsing()) await breathe(); if (!still()) return null; }
+}
+function* carSteps(spec) {
   const g = new THREE.Group(), body = new THREE.Group();
   const model = modelInstance(templates[spec.model]);
   if (!spec.user) fitBadges(model, spec.name);
@@ -1348,12 +1356,16 @@ function buildPlayerCar(spec) {
     blinkers[sx < 0 ? "left" : "right"].push({ lamp, set: (on) => { lamp.visible = on; } });
   }
 
+  yield;
   const { paint, brakeMats } = ownPaintwork(model, spec);
   const steeringWheel = rigSteeringWheel(model, spec.own ? OWN_CARS.get(spec.model)?.wheel : null);
   if (steeringWheel && !spec.own) steeringWheel.wheel = fitWheel(steeringWheel, spec.name);      // each car has a wheel of its own (your own cars keep theirs)
   const cluster = steeringWheel ? buildCluster(steeringWheel, model, body) : null;
+  yield;
   const mirrors = rigMirrors(model, body, size, spec.own, spec.own ? OWN_CARS.get(spec.model)?.mirrors : null);
-  const wipers = rigWipers(model, spec.own ? OWN_CARS.get(spec.model)?.wipers || [] : undefined, spec.model), openings = rigOpenings(model, spec.own ? OWN_CARS.get(spec.model)?.opens : undefined);
+  yield;
+  const wipers = rigWipers(model, spec.own ? OWN_CARS.get(spec.model)?.wipers || [] : undefined, spec.model); yield;
+  const openings = rigOpenings(model, spec.own ? OWN_CARS.get(spec.model)?.opens : undefined);
   hangMirrors(openings, mirrors);
   if (/Shelby Daytona/.test(spec.name)) model.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (/^Cloth (Linen Fine|Nylon)$/.test(m.name)) m.emissiveIntensity = 0.12; });      // its seat cloth shines by itself in the file: turned down, as its owner asked
   const lampParts = spec.own ? rigLamps(model, OWN_CARS.get(spec.model)?.lamps) : [];
@@ -1366,6 +1378,7 @@ function buildPlayerCar(spec) {
   }
   if (["turnL", "turnR"].every((k) => lampParts.some((l) => l.kind === k))) for (const side of ["left", "right"]) { for (const b of blinkers[side]) b.lamp?.removeFromParent(); blinkers[side] = []; }
   // small lamps where the model has no lamp of its own to light
+  yield;
   const extra = [], addLamp = (kind, color, x, y, z) => {
     const l = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), new THREE.MeshBasicMaterial({ color, toneMapped: false }));
     l.scale.set(1.8, 0.6, 0.35); l.position.set(x, y, z); l.visible = false; l.userData.lamp = true; body.add(l); extra.push({ kind, l });
@@ -1395,18 +1408,24 @@ function buildPlayerCar(spec) {
   const places = lampPlaces(body, size, shine), [pl, pr] = places;
   if (!pl !== !pr) places[pl ? 1 : 0] = otherSide(pl || pr);
   if (!pl && !pr) { const l = extra.filter((x) => x.kind === "head"); if (l.length) l.forEach((x, i) => { places[i] = x.l.position.clone(); }); else [-1, 1].forEach((s, i) => { places[i] = new THREE.Vector3(s * size.x * 0.34, size.y * 0.5, -size.z / 2 - 0.02); }); }
+  yield;
   if (spec.own) for (const p of places.flatMap((p) => [p, ...(p?.more || [])])) {                  // lamps set deep behind a cover: the light shows at the cover, not inside the bodywork
-    const s = p && lampSpot(model, -p.x, p.y, 1);      // (at most 8 cm behind the cover)
+    const s = p && lampSpot(model, -p.x, p.y, 1); yield;      // (at most 8 cm behind the cover)
     if (s) p.z = Math.max(p.z - 0.5, Math.min(p.z, -s.z + 0.08));
   }
+  yield;
   const known = BULBS[spec.name];
-  if (known) [-1, 1].forEach((side, i) => { const at = (x, y) => { const s = lampSpot(model, -side * x, y, 1); return s && Object.assign(new THREE.Vector3(side * x, y, -s.z + 0.05), { r: known.length > 4 ? 0.045 : known.length > 2 ? 0.065 : 0.08 }); }, p = at(known[0], known[1]); if (!p) return; places[i] = p; p.more = []; for (let k = 2; k < known.length; k += 2) { const q = at(known[k], known[k + 1]); if (q) p.more.push(q); } });
-  const lit = places.filter(Boolean), rays = makeRays(body, lit), { beam, tail } = makeBeams(size.z, !LOW_MEM && settings.quality === "ultra", lit.reduce((s, p) => s + p.y, 0) / lit.length, Math.min(...lit.map((p) => p.z)), lit.reduce((s, p) => s + Math.abs(p.x), 0) / lit.length);
+  if (known) for (const [i, side] of [[0, -1], [1, 1]]) { const at = (x, y) => { const s = lampSpot(model, -side * x, y, 1); return s && Object.assign(new THREE.Vector3(side * x, y, -s.z + 0.05), { r: known.length > 4 ? 0.045 : known.length > 2 ? 0.065 : 0.08 }); }, p = at(known[0], known[1]); if (!p) continue; places[i] = p; p.more = []; for (let k = 2; k < known.length; k += 2) { yield; const q = at(known[k], known[k + 1]); if (q) p.more.push(q); } }
+  yield;
+  const lit = places.filter(Boolean), rays = makeRays(body, lit); yield;
+  const { beam, tail } = makeBeams(size.z, !LOW_MEM && settings.quality === "ultra", lit.reduce((s, p) => s + p.y, 0) / lit.length, Math.min(...lit.map((p) => p.z)), lit.reduce((s, p) => s + Math.abs(p.x), 0) / lit.length);
   body.add(beam, beam.target, tail);
+  yield;
   const tailGlow = makeTail(body, size, spec.own ? redLamps(lampParts.filter((l) => l.kind === "brake").map((l) => l.m)) : brakeMats, OWN_CARS.get(spec.model)?.tail, ["Wyvern", "Nimbus", "Nemesis"].includes(spec.name));
   if (spec.own) headMats.push(...ownPlate(body, OWN_CARS.get(spec.model)));
   g.userData = { tailGlow, mirrors, cluster, eye, wipers, openings, lampParts, extra, wipe: 0, beam, tail, rays, places: lit, blinkers, headMats, body, wheels: model.userData.wheels, wheelR: model.userData.wheelR, steeringWheel, spec, paint, brakeMats,
                  length: size.z, width: size.x, height: size.y, lastSpeed: 0 };
+  yield;
   paintCar(g, state.color);
   smallPartsApart(g);
   return g;
@@ -2272,7 +2291,13 @@ function buildRails(group, z0, z1) {
   const beam = new THREE.Mesh(g, mats.iron);
   beam.castShadow = beam.receiveShadow = true;
   posts.count = n; posts.computeBoundingSphere();
-  group.add(beam, posts);
+  group.add(beam, posts); group.userData.rail = { beam, posts, n };
+}
+/** In the Garage the barrier between you and the car (side: 1 right, -1 left, 0 neither) steps aside; it is back as soon as you leave. */
+let railOpen = 0;
+function openRail(side) {
+  if (side === railOpen) return; railOpen = side;
+  scene.traverse((o) => { const x = o.userData.rail; if (!x) return; const half = x.beam.geometry.index.count / 2; x.beam.geometry.setDrawRange(side < 0 ? half : 0, side ? half : Infinity); x.posts.count = side < 0 ? 0 : side ? Math.ceil(x.n / 2) : x.n; });
 }
 
 /* One tunnel in every stretch of scenery: the road runs through a rocky hill, lit by two rows of lamps. */
@@ -4505,7 +4530,7 @@ const PHOTOS = new Map();
 function startPreviews() {
   if (previews) return previews;
   previews = makePreviews({ stage: $("stage"), photos: PHOTOS, shadow: new THREE.MeshBasicMaterial({ map: softShadowTexture(), blending: THREE.MultiplyBlending, toneMapped: false, transparent: true, premultipliedAlpha: true, depthWrite: false }) });
-  scene.add(previews.root); (async () => { for (const f of ["photos.json", "photos-mine.json"]) { if ([...OWN_CARS.keys()].every((k) => PHOTOS.has(k))) return; await fetch("models/preview/" + f).then((x) => x.json()).then((l) => { for (const [k, v] of Object.entries(l)) PHOTOS.set(k, v); }).catch(() => {}); } })();      // (the second one only on the computer that has all the cars)
+  scene.add(previews.root); garage.photos = (async () => { for (const f of ["photos.json", "photos-mine.json"]) { if ([...OWN_CARS.keys()].every((k) => PHOTOS.has(k))) return; await fetch("models/preview/" + f).then((x) => x.json()).then((l) => { for (const [k, v] of Object.entries(l)) PHOTOS.set(k, v); }).catch(() => {}); } })();      // (the second one only on the computer that has all the cars)
   return previews;
 }
 /** Gets a newly built car ready for the graphics chip while something else is on the screen: its programs are made side by side in the
@@ -4532,28 +4557,40 @@ async function readyCar(g, still) {
   for (const p of pics) { if (!still()) return; renderer.initTexture(p); if (performance.now() - t > 12) { await breathe(); t = performance.now(); } }
 }
 function dropCar(g) { const seen = new Set(); for (const m of g.userData.mirrors || []) m.rt.dispose(); g.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); [].concat(o.material).forEach((x) => seen.add(x)); } }); freeTemplate(g.userData.spec.model, seen); }
+/* Building the full car takes the game a moment. That waits until you have settled on one: no click, key or movement over the list for a while. */
+let lastMove = 0; for (const k of ["pointermove", "pointerdown", "keydown", "wheel"]) addEventListener(k, (e) => { if (k !== "pointermove" || e.target.closest?.(".m-panel")) lastMove = performance.now(); }, { passive: true, capture: true });
+const browsing = () => { const t = performance.now(); return menu.showroom() && (t - clicked < 2500 || (t - lastMove < 1500 && t - clicked < 20000)); };
+/** Fetches what every car looks like, nearest in the list first, during the drive: by the time the Garage is opened they are all there to be shown at once. */
+function lookAhead() {
+  if (garage.ahead) return; garage.ahead = true; startPreviews();
+  const n = CARS.length, at = state.carIdx, order = CARS.map((c, i) => [Math.min((i - at + n) % n, (at - i + n) % n), c]).sort((x, y) => x[0] - y[0]).map(([, c]) => c.model);
+  garage.photos.then(() => previews.ahead(order));
+}
 const chosenCar = () => (wantCar >= 0 ? wantCar : state.carIdx);
 function chooseCar(idx) {
-  wantCar = idx; clicked = performance.now(); menu.refresh();
+  if (wantCar >= 0 && idx !== wantCar) ownStop?.(OWN_CARS.get(CARS[wantCar].model)?.id);
+  wantCar = idx; clicked = performance.now();
   if (menu.showroom()) { const p = startPreviews(); p.paint(state.color || CARS[idx].color || null, state.finish, car?.userData.liveReflections || null); p.show(CARS[idx].model, !!CARS[idx].own); garage.spin = 1; if (CARS[idx].own) garage.yaw = 0.72; }
+  menu.picked();
   let failed = "";
   return fetching ||= (async () => {
     while (wantCar >= 0) {
       const i = wantCar, model = CARS[i].model, still = () => wantCar === i;
-      if (menu.showroom()) { const file = CAR_FILES[model] || craftedFile(model) || (OWN_CARS.has(model) ? null : `cars-real/${model}.glb`); if (file && !templates[model] && !window.RFR_FILES) fetch(MODEL_DIR + file).then((x) => x.arrayBuffer()).catch(() => {}); while (still() && performance.now() - clicked < 1000) await breathe(); if (!still()) continue; }      // first the car turns in; the heavy work starts after that
+      if (menu.showroom()) { const file = CAR_FILES[model] || craftedFile(model) || (OWN_CARS.has(model) ? null : `cars-real/${model}.glb`); if (file && !templates[model] && !window.RFR_FILES) fetch(MODEL_DIR + file).then((x) => x.arrayBuffer()).catch(() => {}); while (still() && browsing()) await breathe(); if (!still()) continue; }      // not while you are still looking through the list
       try { if (!templates[model]) await loadCarModel(model); } catch (e) {
+        if (!still()) continue;
         console.warn("Car not loaded:", CARS[i].name, e);
         if (wantCar === i) { wantCar = -1; flashWarn("Couldn't load " + CARS[i].name, 3000); failed = "Couldn't load " + CARS[i].name + ". Check the connection and choose it again."; previews?.hide(); }
         continue;
       }
       if (still() && i !== state.carIdx && renderer && car) {
-        await breathe(); const g = still() ? buildPlayerCar(CARS[i]) : null; if (g) { await breathe(); await readyCar(g, still); }
+        await breathe(); while (still() && browsing()) await breathe(); const g = still() ? await buildCalmly(CARS[i], still) : null; if (g) { await breathe(); await readyCar(g, still); }
         if (still()) { wantCar = -1; setCar(i, false, g); previews?.hide(true); } else if (g) dropCar(g); else freeTemplate(model);
         continue;
       }
       if (still()) { wantCar = -1; setCar(i); previews?.hide(true); } else if (i !== state.carIdx) freeTemplate(model);
     }
-  })().finally(() => { fetching = null; menu.refresh(); if (failed) $("menuHelp").textContent = failed; });
+  })().finally(() => { fetching = null; menu.picked(); if (failed) $("menuHelp").textContent = failed; });
 }
 function freeTemplate(name, seen = new Set()) {
   if (!templates[name] || [...friends.values()].some((f) => f.model === name)) return;
@@ -4594,7 +4631,7 @@ function setCar(idx, rebuild, built) {
   useReflections(car);
   reflect.next = 0;
   $("hudCar").textContent = CARS[idx].name;
-  menu.refresh();
+  menu.picked();
   if (state.running) { placeCar(0); placeCamera(0, true); }
 }
 
@@ -4978,7 +5015,7 @@ function menuCamera(t) {
   const W = viewW(), H = viewH();
   const lift = show && W < H * 0.8 ? 0.25 : 0;                          // an upright phone: the car stands above the panel, not beside it
   if (garage.shift || lift) camera.setViewOffset(W, H, -garage.shift * W, lift * H, W, H); else if (camera.view?.enabled) camera.clearViewOffset();
-  if (car && inspect.on !== show) { setInspect(show); if (!show) previews?.hide(); }
+  if (car && inspect.on !== show) { setInspect(show); if (!show) { previews?.hide(); openRail(0); } }
   if (!show || !car) return before !== garage.shift;
   const early = wantCar >= 0 && previews?.now, u = early || car.userData;
   if (!early && u.shownFor !== "garage") { u.shownFor = "garage"; car.traverse((o) => { if (o.isMesh && !o.userData.lamp) o.visible = true; }); }
@@ -4988,6 +5025,7 @@ function menuCamera(t) {
   const free = 1 - garage.shift * 2, half = Math.tan((camera.fov * Math.PI) / 360), d = Math.max((u.length * 1.27) / (2 * half * (W / H) * free), (u.height * 1.9) / (2 * half)) * garage.zoom, a = state.yaw + garage.yaw - (previews?.photo ? 0 : garage.spin * 2.4);
   camera.position.set(car.position.x + Math.sin(a) * d, car.position.y + garage.rise, car.position.z + Math.cos(a) * d);
   camera.lookAt(car.position.x, car.position.y + u.height * 0.42, car.position.z);
+  { const out = across(camera.position.x, camera.position.z); openRail(Math.abs(out) > RAIL - 0.3 ? Math.sign(out) : 0); }
   const shown = wantCar < 0 || (!early && performance.now() - clicked < 1500);                                  // the last car stays until the next one is there to see
   if (car.visible !== shown) { seeCar(shown); inspect.fresh = 0; }
   if (previews) {
@@ -4996,7 +5034,7 @@ function menuCamera(t) {
   } else { startPreviews(); }
   if (previews && wantCar < 0 && inspect.on && reflect.big?.done && !previews.warmed) previews.warm(car.userData.liveReflections, (g) => { const rt = renderer.getRenderTarget(); renderer.setRenderTarget(composer.renderTarget1); g.visible = true; try { renderer.compileAsync(g, camera, scene).then(() => { garage.trial = g; }).catch(() => {}); } finally { g.visible = false; renderer.setRenderTarget(rt); } });
   if (garage.trial && wantCar < 0 && inspect.on) { const g = garage.trial, rt = renderer.getRenderTarget(); garage.trial = null; seeCar(false); g.visible = true; renderer.setRenderTarget(composer.renderTarget1); try { renderer.render(scene, camera); } finally { renderer.setRenderTarget(rt); g.visible = false; seeCar(true); } }      // drawn once out of sight, so that the first click costs nothing extra
-  if (!garage.ahead && wantCar < 0 && inspect.on) { garage.ahead = true; const n = CARS.length, at = state.carIdx; previews.ahead(CARS.map((c, i) => [Math.min((i - at + n) % n, (at - i + n) % n), c]).sort((x, y) => x[0] - y[0]).map(([, c]) => c.model)); }
+  if (inspect.on) lookAhead();
   if (!early) moveOpenings(u.openings, dt); keepShadows(early ? {} : u);
   return true;
 }
@@ -5511,6 +5549,7 @@ async function begin(step) {
   applyMode(); applyHud();
   $("hud").hidden = false;
   state.running = true;
+  setTimeout(lookAhead, LOW_MEM ? 8000 : 3000);
   state.paused = false;
   requestAnimationFrame((t) => {
     last = t; frame(t);
@@ -5522,7 +5561,7 @@ async function begin(step) {
 }
 
 // Testing aid: open the page with #debug to reach the game state from the browser console.
-if (location.hash === "#debug") window.__rfr = { packPreview, garage, get previews() { return previews; },  get rainFx() { return rainFx; }, get clouds() { return clouds; }, critters, updateCritters, landAt, roadX, roadY, RAIL, get journey() { return journey; }, get car() { return car; }, get composer() { return composer; }, menu, inspect, garage, wetRoad, chooseCar, setCarColor, setCarFinish, startTrial, race, party, friends, startRace, setPhoto, perf, togglePart, updateParts, updateCritters, across, tunnelAt, checkRails, wreckTraffic, resetToRoad, updateChunks, physics, updateTraffic, checkCollisions, repairAll, wreckPlayer, foxes, critters, roadX, roadY, roadYaw, LANE, CARS, wx, WEATHERS, setRoute, setCar, settings, applyTime, applyQuality, mirror, drawCluster, box, lamps, updateHud, updateLamps, signal, fx, updateTyreEffects, physics, keys, state, pieces, resetToRoad, placeCar, placeCamera, updateChunks, updateTraffic, biomeIndex, traffic, chunks,
+if (location.hash === "#debug") window.__rfr = { packPreview, garage, get previews() { return previews; },  get rainFx() { return rainFx; }, get clouds() { return clouds; }, critters, updateCritters, landAt, roadX, roadY, RAIL, get journey() { return journey; }, get car() { return car; }, get composer() { return composer; }, menu, inspect, garage, wetRoad, get railOpen() { return railOpen; }, chooseCar, setCarColor, setCarFinish, startTrial, race, party, friends, startRace, setPhoto, perf, togglePart, updateParts, updateCritters, across, tunnelAt, checkRails, wreckTraffic, resetToRoad, updateChunks, physics, updateTraffic, checkCollisions, repairAll, wreckPlayer, foxes, critters, roadX, roadY, roadYaw, LANE, CARS, wx, WEATHERS, setRoute, setCar, settings, applyTime, applyQuality, mirror, drawCluster, box, lamps, updateHud, updateLamps, signal, fx, updateTyreEffects, physics, keys, state, pieces, resetToRoad, placeCar, placeCamera, updateChunks, updateTraffic, biomeIndex, traffic, chunks,
   get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; } };
 
 applyHud();

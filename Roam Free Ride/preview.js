@@ -2,8 +2,14 @@
 // once and turns while the full car is fetched and built out of sight. A car you added yourself is never copied: its photograph stands there instead.
 import * as THREE from "three";
 
-const DIR = "models/preview/", kept = new Map();
+const DIR = "models/preview/", kept = new Map(), ready = new Map(), thumbs = new Map();      // ready, thumbs: what can be shown without waiting for anything
 const pics = new Map(), picture = (model) => { if (!pics.has(model)) { const i = new Image(); i.src = DIR + nameOf(model) + ".webp"; pics.set(model, i); } return pics.get(model); };
+/** A photograph kept unpacked, a little smaller, so that it is on the screen the moment it is asked for; the full one takes its place as soon as it is unpacked too. */
+async function thumb(model) {
+  if (thumbs.has(model)) return;
+  const b = await (await fetch(DIR + nameOf(model) + ".webp")).blob(), i = await createImageBitmap(b, { resizeWidth: 960, resizeQuality: "high" }), c = document.createElement("canvas");
+  c.width = i.width; c.height = i.height; c.getContext("bitmaprenderer").transferFromImageBitmap(i); thumbs.set(model, c);
+}
 const nameOf = (model) => model.replace(/^own:/, "own-").replace(/[^\w-]/g, "_");
 const ask = (model) => {
   if (!kept.has(model)) kept.set(model, (async () => {
@@ -15,7 +21,7 @@ const ask = (model) => {
     g.setAttribute("position", new THREE.BufferAttribute(take(Uint16Array, h.verts * 3), 3, true)); g.setAttribute("normal", new THREE.BufferAttribute(take(Int8Array, h.verts * 3), 3, true));
     g.setAttribute("color", new THREE.BufferAttribute(take(Uint8Array, h.verts * 3), 3, true)); g.setAttribute("look", new THREE.BufferAttribute(take(Uint8Array, h.verts * 3), 3, true));
     g.setIndex(new THREE.BufferAttribute(take(Uint32Array, h.corners), 1)); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0.5, 0.5, 0.5), 0.9);
-    return { ...h, geometry: g };
+    const p = { ...h, geometry: g }; ready.set(model, p); return p;
   })().catch(() => { kept.delete(model); return null; }));
   return kept.get(model);
 };
@@ -34,19 +40,18 @@ export function makePreviews({ stage, shadow, photos }) {
   };
   const mesh = new THREE.Mesh(new THREE.BufferGeometry(), m), under = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), shadow), root = new THREE.Group().add(mesh, under);
   mesh.castShadow = mesh.receiveShadow = true; under.position.y = 0.02; under.renderOrder = 2; root.visible = false; mesh.frustumCulled = false;
-  const box = document.createElement("div"); box.className = "car-photo"; box.hidden = true; box.setAttribute("aria-hidden", "true"); box.innerHTML = "<i></i><img alt=''>"; stage.append(box); let img = box.querySelector("img");
+  const box = document.createElement("div"); box.className = "car-photo"; box.hidden = true; box.setAttribute("aria-hidden", "true"); box.innerHTML = "<i></i><b></b>"; stage.append(box); const frame = box.querySelector("b");
   const all = { root, material: m, now: null, turn: 0, born: 0, photo: null };
   let wanted = "", fading = 0;
   /** Shows this car at once; true when there is something to show. */
-  all.show = async (model, own) => {
+  const stand = (model, p) => { all.photo = null; box.hidden = true; mesh.geometry = p.geometry; mesh.position.fromArray(p.lo); mesh.scale.fromArray(p.span); under.scale.set(p.width * 1.16, 1, p.length * 1.15); all.now = { length: p.length, height: p.height, model }; root.visible = true; all.born = performance.now(); return true; };
+  const hang = (model, picture) => { root.visible = false; frame.replaceChildren(picture); all.photo = photos.get(model); all.now = { ...all.photo, model }; box.hidden = false; box.classList.remove("go", "in"); void box.offsetWidth; box.classList.add("in"); all.born = performance.now(); return true; };
+  all.show = (model, own) => {
     wanted = model; clearTimeout(fading);
-    if (own) {
-      if (!photos.has(model)) return all.hide(), false;
-      const next = picture(model); try { await next.decode(); } catch { pics.delete(model); if (wanted === model) all.hide(); return false; } if (wanted !== model) return true;
-      root.visible = false; if (img !== next) { next.alt = ""; img.replaceWith(next); img = next; } all.photo = photos.get(model); all.now = { ...all.photo, model }; box.hidden = false; box.classList.remove("go", "in"); void box.offsetWidth; box.classList.add("in"); all.born = performance.now(); return true;
-    }
-    const p = await ask(model); if (wanted !== model) return true; if (!p) return all.hide(), false;
-    all.photo = null; box.hidden = true; mesh.geometry = p.geometry; mesh.position.fromArray(p.lo); mesh.scale.fromArray(p.span); under.scale.set(p.width * 1.16, 1, p.length * 1.15); all.now = { length: p.length, height: p.height, model }; root.visible = true; all.born = performance.now(); return true;
+    if (!own) return ready.has(model) ? stand(model, ready.get(model)) : ask(model).then((p) => (wanted !== model ? true : p ? stand(model, p) : (all.hide(), false)));
+    if (!photos.has(model)) return all.hide(), false;
+    const small = thumbs.get(model), full = picture(model); if (small) hang(model, small);
+    return full.decode().then(() => { if (wanted !== model) return true; full.alt = ""; if (small) { if (all.now?.model === model) frame.append(full); } else hang(model, full); return true; }, () => { pics.delete(model); if (wanted === model && !small) all.hide(); return !!small; });
   };
   all.hide = (soft) => { wanted = ""; root.visible = false; all.now = null; if (soft && !box.hidden) { box.classList.add("go"); fading = setTimeout(() => { box.hidden = true; all.photo = null; }, 380); } else { box.hidden = true; all.photo = null; } };
   all.paint = (hex, finish, env) => { u.uOwn.value = hex ? 0 : 1; if (hex) u.uPaint.value.set(hex); const f = PAINT[finish]; u.uFinish.value = f ? 1 : 0; if (f) [u.uRough.value, u.uMetal.value] = f; if (m.envMap !== env) { if (!m.envMap !== !env) m.needsUpdate = true; m.envMap = env; } };
@@ -55,7 +60,11 @@ export function makePreviews({ stage, shadow, photos }) {
   /** Has the graphics chip make this surface's program beforehand, so the first click is as quick as the rest. */
   all.warm = (env, compile) => { if (all.warmed || !env) return; all.warmed = true; all.paint(null, "", env); const g = new THREE.BufferGeometry(); for (const k of ["position", "normal", "color", "look"]) g.setAttribute(k, new THREE.BufferAttribute(new Float32Array(9), 3)); if (!all.now) mesh.geometry = g; compile(root); };
   /** Fetches the small cars one after another while nothing else is going on, nearest first. */
-  all.ahead = async (models) => { for (const x of models) { if (x.startsWith("own:") ? pics.has(x) || !photos.has(x) : kept.has(x)) continue; if (x.startsWith("own:")) { const i = picture(x); if (!i.complete) await new Promise((r) => { i.onload = r; i.onerror = () => { pics.delete(x); r(); }; }); } else await ask(x); await new Promise((r) => setTimeout(r, 40)); } };
+  all.ahead = async (models) => {
+    const left = [...models], one = async () => { for (let x; (x = left.shift()); ) { try { if (x.startsWith("own:")) { if (photos.has(x)) await thumb(x); } else await ask(x); } catch { /* asked for again when it is chosen */ } await new Promise((r) => setTimeout(r, 30)); } };
+    await Promise.all([one(), one(), one()]);
+  };
+  all.has = (model) => ready.has(model) || thumbs.has(model);
   return all;
 }
 

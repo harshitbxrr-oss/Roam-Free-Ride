@@ -3299,7 +3299,7 @@ function resetToRoad(atZ = state.z) {
   state.x = roadX(atZ) + (LANE + LANE_W) * wide(atZ);                 // the middle lane on your side
   state.y = roadY(atZ);
   state.speed = 0; state.slide = 0;
-  box.gear = 1; box.rpm = IDLE;
+  box.gear = 1; box.rpm = IDLE; box.shiftLeft = 0;
 }
 
 /* Gearbox: seven gears, automatic by default (T switches to manual: X shifts up, Z down).
@@ -3307,11 +3307,12 @@ function resetToRoad(atZ = state.z) {
 const GEAR_TOP = [0.27, 0.41, 0.55, 0.68, 0.8, 0.9, 1.0];            // share of the car's top speed each gear reaches
 const GEAR_PULL = [0.62, 0.56, 0.5, 0.47, 0.45, 0.43, 0.42];   // tuned so the Ferrari does 0–100 km/h in about 3 s, 0–200 in about 10 s
 const IDLE = 900, REDLINE = 8000, LIMIT = 8500;
-const box = { gear: 1, manual: false, shiftUntil: 0, rpm: IDLE, shifted: 0 };
+const box = { gear: 1, manual: false, shiftLeft: 0, rpm: IDLE, shifted: 0 };
 function shift(to) {
   to = Math.max(1, Math.min(7, to));
   if (to === box.gear) return;
-  box.gear = to; box.shiftUntil = state.time + 0.18; box.shifted = performance.now();
+  box.gear = to; box.shiftLeft = 0.18;                    // counted down, not read off the drive's clock: that starts again at 0 with every race and trial
+  box.shifted = performance.now();
 }
 function gearbox(dt, up, maxSpeed) {
   const spec = CARS[state.carIdx], sp = state.speed;
@@ -3324,7 +3325,7 @@ function gearbox(dt, up, maxSpeed) {
     else if (box.gear > 1 && sp < spec.max * GEAR_TOP[box.gear - 2] * (up ? 0.72 : 0.45)) shift(box.gear - 1);
   }
   if (sp < 1 && !up && !box.manual) box.gear = 1;
-  if (state.time < box.shiftUntil) return 0.1;                    // clutch in: almost no drive while shifting
+  if ((box.shiftLeft -= dt) > 0) return 0.1;                    // clutch in: almost no drive while shifting
   if (sp > top * 0.995) return 0;                                 // on the limiter
   return GEAR_PULL[box.gear - 1] * (box.manual && box.rpm < 2200 && sp > 3 ? 0.45 : 1);   // lugging in too high a gear
 }
@@ -3479,7 +3480,7 @@ function physics(dt) {
     box.rpm += (IDLE * 0.4 - box.rpm) * Math.min(1, dt * 3);
     return onRoad;
   }
-  const maxSpeed = (onRoad ? spec.max : inWater ? 6 : spec.offroad || 20) * (1 - (state.damage || 0) * 0.2);
+  const maxSpeed = onRoad ? spec.max : inWater ? 6 : spec.offroad || 20;                    // the car's own top speed: nothing else holds it back, in a race or out of one
   state.braking = (down && state.speed > 0.5) || (hand && Math.abs(state.speed) > 0.5);
 
   const pull = gearbox(dt, up, maxSpeed);
@@ -4704,7 +4705,7 @@ function initSound() {
 function updateSound() {
   if (!sound.ctx) return;
   const t = sound.ctx.currentTime, sp = Math.abs(state.speed);
-  const rev = box.rpm / LIMIT, cut = state.time < box.shiftUntil;
+  const rev = box.rpm / LIMIT, cut = box.shiftLeft > 0;
   const freq = 30 + rev * 150;                            // the engine note follows the rev counter
   for (const o of sound.osc) o.frequency.setTargetAtTime(freq, t, cut ? 0.02 : 0.05);
   sound.filter.frequency.setTargetAtTime(350 + rev * 1900 + (state.throttle ? 500 : 0), t, 0.08);
@@ -5398,15 +5399,15 @@ function frame(t) {
   countFrames(t);
   if (traffic.length < TRAFFIC_MODELS.length && !initTraffic.busy && t > (initTraffic.next || 0)) { initTraffic(traffic.length + 1, false); initTraffic.next = performance.now() + 400; }
   pollPad();
-  const dt = Math.min(0.05, (t - last) / 1000 || 0);
+  const real = Math.max(0, Math.min(0.25, (t - last) / 1000 || 0)), dt = Math.min(0.05, real);
+  const steps = Math.max(1, Math.ceil(real / 0.05 - 0.001)), step = real / steps;      // a slow picture must not slow the car: the time is driven in full, in small steps
   last = t;
   if (!state.paused && !state.photo) {
-    const onRoad = physics(dt);
-    updateTraffic(dt);
-    checkCollisions(dt);
+    let onRoad = true;
+    for (let k = 0; k < steps; k++) { onRoad = physics(step); updateTraffic(step); checkCollisions(step); updateTrial(step); race.update(step); }
     updateChunks(chunks.has(Math.floor(-state.z / CHUNK)) ? 1 : 99);
-    placeCar(dt);
-    placeCamera(dt, false);
+    placeCar(real);
+    placeCamera(real, false);
     updateWrecks(dt);
     updateLods();
     updateTrafficDetail();
@@ -5415,7 +5416,6 @@ function frame(t) {
       car.userData.dirt = Math.min(1, (car.userData.dirt || 0) + dt * Math.abs(state.speed) / 900);
       applyDirt(car);
     }
-    updateTrial(dt); race.update(dt);
     updateHud(onRoad);
     updateSound();
   } else if (state.photo) { updateLamps(); updateParts(0); placeCamera(dt, false); }      // the hour can be changed here: the lamps follow

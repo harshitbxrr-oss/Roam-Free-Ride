@@ -6,6 +6,9 @@
 !/.gitignore
 !/README.md
 !/LICENSE
+!/package.json
+!/package-lock.json
+!/build.js
 !/serve.js
 !/Roam Free Ride/
 

@@ -70,6 +70,12 @@ The McLaren 620R and Shelby Daytona Coupe models are licensed **CC BY-NC 4.0**: 
 
 You can add your own cars: see `Roam Free Ride/models/my-cars/README.txt`.
 
+## Updating the website
+
+Edit the files in `Roam Free Ride` and push to `main`. Vercel then runs `build.js`, which puts a shortened, scrambled copy of the code in `dist/` and publishes that; the readable code stays here. Never edit `dist/`. If a build fails, the website keeps the last working version.
+
+To play on your own computer nothing changes: `node serve.js`. To try the website's copy of the code first: `npm ci --ignore-scripts`, then `node build.js --code`.
+
 ## Copyright
 
 The game's own code, design, text, emblems and loading pictures are © 2026 harshitbxrr-oss, all rights reserved: see `LICENSE`. The 3D models and libraries by other people keep their own licences.

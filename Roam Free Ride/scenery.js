@@ -225,7 +225,8 @@ export class Crowd {
     const cx = camera.matrixWorld.elements[12], cy = camera.matrixWorld.elements[13], cz = camera.matrixWorld.elements[14];
     for (const p of this.pools.values()) for (const s of p) s.n = 0;
     for (const things of groups) for (const t of things) {
-      let pool = this.pools.get(t.part); if (!pool) this.pools.set(t.part, pool = t.part.shapes.map(() => ({ n: 0, m: new Float32Array(0), c: null, mesh: null })));
+      let pool = this.pools.get(t.part); if (pool && pool.shapes !== t.part.shapes) { this.forget(t.part); pool = null; }      // its finer shapes have just arrived
+      if (!pool) { this.pools.set(t.part, pool = t.part.shapes.map(() => ({ n: 0, m: new Float32Array(0), c: null, mesh: null }))); pool.shapes = t.part.shapes; }
       const shapes = t.part.shapes, whole = t.part.geo.boundingSphere || (t.part.geo.computeBoundingSphere(), t.part.geo.boundingSphere), reach = whole.center.length() + whole.radius;
       for (let j = 0; j < t.n; j++) {
         const o = j * 16, M = t.m, size = Math.hypot(M[o], M[o + 1], M[o + 2]), whole = Math.hypot(M[o + 12] - cx, M[o + 13] - cy, M[o + 14] - cz), d = Math.max(1, whole - reach * size * 0.5);

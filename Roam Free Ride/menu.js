@@ -121,9 +121,9 @@ export function createMenu(api) {
 
   /* ---------- screens ---------- */
   const SCREENS = {
-    /** The first menu, once everything has loaded: what would you like to do? */
+    /** Opened with the Settings button during the drive: what would you like to do? */
     start: () => ({
-      title: "Start", keys: [["↑ ↓", "Move"], ["Enter", "Select"], ["Esc", "Drive"]],
+      title: "Menu", keys: [["↑ ↓", "Move"], ["Enter", "Select"], ["Esc", "Drive"]],
       html: [
         { act: "ride", arg: "free", icon: "play", label: "Free ride", primary: true, help: "Every car and colour, no goals. Just you, the road and the sky." },
         { act: "ride", arg: "journey", icon: "book", label: "Journey", help: "Find viewpoints and rare skies, answer postcards, earn Miles and unlock cars." },
@@ -136,6 +136,11 @@ export function createMenu(api) {
         { act: "photo", icon: "camera", label: "Photo mode" },
         { act: "go", arg: "settings", icon: "sliders", label: "Settings" },
         { act: "go", arg: "controls", icon: "keyboard", label: "Controls" },
+        settings.mode === "journey" && { act: "atlas", icon: "book", label: "The Atlas" },
+        api.savedPlace() && { act: "gotoSaved", icon: "save", label: "Saved place", value: api.savedPlace().text },
+        api.events.race.on() && { act: "endRace", icon: "flag", label: "Leave the race" },
+        api.trialOn() && { act: "stopTrial", icon: "watch", label: "Stop the time trial" },
+        { act: "restart", icon: "restart", label: "Restart" },
       ].filter(Boolean).map(goRow).join(""),
       first: `[data-act="ride"][data-arg="${settings.mode === "journey" ? "journey" : "free"}"]`,
     }),
@@ -342,7 +347,7 @@ export function createMenu(api) {
 
   /* ---------- what the rows do ---------- */
   const ACTS = {
-    resume: () => api.leave(), back: () => back(), ride: (m) => { api.set("mode", m); api.leave(); }, lastDrive: () => api.lastDrive().go(), go: (a) => go(a), atlas: () => api.atlas(), photo: () => api.photo(), onRoad: () => api.onRoad(), restart: () => api.restart(), stopTrial: () => api.stopTrial(),
+    resume: () => api.leave(), back: () => back(), ride: (m) => { api.set("mode", m); if (api.events.race.on()) api.events.endRace(); else if (api.trialOn()) api.stopTrial(); else api.leave(); }, lastDrive: () => api.lastDrive().go(), go: (a) => go(a), atlas: () => api.atlas(), photo: () => api.photo(), onRoad: () => api.onRoad(), restart: () => api.restart(), stopTrial: () => api.stopTrial(),
     savePlace: () => { api.savePlace(); refresh(); help.textContent = "Saved. Find it as Saved drive in the menu."; }, gotoSaved: () => api.gotoSaved(),
     oneLand: () => { api.setRoute(settings.route === "all" ? String(api.landHere()) : "all"); refresh(); }, land: (i) => api.startAt(Number(i)), scenicStart: (i) => api.startScenic(Number(i)), trial: () => api.startTrial(trialLen),
     race: () => api.events.startRace({ len: settings.raceLen, land: settings.raceLand }), endRace: () => api.events.endRace(), together: () => api.events.raceTogether(settings.raceLen, api.landHere()),

@@ -10,7 +10,7 @@ You need [Node.js](https://nodejs.org). In this folder:
 node serve.js
 ```
 
-Then open **http://127.0.0.1:8765** in Chrome, Edge or Firefox, press **Play Roam Free Ride**. When the game has loaded, the start menu opens over the road: choose Free ride, Journey, Private drive, Road race or Time trial there, change the car, or open Settings. You can switch any time from the menu.
+Then open **http://127.0.0.1:8765** in Chrome, Edge or Firefox, press **Play Roam Free Ride**. When the game has loaded, you are on the road at once, in a free ride. The Settings button (top right) opens the menu: Journey, Private drive, Road race, Time trial, another car and all the settings.
 
 To play on a phone or tablet on the same Wi-Fi, start it with `node serve.js --lan` and open the address it prints. Touch screens get pedals and a steering wheel, two arrows, a slider or tilt steering (Settings → Touch, with short, normal or long travel); game controllers work too.
 

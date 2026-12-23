@@ -4661,6 +4661,8 @@ function applyHud() {
 /* Where you are: starting a new drive anywhere on the route, one place you can save, and the last drive, kept so it can go on. */
 const stored = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
 let resumeDrive = null, trial = null, trialNext = 0;
+settings.mode = "free";                                  // the drive begins at once, always as a free ride; Journey is a choice in the menu
+const driveBefore = stored("rfr-drive");                 // kept from the last visit, as this one soon saves over it
 const landStart = (i) => (i ? -(i * BIOME_LEN - BIOME_OFFSET + 220) : 0);               // just past the border, where the new landscape is fully itself
 function goTo(z) {
   if (PACKED && state.running) loadLand(z).catch(() => {});                         // its own scenery first
@@ -4686,7 +4688,7 @@ function startAt(i, into) {
   goTo(at); setPaused(false);
 }
 /** The drive that was under way when the game was last closed. */
-function lastDrive() { const d = stored("rfr-drive"); return d && { text: distText(d.dist), go() {
+function lastDrive() { const d = driveBefore; return d && { text: distText(d.dist), go() {
   stopTrial(); race.stop();
   if (settings.route !== (d.route ?? "all")) { settings.route = d.route ?? "all"; saveSettings(); setRoute(settings.route); }
   const i = CARS.findIndex((c) => c.model === d.car); if (i >= 0 && i !== chosenCar() && !(settings.mode === "journey" && journey?.isCarLocked(d.car))) chooseCar(i);
@@ -5015,6 +5017,9 @@ function setCarFinish(kind) {
   if (car) { paintCar(car, state.color); inspect.fresh = 0; }
 }
 $("hudMenuBtn").addEventListener("click", () => { if (state.running && !state.photo) setPaused(true); });
+/** The Settings button over the road: every mode, the cars and all the settings. */
+function openSettings() { if (state.running && !state.paused && !state.photo) setPaused(true, "start"); }
+$("hudSetBtn").addEventListener("click", openSettings);
 $("hudSound").addEventListener("click", (e) => { setSetting("sound", sound.muted); e.currentTarget.blur(); });
 
 
@@ -5199,7 +5204,7 @@ function initTouchControls() {
   }
   for (const b of document.querySelectorAll("[data-tap]")) b.addEventListener("click", (e) => {
     e.preventDefault();
-    if (b.dataset.tap === "Escape") { setPaused(!state.paused); return; }
+    if (b.dataset.tap === "Settings") { openSettings(); return; }
     dispatchEvent(new KeyboardEvent("keydown", { code: b.dataset.tap }));
   });
 }
@@ -5394,7 +5399,6 @@ async function begin(step) {
   updateCrowd();
   initSound();
   sound.muted = settings.sound === false;
-  const asked = resumeDrive || trialNext || raceNext || partyNext;      // opened from a friend's link: straight to what was asked for
   if (resumeDrive) { state.biome = -1; startTraffic(); state.dist = resumeDrive.dist || 0; state.time = resumeDrive.time || 0; resumeDrive = null; }
   await readyPictures((k) => step(0.5 * k));
   readyPrograms();
@@ -5417,7 +5421,6 @@ async function begin(step) {
     if (trialNext) { startTrial(trialNext); trialNext = 0; }
     if (raceNext) { startRace(raceNext); raceNext = null; }
     if (partyNext) { setPaused(true); menu.go("events"); menu.go("friends"); openParty(partyNext.code); partyNext = null; }
-    if (!asked) setPaused(true, "start");                                // everything is loaded: now the player chooses what to do
   });
 }
 

@@ -44,10 +44,18 @@ export async function packOwn(base, spec) {
   const file = new Blob([new Uint32Array([head.length]), head, new Uint8Array((4 - (head.length & 3)) & 3), ...parts]);
   return new Response(file.stream().pipeThrough(new CompressionStream("gzip"))).blob();
 }
+/* A big file in pieces of 4 MB, three at a time: a line that breaks costs one piece, not the whole file. */
+async function inPieces(url, signal) {
+  const SIZE = 4 << 20, ask = async (at) => { signal.throwIfAborted(); const r = await fetch(url, { signal, priority: "high", headers: { Range: `bytes=${at}-${at + SIZE - 1}` } }); if (!r.ok) throw new Error("no quick copy"); return r; };
+  const one = await ask(0), first = await one.arrayBuffer(), all = +/\/(\d+)$/.exec(one.headers.get("content-range") || "")?.[1];
+  if (one.status !== 206 || !all) return first;                       // this server sends whole files only
+  const out = new Uint8Array(all); out.set(new Uint8Array(first)); let next = SIZE;
+  const lane = async () => { while (next < all) { const at = next; next += SIZE; const r = await ask(at), b = new Uint8Array(await r.arrayBuffer()); if (r.status !== 206 || b.length !== Math.min(SIZE, all - at)) throw new Error("a piece is missing"); out.set(b, at); } };
+  await Promise.all([lane(), lane(), lane()]); return out.buffer;
+}
 async function quick(base, spec, signal) {
   for (const t of spec.textures || []) picture(new URL(base + t, location.href).href).catch(() => {});      // its pictures are fetched beside it, not after it
-  const r = await fetch(base + spec.quick + "?" + QUICK, { signal, priority: "high" }); if (!r.ok) throw new Error("no quick copy");
-  let b = await r.arrayBuffer(); const two = new Uint8Array(b, 0, 2);
+  let b = await inPieces(base + spec.quick + "?" + QUICK, signal); const two = new Uint8Array(b, 0, 2);
   if (two[0] === 31 && two[1] === 139) b = await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
   const n = new DataView(b).getUint32(0, true), { made, car } = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n))), from = (4 + n + 3) & ~3;
   if (made !== same(spec)) throw new Error("the quick copy is of another description");

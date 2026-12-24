@@ -28,9 +28,10 @@ import { CRAFTED, isCrafted, craftedFile, craftedPlate } from "./crafted.js";
     const get = !(init?.method || input.method || "GET").match(/^(HEAD|POST|PUT|DELETE)$/i);
     for (let i = 0; i < 7; i++) {
       await turn(!get || init?.priority === "high" ? 0 : init?.priority === "low" ? 2 : 1);
-      const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 90000);   // a download that stalls is dropped and tried again
+      const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 90000), given = () => stop.abort();   // a download that stalls is dropped and tried again
+      if (init?.signal?.aborted) given(); init?.signal?.addEventListener("abort", given);
       try {
-        const res = await realFetch(input, { ...init, signal: init?.signal || stop.signal });
+        const res = await realFetch(input, { ...init, signal: stop.signal });
         if (res.status >= 500 || res.status === 429) last = res;
         else if (!get || !res.ok) return res;
         else {                                        // read the whole file inside the retry, so a connection cut half way is retried too
@@ -39,7 +40,7 @@ import { CRAFTED, isCrafted, craftedFile, craftedPlate } from "./crafted.js";
           return new Response(body, { status: res.status, statusText: res.statusText, headers });
         }
       } catch (e) { last = e; if (init?.signal?.aborted) throw e; }
-      finally { clearTimeout(timer); done(); }
+      finally { clearTimeout(timer); init?.signal?.removeEventListener("abort", given); done(); }
       await wait(400 * (i + 1));
     }
     if (last instanceof Error) throw last;

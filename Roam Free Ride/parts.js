@@ -79,7 +79,8 @@ function outline(D, tris) {
     },
   };
 }
-const CABIN = new THREE.MeshBasicMaterial({ name: "Cabin_lining", color: "#060607", side: THREE.BackSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -8 });
+// (no slope in the offset: seen along the car from some way off it would pull the dark inside out through the paint)
+const CABIN = new THREE.MeshBasicMaterial({ name: "Cabin_lining", color: "#060607", side: THREE.BackSide, polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -2 });
 const FLANGE = new THREE.MeshStandardMaterial({ name: "Door_seal", color: "#0b0c0e", roughness: 0.8, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -8 });
 /** The outer skin is drawn only from outside, so from the seats any slit between two pieces of trim showed the road. This gives the skin round the cabin, and each door, a dark inside. */
 export function lineCabin(model) {
@@ -104,18 +105,22 @@ export function lineCabin(model) {
   }
   for (const o of list) {
     const k = o.material; if (k.transparent || !/^(Paint|Body_Color|Accent|Stripe|Frit|Gap|Seal|Gloss_Black|Carbon|Satin|Tail_Panel)/.test(k.name)) continue;
-    const ix = o.geometry.index, all = inDoor(o), I = []; m.multiplyMatrices(inv, o.matrixWorld);
-    if (all) for (let i = 0; i < ix.count; i++) I.push(ix.getX(i));
+    const ix = o.geometry.index, all = inDoor(o), I = [], J = all ? Array.from(ix.array) : I; m.multiplyMatrices(inv, o.matrixWorld);
+    if (all) {                                                            // of a door only what faces outwards: the trim's own back would be seen from outside
+      const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+      for (let t = 0; t < ix.count; t += 3) { a.copy(place(o, ix.getX(t))); b.copy(place(o, ix.getX(t + 1))); c.copy(place(o, ix.getX(t + 2))); const x = a.x + b.x + c.x; b.sub(a); c.sub(a); b.cross(c).normalize(); if (b.x * Math.sign(x) > -0.15) I.push(ix.getX(t), ix.getX(t + 1), ix.getX(t + 2)); }
+    }
     else for (let t = 0; t < ix.count; t += 3) { place(o, ix.getX(t)); if (v.y > doors.min.y - 0.02 && v.z > doors.min.z - 0.75 && v.z < doors.max.z + 0.95) I.push(ix.getX(t), ix.getX(t + 1), ix.getX(t + 2)); }
     if (!I.length) continue;
     const g = new THREE.BufferGeometry(); g.setAttribute("position", o.geometry.attributes.position); g.setIndex(I);
     // the turned-in edge round the side windows faces the driver: covered with trim, not bright paint
     if (/^(Paint|Body_Color|Accent|Stripe)/.test(k.name)) {
       const F = [], a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), sill = doors.min.y + (doors.max.y - doors.min.y) * 0.62;
-      for (let t = 0; t < I.length; t += 3) {
-        a.copy(place(o, I[t])); b.copy(place(o, I[t + 1])); c.copy(place(o, I[t + 2])); const x = (a.x + b.x + c.x) / 3, z = (a.z + b.z + c.z) / 3;
-        if (Math.min(a.y, b.y, c.y) < sill || Math.abs(x) < 0.3 || Math.abs(x) > 0.8 || z < doors.min.z - 0.05 || z > doors.max.z + 0.1) continue;
-        b.sub(a); c.sub(a); b.cross(c).normalize(); if (b.x * Math.sign(x) < -0.3) F.push(I[t], I[t + 1], I[t + 2]);
+      for (let t = 0; t < J.length; t += 3) {
+        a.copy(place(o, J[t])); b.copy(place(o, J[t + 1])); c.copy(place(o, J[t + 2])); const x = (a.x + b.x + c.x) / 3, z = (a.z + b.z + c.z) / 3;
+        if (Math.min(a.y, b.y, c.y) < sill || Math.abs(x) < 0.3 || Math.abs(x) > 0.88 || z < doors.min.z - 0.05 || z > doors.max.z + 0.1) continue;
+        b.sub(a); c.sub(a); b.cross(c).normalize(); const y = (a.y + place(o, J[t + 1]).y + place(o, J[t + 2]).y) / 3, tx = -x, ty = sill - y, tz = (doors.min.z + doors.max.z) / 2 - z;
+        if (b.x * Math.sign(x) < -0.3 || (b.x * tx + b.y * ty + b.z * tz) > 0.22 * Math.hypot(tx, ty, tz)) F.push(J[t], J[t + 1], J[t + 2]);
       }
       if (F.length) { const f = new THREE.BufferGeometry(); f.setAttribute("position", o.geometry.attributes.position); f.setAttribute("normal", o.geometry.attributes.normal); f.setIndex(F); const e = new THREE.Mesh(f, FLANGE); e.name = "Lining"; e.userData.badge = true; e.position.copy(o.position); e.quaternion.copy(o.quaternion); e.scale.copy(o.scale); o.parent.add(e); }
     }

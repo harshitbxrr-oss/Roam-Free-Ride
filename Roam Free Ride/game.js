@@ -246,7 +246,7 @@ function rng(seed) { let s = (seed * 2654435761) >>> 0 || 1; return () => ((s = 
    separate wheels, full interiors. Vans, trucks and the bus: mint.gg (CC0, models/cars), each scaled to 1.9 m
    in its file, so they get their real length here. Traffic uses lighter copies (models/cars-real/lite).
    ===================================================================== */
-const MODEL_DIR = "models/", CAR_BUILD = "?v=6";      // raise the number when cars in cars-crafted are built anew: browsers keep a model for days and would show the old one
+const MODEL_DIR = "models/", CAR_BUILD = "?v=8";      // raise the number when cars in cars-crafted are built anew: browsers keep a model for days and would show the old one
 const built = (path) => (path.startsWith("cars-crafted/") ? path + CAR_BUILD : path);
 // Real-world cars (models/cars-brand): personal use only, the makes are trademarks.
 const CAR_FILES = { ferrari: "cars-brand/ferrari-458.glb",

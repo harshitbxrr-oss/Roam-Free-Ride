@@ -127,6 +127,9 @@ html.input-touch .keys.touch-only,html.input-pad .keys.pad-only{display:flex !im
 .poster.has-slides .slides::after{content:"";position:absolute;inset:0;pointer-events:none;
   background:linear-gradient(180deg,rgba(8,10,20,.55) 0%,rgba(8,10,20,.05) 30%,rgba(8,10,20,.08) 60%,rgba(8,10,20,.7) 100%)}
 .poster>.slides{position:absolute;z-index:0}
+.poster>.slides img{object-position:92% 50%;transform-origin:100% 60%;transform:none}
+.poster>.slides img.on{animation-name:coverIn}
+@keyframes coverIn{from{transform:none}to{transform:scale(1.05)}}
 .slide-cap{position:absolute;right:5%;bottom:calc(4% + 44px);z-index:1;text-align:right;font-size:clamp(18px,2.4vw,30px);font-weight:900;font-style:italic;
   letter-spacing:.03em;text-shadow:0 2px 10px rgba(0,0,0,.55);opacity:0}
 .slide-cap small{display:block;font-size:11px;font-style:normal;font-weight:700;letter-spacing:.3em;color:var(--gold);margin-bottom:4px;text-transform:uppercase}

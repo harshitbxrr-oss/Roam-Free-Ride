@@ -679,7 +679,7 @@ function prepareConcept(m) {
   W.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(W), c = box.getCenter(new THREE.Vector3());
   let ground = Infinity;                                        // stand it on its tyres, not on its underside
-  m.traverse((o) => { if (o.isMesh && /^Tire/.test([].concat(o.material)[0]?.name || "")) ground = Math.min(ground, new THREE.Box3().setFromObject(o).min.y); });
+  m.traverse((o) => { if (o.isMesh && /^Tire/.test([].concat(o.material)[0]?.name || "")) ground = Math.min(ground, new THREE.Box3().setFromObject(o, true).min.y); });      // (true: the tyre itself; its box is turned, and a corner of that hangs 16 cm lower)
   m.position.set(-c.x, -(Number.isFinite(ground) ? ground : box.min.y), -c.z);
 }
 /** A car you added: lay it lengthways, stand it on the ground at 4.6 m long, and find its paint and tail lamps by name. */

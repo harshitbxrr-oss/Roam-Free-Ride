@@ -30,8 +30,40 @@ async function beside(base, spec) {
     });
   } finally { stops.delete(spec.id); w.terminate(); }
 }
+/* The quick copy: what carworker.js makes of a car, kept in a file. The same car number for number (nothing is rounded, joined or left out); only the
+   seconds of reading the maker's file are saved. The maker's file stays as it is and is still opened when the copy is missing or was made for
+   another description of the car. Make it again after changing the car's line in cars.json, or how mycars.js or carworker.js read a car. */
+const QUICK = 1, same = (spec) => { const { quick, ...rest } = spec; return JSON.stringify([QUICK, rest]); };
+/** Makes the file. With #debug: (await import("./carload.js")).packOwn(folder, spec) */
+export async function packOwn(base, spec) {
+  const d = await beside(base, spec), at = new URL(base, location.href).href, parts = []; let n = 0;
+  if (d.imgs.some((i) => i && !i.url)) throw new Error("this car's pictures are inside its file");
+  const put = (x) => { const gap = (4 - (n & 3)) & 3, from = n + gap; parts.push(new Uint8Array(gap), new Uint8Array(x.buffer, x.byteOffset, x.byteLength)); n = from + x.byteLength; return { at: from, n: x.length, type: x.constructor.name }; };
+  const geos = d.geos.map((g) => ({ attrs: Object.fromEntries(Object.entries(g.attrs).map(([k, a]) => [k, { ...a, a: put(a.a) }])), index: g.index && { ...g.index, a: put(g.index.a) }, groups: g.groups }));
+  const head = new TextEncoder().encode(JSON.stringify({ made: same(spec), car: { ...d, geos, imgs: d.imgs.map((i) => i && { url: i.url.replace(at, "") }) } }));
+  const file = new Blob([new Uint32Array([head.length]), head, new Uint8Array((4 - (head.length & 3)) & 3), ...parts]);
+  return new Response(file.stream().pipeThrough(new CompressionStream("gzip"))).blob();
+}
+async function quick(base, spec) {
+  const r = await fetch(base + spec.quick); if (!r.ok) throw new Error("no quick copy");
+  let b = await r.arrayBuffer(); const two = new Uint8Array(b, 0, 2);
+  if (two[0] === 31 && two[1] === 139) b = await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+  const n = new DataView(b).getUint32(0, true), { made, car } = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n))), from = (4 + n + 3) & ~3;
+  if (made !== same(spec)) throw new Error("the quick copy is of another description");
+  const types = { Float32Array, Uint32Array, Uint16Array, Uint8Array, Int8Array, Int16Array, Int32Array }, take = (a) => new types[a.type](b, from + a.at, a.n);
+  for (const g of car.geos) { for (const a of Object.values(g.attrs)) a.a = take(a.a); if (g.index) g.index.a = take(g.index.a); }
+  for (const i of car.imgs) if (i) i.url = new URL(base + i.url, location.href).href;
+  return car;
+}
 /** One of your own cars, standing ready for the game. calm: waits until the player is not busy choosing. */
 export async function openOwn(base, spec, gltf, calm) {
+  if (spec.quick && !window.RFR_FILES) {
+    let given = false; stops.set(spec.id, () => { given = true; });
+    try { const car = await quick(base, spec); if (!given) { await calm?.(); const m = await unpack(car); tyresOf(m, spec); return m; } }
+    catch (e) { if (/another car/.test(e.message)) throw e; console.warn("The quick copy of this car can't be used:", e); }
+    finally { stops.delete(spec.id); }
+    if (given) throw new Error("another car was chosen");
+  }
   if (working && !window.RFR_FILES) {
     let car = null;
     try { car = await beside(base, spec); } catch (e) { if (/another car/.test(e.message)) throw e; working = false; console.warn("Opening cars beside the game is not possible here:", e); }

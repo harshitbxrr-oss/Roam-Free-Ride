@@ -22,6 +22,9 @@
 !/Roam Free Ride/badges.js
 !/Roam Free Ride/mycars.js
 !/Roam Free Ride/carload.js
+!/Roam Free Ride/linked.js
+!/Roam Free Ride/shapes.js
+!/Roam Free Ride/treeworker.js
 !/Roam Free Ride/carworker.js
 !/Roam Free Ride/parts.js
 !/Roam Free Ride/crafted.js
@@ -41,6 +44,14 @@
 !/Roam Free Ride/boom.js
 !/Roam Free Ride/gloves.js
 !/Roam Free Ride/carfacts.js
+!/Roam Free Ride/physics.js
+!/Roam Free Ride/damage.js
+!/Roam Free Ride/music.js
+!/Roam Free Ride/tunnels.js
+!/Roam Free Ride/dials.js
+!/Roam Free Ride/cabin.js
+!/Roam Free Ride/wild.js
+!/Roam Free Ride/weathered.js
 !/Roam Free Ride/sounds/
 !/Roam Free Ride/ui.css
 !/Roam Free Ride/icon.svg
@@ -57,6 +68,8 @@
 
 /Roam Free Ride/models/*
 !/Roam Free Ride/models/CREDITS.txt
+!/Roam Free Ride/models/wild/
+!/Roam Free Ride/models/tunnels/
 !/Roam Free Ride/models/Textures/
 !/Roam Free Ride/models/sky/
 !/Roam Free Ride/models/lite/

@@ -1,10 +1,10 @@
-// The twenty cars built for this game in Blender. Each is its own design with its own name, emblem and number plate; the
+// The cars built for this game in Blender. Each is its own design with its own name, emblem and number plate; the
 // models they were shaped from are credited in models/CREDITS.txt. A car's file is fetched only when that car is picked.
 import * as THREE from "three";
 
 const car = (id, name, note, max, acc, turn, price, plate) => ({ id, model: id, name, note, max, acc, turn, price, plate });
 // plate: where this car's number plate sits in the picture sheet its model carries (column, row), or null when the picture is one whole plate
-const MID = [0, 1], GT = [1, 0], REAR = [0, 2], MUSCLE = [1, 5];
+const MID = [0, 1], GT = [1, 0], REAR = [0, 2], MUSCLE = [1, 5], R = [0, 5];
 export const CRAFTED = [
   car("maelstrom", "Maelstrom", "Track V12 · spine fin", 91, 23, 1.75, 6800, MID),
   car("leviathan", "Leviathan", "Sixteen cylinders, two tones", 93, 21, 1.4, 7600, REAR),
@@ -26,6 +26,27 @@ export const CRAFTED = [
   car("quasar", "Quasar", "Electric track monster", 93, 25, 1.85, 8800, MID),
   car("nemesis", "Nemesis", "Rival racer", 88, 22, 1.8, 5400, null),
   car("minotaur", "Minotaur", "Raging V12 wedge", 89, 22, 1.6, 6200, MID),
+  // twenty supercars, each with a body, steering wheel, emblem and instruments of its own
+  car("vajra", "Vajra", "Record hunter with a visor screen", 94, 24, 1.85, 9200, MID),
+  car("agni", "Agni", "Silver V12 wedge", 90, 23, 1.7, 7800, MID),
+  car("garuda", "Garuda", "Sixteen cylinders, two tones", 95, 23, 1.45, 9600, REAR),
+  car("toofan", "Toofan", "Wide-body street racer, tall ducktail", 93, 25, 2, 9000, GT),
+  car("bijli", "Bijli", "Electric time-attack car, four-post wing", 95, 27, 1.75, 9800, MID),
+  car("rudra", "Rudra", "1960s split-shoulder coupe, side pipes", 87, 22, 1.85, 6000, GT),
+  car("airavat", "Airavat", "Dark weave over a red lower body", 94, 21, 1.4, 8800, REAR),
+  car("shesha", "Shesha", "Orange beast with black jaws", 91, 24, 1.85, 8200, MID),
+  car("trishul", "Trishul", "Olive wide-body, roof blade", 89, 23, 1.95, 7600, GT),
+  car("tarkash", "Tarkash", "Amber wind-god, black bonnet", 90, 22, 1.7, 7200, MID),
+  car("zephyrion", "Zephyrion", "Hydrogen racer, hollow flanks", 88, 22, 1.65, 6800, MID),
+  car("obsidia", "Obsidia", "Graphite wedge, glowing gills", 91, 24, 1.8, 8400, MID),
+  car("novastrike", "Novastrike", "Track V12 in black and gold", 95, 25, 1.95, 9900, MID),
+  car("ghostwing", "Ghostwing", "Pearl coupe, double-bubble roof", 88, 22, 1.8, 6600, GT),
+  car("skyrazor", "Skyrazor", "Electric-blue car of the future", 89, 22, 1.75, 6900, MID),
+  car("nightfall", "Nightfall", "1980s square turbo coupe", 92, 23, 1.7, 8600, MUSCLE),
+  car("ravager", "Ravager", "Black wide-body, race wing", 87, 23, 2, 6400, GT),
+  car("halcyon", "Halcyon", "1950s open roadster, silver cove", 90, 20, 1.5, 7000, GT),
+  car("stormglass", "Stormglass", "White and coral shell on black", 93, 26, 1.75, 9000, MID),
+  car("ironclad", "Ironclad", "1970s muscle, black bonnet", 95, 23, 1.55, 9400, MUSCLE),
 ];
 const byId = new Map(CRAFTED.map((c, i) => [c.id, { ...c, number: 1127 + i * 389 }]));
 export const isCrafted = (id) => byId.has(id);

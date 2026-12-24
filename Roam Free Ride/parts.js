@@ -263,7 +263,7 @@ export function windscreen(model) {
   const height = (u, v) => at(Math.round(u / CELL + NU / 2), Math.round(v / CELL + NV / 2));
   const edge = (u) => { for (let j = 0; j < NV; j++) { const h = at(Math.round(u / CELL + NU / 2), j); if (!Number.isNaN(h)) return (j - NV / 2) * CELL; } return NaN; };
   const roof = (u) => { for (let j = NV - 1; j >= 0; j--) { const h = at(Math.round(u / CELL + NU / 2), j); if (!Number.isNaN(h)) return (j - NV / 2) * CELL; } return NaN; };
-  return { n, U, V, c, box: best.box, off, facing, height, edge, roof };
+  return { n, U, V, c, tris: best.tris, box: best.box, off, facing, height, edge, roof };
 }
 
 const WIPER_BLACK = new THREE.MeshStandardMaterial({ name: "Wiper", color: "#0c0d0f", roughness: 0.58, metalness: 0.1 }), WIPER_RUBBER = new THREE.MeshStandardMaterial({ name: "Wiper_rubber", color: "#060606", roughness: 0.92 });
@@ -305,7 +305,7 @@ function makeWipers(glass, seats, apart) {
 const v3 = new THREE.Vector3();
 export function rigWipers(model, named, name) {
   const apart = name === "hammerhead";
-  const glass = windscreen(model); if (!glass) return [];
+  const glass = windscreen(model); model.userData.screen = glass; if (!glass) return [];
   const inv = new THREE.Matrix4().copy(model.matrixWorld).invert(), m = new THREE.Matrix4(), bits = [], boxes = named?.flatMap((w, i) => w.parts.map((b) => Object.assign(new THREE.Box3(new THREE.Vector3(...b.slice(0, 3)), new THREE.Vector3(...b.slice(3))).expandByScalar(0.0015), { of: i })));
   if (named && !named.length) return [];
   const list = [], twin = []; model.traverse((o) => { if (!o.isMesh || Array.isArray(o.material)) return; const n = o.name + " " + (o.parent?.name || ""); if (/WindshieldWipers\d*$/.test(o.name)) twin.push(o); if (named ? !/^(Wheel|Steering)/.test(o.parent?.name || "") : o.material.name === "Wiper" || (/wiper/i.test(n) && !/base/i.test(n))) list.push(o); });
@@ -323,7 +323,7 @@ export function rigWipers(model, named, name) {
   const below = (b) => { let hi = -Infinity; for (const t of b.tris) for (let k = 0; k < 3; k++) { const h = glass.off(b.pts[b.T(t + k)]); if (Number.isNaN(h)) return false; if (h > hi) hi = h; } return hi < -0.006; };      // dashboard vents under the glass are no wiper
   let arms;
   if (twin.length && !named) {                               // two blades on one double arm (Apex and its sisters): one piece, on the spindle at its outer end
-    const mine = bits.filter((b) => twin.includes(b.o) && b.box.min.z > 1.3 && b.box.max.z < 1.5 && b.box.min.y > 0.8), last = mine.reduce((x, b) => (!x || b.box.max.x > x.box.max.x ? b : x), null);
+    const mine = bits.filter((b) => twin.includes(b.o) && b.box.min.z > 1 && b.box.max.z < 1.5 && b.box.min.y > 0.6), last = mine.reduce((x, b) => (!x || b.box.max.x > x.box.max.x ? b : x), null);
     arms = last ? [{ bits: mine, hinge: last.box.getCenter(new THREE.Vector3()) }] : [];
   } else if (boxes) {
     arms = named.map((w) => ({ bits: [], hinge: new THREE.Vector3(...w.hinge), after: w.after }));
@@ -403,6 +403,7 @@ export function moveWipers(list, phase) {
   for (const w of list) {
     let p = w.go, sign = w.sweep, a = Math.pow((1 - Math.cos(phase)) / 2, w.after) * p.max;                  // `after`: of two that cross, the lower one follows the upper
     if (w.upright) { const s = Math.sin(phase); if (s < 0) { p = w.back; sign = -sign; } a = Math.abs(s) * p.max; }         // one that rests in the middle sweeps to both sides
+    w.now = p === w.back ? -a : a;
     const k = a / 0.05, i = Math.min(p.tilt.length - 1, Math.floor(k)), j = Math.min(p.tilt.length - 1, i + 1), d = p.tilt[i] + (p.tilt[j] - p.tilt[i]) * (k - i);
     w.pivot.quaternion.setFromAxisAngle(w.axis, sign * a).multiply(wq.setFromAxisAngle(w.across, -d));
   }
@@ -655,7 +656,7 @@ export function cutLids(model, layout = "front") {
     info.push({ o, S, at, id, root, paint });
   }
   for (const f of info) for (let i = 0; i < f.id.length; i++) { const r = f.root(f.id[i]); let b = f.S.box.get(r); if (!b) f.S.box.set(r, b = new THREE.Box3()); b.expandByPoint(v.fromArray(f.at, i * 3)); }
-  const lids = [...skin.box.values()].filter((b) => Math.abs(b.min.x + b.max.x) < 0.03 && b.max.x - b.min.x > 0.85 && b.max.x - b.min.x < 1.6 && b.max.z - b.min.z > 0.38 && b.min.y > 0.48);
+  const lids = [...skin.box.values()].filter((b) => Math.abs(b.min.x + b.max.x) < 0.03 && b.max.x - b.min.x > 0.85 && b.max.x - b.min.x < 1.74 && b.max.z - b.min.z > 0.24 && b.min.y > 0.48);
   const front = lids.filter((b) => b.min.z > 0.4).sort((a, b) => b.max.z - b.min.z - a.max.z + a.min.z)[0], back = lids.filter((b) => b.max.z < -0.9).sort((a, b) => b.max.z - b.min.z - a.max.z + a.min.z)[0];
   for (const [L, name] of [[front, "Bonnet"], [back, "Boot"]]) {
     if (!L) continue;

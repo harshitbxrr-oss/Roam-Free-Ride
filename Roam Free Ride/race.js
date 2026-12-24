@@ -1,7 +1,7 @@
 // Road race: a standing start against rivals on your own side of the road, or against the friends in your private drive.
-const NAMES = ["Asha", "Bruno", "Carmen", "Dmitri", "Elin", "Farid", "Greta"];
+const NAMES = ["Asha", "Bruno", "Carmen", "Dmitri", "Elin", "Farid", "Greta", "Hiro", "Ines"];
 const LEVEL = { easy: { grip: 7.6, top: 0.74, pull: 0.8 }, normal: { grip: 9.4, top: 0.87, pull: 0.95 }, hard: { grip: 11.2, top: 0.97, pull: 1.06 } };
-const PICKS = [0, 1, 2, 3, 5, 4, 7, 6];                    // which of the road's cars take part, first on the grid first
+const PICKS = [0, 1, 2, 3, 5, 4, 7, 6, 9, 8];                    // which of the road's cars take part, first on the grid first
 const GAP = 8;                                             // metres between places on the grid
 export const place = (n) => n + (n % 10 === 1 && n % 100 !== 11 ? "st" : n % 10 === 2 && n % 100 !== 12 ? "nd" : n % 10 === 3 && n % 100 !== 13 ? "rd" : "th");
 
@@ -103,7 +103,7 @@ export function createRace(w) {
   const lineup = (n) => PICKS.slice(0, n).map((i, k) => ({ name: NAMES[k], car: w.traffic[i] ? w.carName(w.traffic[i]) : "", color: w.traffic[i]?.color }));
   function stop() {
     if (!race) return;
-    race = null; clearGates(); w.hide();
+    race = null; clearGates(); w.hide(); w.board(null);
     w.traffic.forEach((t, i) => { if (t.rival) { t.rival = null; t.lane = i % 2 ? 1 : -1; t.idle = true; t.mesh.visible = false; t.speed = 0; } });
   }
   /** Everyone in the race, first to last. `at` is how far along they are; a time means they have finished. */
@@ -116,6 +116,7 @@ export function createRace(w) {
   function update(dt) {
     if (!race) return;
     const t = clock(), s = w.state, on = t >= 0;
+    if (performance.now() > (race.told || 0)) { race.told = performance.now() + 150; w.board(order().map((o) => ({ ...o, gap: o.at + s.z, gone: Math.max(0, Math.min(race.len, o.at + race.line)) })), race.len); }      // gap: metres ahead of you
     for (const c of w.traffic) if (c.rival) { drive(c, dt, on); if (c.rival.time === undefined && c.z <= race.end) c.rival.time = t; }
     if (!on) {
       Object.assign(s, { speed: 0, z: race.grid, x: race.x, yaw: w.roadYaw(race.grid), dist: 0 });

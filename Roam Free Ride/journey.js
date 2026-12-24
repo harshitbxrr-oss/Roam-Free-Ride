@@ -30,7 +30,7 @@ const LETTERS = [
   ["The lake", "The lake keeps a second sky. On still evenings I could not tell where the road ended and the water began. Mist comes off it some mornings; drive slowly then, and let it close behind you."],
   ["The village", "They light the lamps here before the sun is down, as if they do not trust the dusk. There is a fountain in the square that has never once been switched off. Sit by it at night if you can."],
   ["The coast", "I came to the sea to finish the western page and stayed a month. The barrier is old and the cliffs are older. When the storms come in, the whole coast hums. Don't hurry this road."],
-  ["The canyon", "No one believes me, but it rains in the canyon, perhaps twice a year. The red walls go dark and the smell is like nothing else. On clear nights there are more stars than black."],
+  ["The canyon", "It never rains in the canyon. Some days clouds come over, the red walls go dark, and everyone looks up. Nothing falls. On clear nights there are more stars than black."],
   ["The pass", "My ink froze up here. I drew the peaks in pencil and the pencil was enough. If the sky turns green at night, stop the car and switch off the lights. You will understand."],
   ["The woods", "The woods are rust and gold, and they let go of it slowly. There is a fox that follows the road at dusk — I named her Ember. Say hello from me."],
   ["The moor", "The moor is wide enough to lose a thought in. Fog lies on it like a sheet over furniture. I learned here that not seeing far is its own kind of view."],
@@ -51,7 +51,7 @@ const REQUESTS = [
   { id: "p6", land: 3, subject: "car", weather: "storm", title: "Storm on the coast", text: "the coast road in a thunderstorm" },
   { id: "p7", land: 3, subject: "car", time: "dusk", title: "Coast at dusk", text: "the coast road at dusk" },
   { id: "p8", land: 4, subject: "car", time: "night", title: "Canyon stars", text: "the canyon under the stars" },
-  { id: "p9", land: 4, subject: "car", weather: "rain", title: "Desert rain", text: "rain in the red canyon" },
+  { id: "p9", land: 4, subject: "car", weather: "cloudy", title: "Desert clouds", text: "clouds over the red canyon" },
   { id: "p10", land: 5, subject: "peak", title: "The ice peaks", text: "the ice-capped peaks" },
   { id: "p11", land: 5, subject: "car", weather: "snow", title: "Snow on the pass", text: "your car in the snowfall" },
   { id: "p12", land: 5, subject: "aurora", title: "Northern lights", text: "the northern lights" },
@@ -104,20 +104,21 @@ export function createJourney(api) {
     [["falls", "The lake's waterfall", "Water falls into the lake from the hills", (c) => c.sees.waterfall], ["mist", "Mist on the lake", "Drive the lake in fog", (c) => c.weather === "fog"]],
     [["fountain", "Fountain under the lamps", "Visit the village square at night", (c) => c.sees.fountain && c.night], ["slow", "Slow through the village", "Take the village slowly — 600 m under 40 km/h", (c, s) => s.slow >= 600]],
     [["storm", "Storm on the coast", "Drive the coast in a thunderstorm", (c) => c.weather === "storm"], ["cruise", "The long coast", "3 km of the coast road without leaving it", (c, s) => s.coast >= 3000]],
-    [["stars", "Canyon stars", "The canyon at night under a clear sky", (c) => c.night && c.weather === "clear"], ["rain", "Rain in the desert", "It does rain in the canyon, rarely", (c) => c.weather === "rain" || c.weather === "storm"]],
+    [["stars", "Canyon stars", "The canyon at night under a clear sky", (c) => c.night && c.weather === "clear"], ["rain", "Clouds over the canyon", "It never rains here, but some days the clouds come over", (c) => c.weather === "cloudy"]],
     [["aurora", "Northern lights", "Clear nights on the pass hide something in the northern sky", (c) => c.aurora], ["snow", "Snowfall on the pass", "Drive the pass while it snows", (c) => c.weather === "snow"]],
     [["rain", "Autumn rain", "Drive the woods in the rain", (c) => c.weather === "rain" || c.weather === "storm"], ["fox", "Ember", "A fox follows this road at dusk", (c) => c.fox]],
     [["mist", "Lost in the mist", "Drive the moor in fog", (c) => c.weather === "fog"], ["storm", "Storm over the moor", "Drive the moor in a thunderstorm", (c) => c.weather === "storm"]],
     [["gold", "Golden hour", "1 km of savanna at dusk under a clear sky", (c, s) => s.gold >= 1000], ["fox", "Plains fox", "Foxes hunt in the long grass", (c) => c.fox]],
     [["rainbow", "Rainbow over the sea", "When rain clears in daylight, look back, away from the sun", (c) => c.rainbow], ["night", "Causeway by night", "1 km of the causeway at night", (c, s) => s.causewayNight >= 1000]],
   ];
+  const skies = (b) => api.SKIES[b] || ["clear", "cloudy", "rain"];          // the weathers that can happen there
   const ENTRIES = [];
   for (let b = 0; b < N; b++) {
     const n = landName(b);
     ENTRIES.push({ id: `L${b}-arrive`, land: b, title: `Into ${n}`, hint: `Drive into ${n}`, miles: 100, test: (c, s) => s.dist > 60 });
     ENTRIES.push({ id: `L${b}-view`, land: b, title: `${n} viewpoint`, hint: "Stop beside the stone cairn with the golden light", miles: 300, manual: true });
     ENTRIES.push({ id: `L${b}-night`, land: b, title: `${n} by night`, hint: "Drive 600 m here at night", miles: 200, test: (c, s) => s.night >= 600 });
-    ENTRIES.push({ id: `L${b}-skies`, land: b, title: `${n} in three skies`, hint: "See this land in three different weathers", miles: 250, test: (c, s) => Object.keys(s.wx).filter((k) => s.wx[k] >= 20).length >= 3 });
+    ENTRIES.push({ id: `L${b}-skies`, land: b, title: `${n} in ${skies(b).length < 3 ? "two" : "three"} skies`, hint: `See this land in ${skies(b).length < 3 ? "two" : "three"} different weathers`, miles: 250, test: (c, s) => Object.keys(s.wx).filter((k) => s.wx[k] >= 20).length >= Math.min(3, skies(b).length) });
     for (const [k, title, hint, test] of SPECIAL[b] || []) ENTRIES.push({ id: `L${b}-${k}`, land: b, title, hint, miles: 300, test });
   }
   const ROAD = [
@@ -336,7 +337,7 @@ export function createJourney(api) {
       scene.add(glowMesh);
     }
     glowMesh.visible = true;
-    glowMesh.material.color.set(save.glow).multiplyScalar(settings.time === "dusk" ? 1.2 : 2.2);
+    glowMesh.material.color.set(save.glow).multiplyScalar(api.hour() === "dusk" ? 1.2 : 2.2);
     glowMesh.scale.set(car.userData.width + 1.6, 1, car.userData.length + 1.4);
     glowMesh.position.set(state.x, state.y + 0.06, state.z);
     glowMesh.rotation.y = state.yaw;
@@ -377,8 +378,8 @@ export function createJourney(api) {
   function dailyRoute() {
     const key = today();
     let h = 0; for (const ch of key) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-    const kinds = ["clear", "cloudy", "rain", "storm", "snow", "fog"], times = ["dusk", "late", "night"];
-    return { key, land: h % N, weather: kinds[(h >> 4) % 6], time: times[(h >> 8) % 3] };
+    const land = h % N, kinds = skies(land), times = ["dusk", "late", "night"];
+    return { key, land, weather: kinds[(h >>> 4) % kinds.length], time: times[(h >>> 8) % 3] };
   }
   const WNAME = { clear: "clear skies", cloudy: "cloud", rain: "rain", storm: "a thunderstorm", snow: "snowfall", fog: "fog" };
   const TNAME = { dusk: "dusk", late: "late dusk", night: "night" };
@@ -417,11 +418,11 @@ export function createJourney(api) {
     const model = api.CARS[state.carIdx]?.model; if (model) save.km[model] = (save.km[model] || 0) + step / 1000;
     mileFrac += (step / 100) * flowMult();
     if (mileFrac >= 1) { addMiles(Math.floor(mileFrac), true); mileFrac -= Math.floor(mileFrac); }
-    const night = settings.time === "night";
+    const night = api.hour() === "night";
     if (night) s.night += step;
     if (b === 2 && sp > 1 && sp < 11.1) s.slow += step;
     if (b === 3) s.coast = onRoad ? s.coast + step : 0;
-    if (b === 8 && settings.time === "dusk" && ctx.weather === "clear") s.gold += step;
+    if (b === 8 && api.hour() === "dusk" && ctx.weather === "clear") s.gold += step;
     if (b === 9 && night) s.causewayNight += step;
     // weather lived through here (20 s counts)
     const kind = api.wx.kind;
@@ -467,7 +468,7 @@ export function createJourney(api) {
   function checkDaily(dt, b, s) {
     const d = dailyRoute(), rec = (save.daily[d.key] ||= { dist: 0, done: false });
     if (rec.done) return;
-    if (b === d.land && api.wx.kind === d.weather && settings.time === d.time) rec.dist += Math.abs(state.speed) * dt;
+    if (b === d.land && api.wx.kind === d.weather && api.hour() === d.time) rec.dist += Math.abs(state.speed) * dt;
     if (rec.dist >= 2000) {
       rec.done = true; save.stamps++;
       toast("Scenic route of the day", `${landName(d.land)} in ${WNAME[d.weather]}`, "+800 Miles · a gold stamp in your Atlas");
@@ -476,7 +477,7 @@ export function createJourney(api) {
   }
 
   function updateSkies(dt, t) {
-    const night = settings.time === "night", b = api.biomeIndex(state.z), cam = api.getCamera();
+    const night = api.hour() === "night", b = api.biomeIndex(state.z), cam = api.getCamera();
     // aurora: clear-ish nights on the pass and the moor, rolled once a minute
     sky.auroraRoll -= dt;
     if (sky.auroraRoll <= 0) { sky.auroraRoll = 60; sky.auroraOn = night && (b === 5 || b === 7) && api.wx.cover < 0.7 && Math.random() < 0.5; }
@@ -588,14 +589,14 @@ export function createJourney(api) {
       const r = reqById[id];
       if (!r || r.land !== b) continue;
       if (r.weather && !(kind === r.weather || (r.weather === "rain" && kind === "storm"))) continue;
-      if (r.time && settings.time !== r.time) continue;
+      if (r.time && api.hour() !== r.time) continue;
       const sub = subjectOf(r);
       if (!sub) continue;
       // stamps: 1 for the shot, +1 if the subject is a good size, +1 for a third-line or the golden light
       const size = sub.r / (sub.d * Math.tan(fov / 2));
       let stars = 1;
       if (size > 0.06 && size < 0.9) stars++;
-      if ((Math.abs(Math.abs(sub.x) - 0.33) < 0.15) || settings.time === "dusk") stars++;
+      if ((Math.abs(Math.abs(sub.x) - 0.33) < 0.15) || api.hour() === "dusk") stars++;
       if (!best || stars > best.stars) best = { r, stars };
     }
     // a small copy for the album

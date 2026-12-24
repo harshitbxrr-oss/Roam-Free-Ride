@@ -12,6 +12,7 @@ const KG = {
   Viper: 1390, Venom: 1420, Cobra: 1640, Python: 1720, Mamba: 1440, Apex: 1340, Valkyrie: 1360, Phoenix: 1510, Orion: 1760, Titan: 1890,
   Maelstrom: 1190, Leviathan: 1950, Behemoth: 1870, Seabreeze: 1410, Hammerhead: 1540, Thunderjack: 1700, Blackout: 1610, Ronin: 1500, Kitsune: 1520, Raiden: 1290,
   Shinobi: 1490, Wyvern: 1460, Nimbus: 1680, Fenrir: 1230, Tesseract: 1810, Levanter: 1280, Hydra: 1120, Quasar: 1650, Nemesis: 1210, Minotaur: 1575,
+  Vajra: 1180, Agni: 1520, Garuda: 1920, Toofan: 1390, Bijli: 1690, Rudra: 1440, Airavat: 1990, Shesha: 1260, Trishul: 1360, Tarkash: 1470, Zephyrion: 1430, Obsidia: 1330, Novastrike: 1050, Ghostwing: 1440, Skyrazor: 1410, Nightfall: 1690, Ravager: 1370, Halcyon: 1590, Stormglass: 1720, Ironclad: 1780,
 };
 /** What the Garage says about a car: { power, weight } as text. */
 export function powerAndWeight(c, imperial) {

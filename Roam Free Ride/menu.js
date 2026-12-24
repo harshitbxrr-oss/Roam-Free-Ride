@@ -23,6 +23,11 @@ const ICON_PATHS = {
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
   mic: '<path d="M12 3.5a2.800 2.800 0 0 1 2.800 2.800v5a2.800 2.800 0 0 1-5.600 0v-5A2.800 2.800 0 0 1 12 3.500z"/><path d="M6.500 11a5.500 5.500 0 0 0 11 0M12 16.500v4M9 20.500h6"/>',
   voices: '<path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500z"/><path d="M15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/>',
+  note: '<path d="M9 17.500V5.500l10-2v12"/><circle cx="6.500" cy="17.500" r="2.500"/><circle cx="16.500" cy="15.500" r="2.500"/>',
+  add: '<path d="M12 5v14M5 12h14"/>',
+  pause: '<path d="M8 5v14M16 5v14"/>',
+  next: '<path d="m6 5 10 7-10 7zM18.500 5v14"/>',
+  prev: '<path d="m18 5-10 7 10 7zM5.500 5v14"/>',
   door: '<path d="M5 20V9l5-5h9v16zM5 11h14M14.5 14.500h2"/>',
 };
 export const icon = (n) => `<svg class="m-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS[n] || ""}</svg>`;
@@ -55,8 +60,8 @@ const TABS = [
     { key: "cam", label: "Camera", options: [["chase", "Chase"], ["far", "Far chase"], ["hood", "Bonnet"], ["bumper", "Bumper"], ["cockpit", "Driver's seat"], ["cinema", "Cinematic"], ["orbit", "Free orbit"]], help: "C changes the camera while you drive." },
     { key: "crashCam", label: "Crash camera", options: onOff, help: "After a crash the camera circles the wreck until you repair it or choose another camera." },
     { key: "gloves", label: "Driver's gloves", options: [["black", "Black"], ["tan", "Tan"], ["red", "Red"], ["off", "Off"]], help: "Your hands on the steering wheel, seen from the driver's seat." },
-    { key: "time", label: "Lighting", options: [["day", "Daylight"], ["golden", "Golden hour"], ["sunset", "Red sunset"], ["dusk", "Dusk"], ["blue", "Blue hour"], ["late", "Late dusk"], ["night", "Night"]], help: "The time of day." },
-    { key: "weather", label: "Weather", options: [["random", "Changing"], ["auto", "Local climate"], ["clear", "Clear"], ["cloudy", "Cloudy"], ["rain", "Rain"], ["storm", "Storm"], ["snow", "Snow"], ["fog", "Fog"]], help: "Changing brings all six in turn. Local climate keeps to what suits each landscape." },
+    { key: "time", label: "Lighting", options: [["auto", "Automatic"], ["day", "Daylight"], ["golden", "Golden hour"], ["sunset", "Red sunset"], ["dusk", "Dusk"], ["blue", "Blue hour"], ["late", "Late dusk"], ["night", "Night"]], help: "The time of day. Automatic: day, golden hour, sunset, blue hour and night follow one another by themselves." },
+    { key: "weather", label: "Weather", options: [["random", "Changing"], ["auto", "Local climate"], ["clear", "Clear"], ["cloudy", "Cloudy"], ["rain", "Rain"], ["storm", "Storm"], ["snow", "Snow"], ["fog", "Fog"]], help: "Changing brings all six in turn. Local climate keeps to what is usual in each landscape. It never rains or snows in the desert." },
     { key: "instruments", label: "Instruments", options: [["full", "Full"], ["simple", "Speed only"], ["off", "Hidden"]], help: "What is shown over the road while you drive." },
     { key: "units", label: "Speed & distance", options: [["kmh", "km/h"], ["mph", "mph"]], help: "Used for the speed, the distance and the top speeds in the Garage." },
     { key: "minimap", label: "Map", options: onOff, help: "The round map of the road ahead." },
@@ -69,9 +74,15 @@ const TABS = [
     { key: "musicVol", label: "Music", slider: true, help: "Slow chords, made live. N turns them off while you drive." },
     { key: "track", label: "Track", options: [["evening", "Evening"], ["open", "Open sky"], ["night", "Night road"]], help: "The mood of the music. It changes with the next chord." },
   ]],
+  ["music", "Music", [
+    { key: "musicVol", label: "Volume", slider: true, help: "How loud your songs are. The engine has its own volume under Audio." },
+    { key: "songMix", label: "Shuffle", options: onOff, help: "Plays your songs in any order." },
+    { key: "songRepeat", label: "Repeat", options: [["all", "All songs"], ["one", "This song"]], help: "What plays when a song ends." },
+  ]],
   ["touch", "Touch", [
     { key: "touchSteer", label: "Steering", options: [["wheel", "Wheel"], ["buttons", "Buttons"], ["slider", "Slider"], ["tilt", "Tilt"]], help: "Turn a wheel, hold two arrows, slide your thumb, or tilt the phone itself." },
-    { key: "touchTravel", label: "Steering travel", options: [["short", "Short"], ["normal", "Normal"], ["long", "Long"]], help: "How far you turn, slide or tilt for full lock. Short is quicker, long is finer.", show: (a) => a.settings.touchSteer !== "buttons" },
+    { key: "touchTravel", label: "Steering travel", options: [["short", "Short"], ["normal", "Normal"], ["long", "Long"]], help: "How far you turn or slide for full lock. Short is quicker, long is finer.", show: (a) => a.settings.touchSteer !== "buttons" && a.settings.touchSteer !== "tilt" },
+    { key: "tiltSens", label: "Tilt sensitivity", slider: true, min: 10, help: "How strongly the car answers when you tilt the phone. Lower is calmer, higher is quicker.", show: (a) => a.settings.touchSteer === "tilt" },
     { key: "wheelSide", label: "Pedal side", options: [["right", "Right"], ["left", "Left"]], help: "Which side the pedals are on. The steering takes the other side." },
     { key: "touchSize", label: "Control size", options: [["small", "Small"], ["normal", "Normal"], ["large", "Large"]], help: "The size of the pedals and the steering wheel on phones and tablets." },
     { key: "touchSee", label: "Visibility", slider: true, min: 30, help: "How clearly the on-screen controls show over the road." },
@@ -81,7 +92,7 @@ const TABS = [
 const KEYS = {
   keys: [["W ↑", "Accelerate"], ["S ↓", "Brake, then reverse"], ["A D", "Steer"], ["Space", "Handbrake"], ["C", "Next camera"], ["1–7", "Choose a camera"], ["Drag", "Look around"],
     ["Q E B", "Look left, right, back"], ["O", "Photo mode"], ["T", "Automatic or manual gears"], ["X Z", "Shift up, shift down"], ["L", "Headlights: low, high, off"], [", .", "Indicate left, right"], ["/", "Hazard lights"],
-    ["U I V", "Doors, bonnet, boot (when stopped)"], ["Y", "Wipers"], ["G", "Horn"], ["R", "Back on the road"], ["K", "Repair the car"], ["J", "Open the Atlas (Journey)"], ["M", "Game sound on or off"], ["8 9", "Private drive: microphone, friends' voices"], ["N", "Music on or off"],
+    ["U I V", "Doors, bonnet, boot (when stopped)"], ["Y", "Wipers"], ["G", "Horn"], ["R", "Back on the road"], ["K", "Repair the car"], ["J", "Open the Atlas (Journey)"], ["M", "Game sound on or off"], ["8 9", "Private drive: microphone, friends' voices"], ["N", "Music on or off"], ["[ ]", "Your songs: the one before, the next one"],
     ["H", "Hide everything but the road"], ["P", "Camera effects"], ["F", "Turn an added car round"], ["Esc", "Pause"]],
   pad: [["RT", "Accelerate"], ["LT", "Brake, then reverse"], ["Left stick", "Steer"], ["Right stick", "Look around"], ["A ×", "Handbrake"], ["Y △", "Next camera"], ["X □", "Headlights: low, high, off"], ["B ○", "Back on the road"],
     ["LB RB", "Indicate left, right"], ["D-pad ↑ ↓", "Shift up, shift down"], ["D-pad ←", "Repair the car"], ["D-pad →", "Open the Atlas (Journey)"], ["Right stick press", "Horn"], ["Back", "Hide everything but the road"], ["Start", "Pause"]],
@@ -135,6 +146,7 @@ export function createMenu(api) {
         { act: "go", arg: "route", icon: "route", label: "Route map" },
         { act: "go", arg: "race", icon: "flag", label: "Road race" },
         { act: "go", arg: "trial", icon: "watch", label: "Time trial" },
+        { act: "music", icon: "note", label: "Music", value: api.songs.on ? api.songs.name : "", help: "Play your own songs while you drive." },
         { act: "photo", icon: "camera", label: "Photo mode" },
         { act: "go", arg: "settings", icon: "sliders", label: "Settings" },
         { act: "go", arg: "controls", icon: "keyboard", label: "Controls" },
@@ -157,6 +169,7 @@ export function createMenu(api) {
         { act: "go", arg: "route", icon: "route", label: "Route map" },
         { act: "go", arg: "race", icon: "flag", label: "Road race" },
         { act: "go", arg: "trial", icon: "watch", label: "Time trial" },
+        { act: "music", icon: "note", label: "Music", value: api.songs.on ? api.songs.name : "", help: "Play your own songs while you drive." },
         { act: "photo", icon: "camera", label: "Photo mode" },
         { act: "go", arg: "settings", icon: "sliders", label: "Settings" },
         { act: "go", arg: "controls", icon: "keyboard", label: "Controls" },
@@ -213,7 +226,7 @@ export function createMenu(api) {
         title: "Race & friends", slant: true, keys: [["↑ ↓", "Move"], ["Enter", "Select"], ["Esc", "Back"]],
         html: [
           { act: "go", arg: "trial", icon: "watch", label: "Time trial", more: true, help: "You against your own best time, on an empty road." },
-          { act: "go", arg: "race", icon: "flag", label: "Road race", more: true, help: "A standing start against up to seven rivals, first over the line." },
+          { act: "go", arg: "race", icon: "flag", label: "Road race", more: true, help: "A standing start against up to nine rivals, first over the line." },
           { act: "go", arg: "friends", icon: "people", label: "Private drive", value: on ? api.events.party.net.code : "", more: !on, help: "Drive and race with up to three friends online, each on their own device." },
         ].map(goRow).join(""),
       };
@@ -223,7 +236,7 @@ export function createMenu(api) {
       defs = [
         { key: "raceLen", label: "Distance", options: LENGTHS, help: "Five kilometres takes about two minutes." },
         { key: "raceLand", label: "Start in", options: lands, help: "The landscape where the grid is. The road runs on into the next ones." },
-        { key: "raceRivals", label: "Rivals", options: [[1, "1"], [3, "3"], [5, "5"], [7, "7"]], help: "They start ahead of you. Fewer rivals suit older phones and laptops." },
+        { key: "raceRivals", label: "Rivals", options: [[1, "1"], [3, "3"], [5, "5"], [7, "7"], [9, "9"]], help: "They start ahead of you. Fewer rivals suit older phones and laptops." },
         { key: "raceLevel", label: "Difficulty", options: [["easy", "Relaxed"], ["normal", "Quick"], ["hard", "Flat out"]], help: "How hard they push in the corners and on the straights." },
       ];
       return {
@@ -286,6 +299,7 @@ export function createMenu(api) {
     settings() {
       const t = TABS.find((x) => x[0] === tab) || TABS[0];
       defs = t[2].filter((d) => !d.show || d.show(api));
+      if (t[0] === "music") return { title: "Settings", tabs: true, keys: [["Q E", "Category"], ["Enter", "Play"], ["Del", "Take out"], ["Esc", "Back"]], html: tunes() + defs.map(settingRow).join(""), help: "Your songs stay on this device. In a private drive only you hear them." };
       return { title: "Settings", tabs: true, keys: [["Q E", "Category"], ["←", "Less"], ["→", "More"], ["Esc", "Back"]], html: defs.map(settingRow).join("") };
     },
     controls() {
@@ -298,6 +312,14 @@ export function createMenu(api) {
     },
   };
 
+  /** The Music tab: your own songs from this device. */
+  function tunes() {
+    const S = api.songs, L = S.list;
+    return goRow({ act: "songAdd", icon: "add", label: "Add songs", primary: !L.length, help: "Choose music files from this device. You can choose many at once." }) +
+      (S.note ? `<p class="m-text p-why" role="alert">${esc(S.note)}</p>` : "") +
+      (L.length ? `<div class="m-row m-flat t-now"><span class="m-label" title="${esc(S.name)}">${esc(S.name || "Choose a song")}</span><button type="button" class="m-pm" data-act="songPrev" aria-label="The song before">${icon("prev")}</button><button type="button" class="m-pm" data-act="songToggle" aria-label="${S.on ? "Pause" : "Play"}">${icon(S.on ? "pause" : "play")}</button><button type="button" class="m-pm" data-act="songNext" aria-label="The next song">${icon("next")}</button></div>` : '<p class="m-text">Play your own music while you drive: free ride, race, time trial, Journey or a private drive.</p>') +
+      L.map((s) => `<div class="m-row t-song${s.id === S.at ? " on" : ""}" role="button" tabindex="0" data-nav data-act="song" data-arg="${s.id}" data-help="${s.bad ? "This file can't be played in this browser." : "Enter plays or pauses it. Delete takes it out of the list; your file stays where it is."}">${icon(s.id === S.at && S.on ? "pause" : "play")}<span class="m-label">${esc(s.name)}</span><span class="m-value">${s.bad ? "Can't be played" : s.id === S.at && S.on ? "Playing" : ""}</span><button type="button" tabindex="-1" class="m-pm" data-act="songOut" data-arg="${s.id}" aria-label="Take ${esc(s.name)} out of the list">${icon("close")}</button></div>`).join("");
+  }
   /** The chosen car's own part of the Garage. */
   function card() {
     const c = CARS[api.chosen()] || CARS[0], own = !!c.user, facts = api.carFacts(c), cur = state.color || "";
@@ -368,6 +390,7 @@ export function createMenu(api) {
     oneLand: () => { api.setRoute(settings.route === "all" ? String(api.landHere()) : "all"); refresh(); }, land: (i) => api.startAt(Number(i)), scenicStart: (i) => api.startScenic(Number(i)), trial: () => api.startTrial(trialLen),
     race: () => api.events.startRace({ len: settings.raceLen, land: settings.raceLand }), endRace: () => api.events.endRace(), together: () => api.events.raceTogether(settings.raceLen, api.landHere()),
     mic: () => api.events.voice.setMic(!api.events.voice.mic), voices: () => api.events.voice.setSpeaker(!api.events.voice.speaker), host: () => api.events.openParty(), leaveParty: () => { api.events.leaveParty(); joinCode = ""; draw(true); }, gotoFriend: (id) => api.events.gotoFriend(Number(id)),
+    music: () => music(), songAdd: () => api.songs.choose(), song: (id) => api.songs.press(Number(id)), songOut: (id) => api.songs.remove(Number(id)), songToggle: () => api.songs.toggle(), songNext: () => api.songs.next(), songPrev: () => api.songs.before(),
     invite: async () => {
       const url = api.events.inviteLink(), coarse = matchMedia("(pointer: coarse)").matches;
       try { if (navigator.share && coarse) await navigator.share({ title: "Roam Free Ride", text: "Join my private drive", url }); else { await navigator.clipboard.writeText(url); help.textContent = "Link copied. Send it to your friends."; } } catch { help.textContent = "Send this link: " + url; }
@@ -384,6 +407,8 @@ export function createMenu(api) {
     api.setColor(free[(at + dir + free.length) % free.length]); refresh();
   }
   function finish(dir) { const L = api.FINISHES, at = L.findIndex((f) => f[0] === state.finish); api.setFinish(L[(at + dir + L.length) % L.length][0]); refresh(); }
+  /** Opens the Music tab, over whatever screen is open. */
+  const music = () => { tab = "music"; if (now() === "settings") return draw(true); go("settings"); };
   const setTab = (id) => { tab = id; draw(true); };
   function stepTrial(dir) { const L = [3000, 5000, 10000]; trialLen = L[(L.indexOf(trialLen) + dir + 3) % 3]; refresh(); }
   function nudge(el, dir) {                                       // left / right on the chosen row
@@ -395,7 +420,7 @@ export function createMenu(api) {
   body.addEventListener("click", (e) => {
     const pm = e.target.closest(".m-pm"), row = e.target.closest(".m-row"), sw = e.target.closest("[data-c]");
     if (sw) { const h = sw.dataset.c || null; if (api.isColorLocked(h)) return api.running() ? api.atlas("garage") : undefined; api.setColor(h); return refresh(); }
-    const act = e.target.closest("button[data-act]"); if (act && !row) return ACTS[act.dataset.act](act.dataset.arg);
+    const act = e.target.closest("button[data-act]"); if (act && act !== row) return ACTS[act.dataset.act](act.dataset.arg);
     if (!row || e.target.closest("input[type=text],form")) return;
     if (pm) { row.focus({ preventScroll: true }); return nudge(row, Number(pm.dataset.dir)); }
     if (row.dataset.act) { row.focus({ preventScroll: true }); return ACTS[row.dataset.act](row.dataset.arg); }
@@ -432,6 +457,7 @@ export function createMenu(api) {
     else if (c === "ArrowRight" || c === "KeyD") nudge(items[i], 1);
     else if ((c === "KeyQ" || c === "KeyE") && now() === "garage") finish(c === "KeyE" ? 1 : -1);
     else if ((c === "KeyQ" || c === "KeyE") && now() === "settings") { const at = TABS.findIndex((t) => t[0] === tab); setTab(TABS[(at + (c === "KeyE" ? 1 : TABS.length - 1)) % TABS.length][0]); }
+    else if (c === "Delete" && document.activeElement?.dataset.act === "song") ACTS.songOut(document.activeElement.dataset.arg);
     else if (c === "Enter" || c === "Space") {
       const el = document.activeElement;
       if (el?.matches?.(".m-step")) nudge(el, 1); else if (box.contains(el) && el.click) el.click();
@@ -440,5 +466,5 @@ export function createMenu(api) {
   }
   addEventListener("keydown", (e) => { if (!box.hidden && (e.target?.type === "text" || (!e.ctrlKey && !e.metaKey && !e.altKey))) key(e); }, true);
 
-  return { open, go, close, back, refresh, picked, status, screen: () => (box.hidden ? null : now()), isOpen: () => !box.hidden, showroom: () => !box.hidden && ["garage", "customise"].includes(now()), press: (code) => key({ code, preventDefault() {}, stopImmediatePropagation() {} }), panelShare: () => panel.offsetWidth / box.offsetWidth };
+  return { open, go, close, back, refresh, music, tunes: () => { if (!box.hidden && (["start", "main"].includes(now()) || (now() === "settings" && tab === "music"))) refresh(); }, picked, status, screen: () => (box.hidden ? null : now()), isOpen: () => !box.hidden, showroom: () => !box.hidden && ["garage", "customise"].includes(now()), press: (code) => key({ code, preventDefault() {}, stopImmediatePropagation() {} }), panelShare: () => panel.offsetWidth / box.offsetWidth };
 }

@@ -82,3 +82,12 @@ vents, wings, lamps, wheels, paint, names, emblems and number plates. They are f
   https://vinish.dev/free-3d-models): Maelstrom, Leviathan, Behemoth, Seabreeze, Hammerhead, Thunderjack, Blackout, Ronin, Kitsune,
   Raiden, Shinobi, Fenrir, Tesseract, Levanter, Hydra, Quasar and Minotaur.
   "Free Concept Car 004" by Unity Fan (public domain / CC0, via the Khronos Group's "CarConcept"): Wyvern, Nimbus and Nemesis.
+
+Twenty supercars built for this game (models/cars-crafted) — new body shapes, spoilers, lamps, grilles, vents, wheels, paint, names,
+emblems, dashboards and number plates, made in Blender. They are fictional cars, adapted from:
+  "Realistic Cars" and "Premium Vehicles" by vinish.dev, CC BY 4.0 (links above): all twenty (Halcyon, Rudra, Ironclad, Nightfall,
+  Garuda, Novastrike, Airavat, Shesha, Ghostwing, Toofan, Bijli, Trishul, Ravager, Stormglass, Obsidia, Vajra, Agni, Skyrazor, Tarkash
+  and Zephyrion).
+
+Wild animals (models/wild) — made for this game from scratch (tools/make-wild.mjs): wolf, brown bear, polar bear, wild boar, bison, red stag,
+moose, ibex, lion, tiger, leopard, zebra, giraffe, elephant, rhinoceros, gazelle and camel. No outside models or pictures were used.

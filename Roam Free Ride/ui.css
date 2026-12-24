@@ -351,3 +351,43 @@ html.input-touch .mirror-frame:not([hidden])~#hud{--under:calc(max(10px,env(safe
 @keyframes car-in{from{opacity:1;transform:rotateY(-52deg) scale(.94)}to{opacity:1;transform:none}}
 @keyframes car-sway{from{transform:none}to{transform:rotateY(9deg)}}
 @media (prefers-reduced-motion:reduce){.car-photo.in b{animation:none}}
+
+/* The next places on the road, above the round map; and in a race everyone's place and distance, down the left side, over the picture */
+.hud-places,.hud-race{list-style:none;margin:0;padding:0;font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap;text-shadow:0 1px 3px rgba(0,0,0,.85),0 0 8px rgba(0,0,0,.5)}
+.hud-places{position:absolute;left:max(var(--gut),env(safe-area-inset-left));bottom:calc(max(4.6cqh,env(safe-area-inset-bottom)) + clamp(110px,23cqh,220px) + 1.2cqh);font-size:clamp(11px,1.75cqh,16px);line-height:1.5}
+.hud-places li{display:flex;align-items:center;gap:.5em}
+.hud-places i{width:.62em;height:.62em;border-radius:50%;border:1.5px solid #fff;flex:none}
+.hud-places span{color:var(--amber-hi);margin-left:.15em}
+.hud-race{position:absolute;left:max(var(--gut),env(safe-area-inset-left));top:max(20cqh,112px);font-size:clamp(10.5px,1.8cqh,17px);line-height:1;background:rgba(8,14,30,.3);border-radius:4px;overflow:hidden}
+.hud-race li{display:grid;grid-template-columns:2.7em 5em 7.6em 4.6em;align-items:center;padding:.42em .8em}
+.hud-race li[hidden]{display:none}
+.hud-race i{font-style:normal;color:var(--soft)}
+.hud-race b{font-weight:600;overflow:hidden;text-overflow:ellipsis}
+.hud-race span{text-align:right}.hud-race .ahead span{color:#ffb08f}.hud-race .behind span{color:#8df0a9}
+.hud-race small{font-size:.86em;text-align:right;color:var(--soft)}
+.hud-race .you{background:rgba(246,166,42,.34)}.hud-race .you i,.hud-race .you small{color:#fff}
+body.hud-none .hud-places,body.hud-none .hud-race,body.no-map .hud-places,body.hud-simple .hud-places{display:none}
+html.input-touch .stage .hud-places{left:auto;bottom:auto;right:max(16px,env(safe-area-inset-right));top:calc(max(12px,env(safe-area-inset-top)) + clamp(72px,21cqh,160px) + 4px);text-align:right}
+html.input-touch .hud-places li{justify-content:flex-end}
+@container (max-height:500px){
+  .hud-trial,.mirror-frame:not([hidden])~#hud .hud-trial{top:74px}      /* below the damage line */
+  .hud-race:not([hidden])~.hud-places{display:none}      /* no room for both: the places stay on the map itself */
+  .hud-race{top:140px;font-size:10.5px}.hud-race li{padding:.18em .6em;grid-template-columns:2.7em 4.6em 7.2em}.hud-race small{display:none}
+  .hud-places{font-size:10.5px;line-height:1.35}
+}
+
+/* your own songs */
+.t-now .m-label,.t-song .m-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1 1 auto}
+.t-now .m-pm,.t-song .m-pm{display:grid;place-items:center;min-width:40px;min-height:40px}.t-now .m-pm .m-ico,.t-song .m-pm .m-ico{margin:0}
+.t-song{cursor:pointer}.t-song.on .m-label,#hudMusic.on{color:var(--amber)}
+.m-row[data-act="music"] .m-value{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:50%}
+.hud-damage{margin-top:.7em;width:max-content;min-width:15.5em;max-width:46vw;font-size:clamp(11px,1.85cqh,15px);line-height:1.6;letter-spacing:0;text-transform:none;font-weight:600;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.85),0 0 8px rgba(0,0,0,.5)}
+.hud-damage[hidden]{display:none}
+.hud-damage div{display:flex;justify-content:space-between;gap:1.6em}
+.hud-damage b{font-weight:700;color:var(--amber-hi)}
+.hud-damage .dmg-head{font-size:1.12em;color:#ffb48a}
+.hud-damage .dmg-head b,.hud-damage .dmg-bad b{color:#ff8f78}
+.hud-damage .dmg-top{margin-top:.25em}
+.dmg-aside .hud-damage{position:fixed;margin:0;right:max(var(--gut),env(safe-area-inset-right));top:max(17cqh,84px)}
+html.input-touch .stage .dmg-aside .hud-damage{right:calc(max(16px,env(safe-area-inset-right)) + clamp(72px,21cqh,160px) + 14px);top:max(22cqh,98px)}      /* beside the little map */
+html.input-touch .stage .dmg-aside .hud-places{display:none}      /* the damage stands there */

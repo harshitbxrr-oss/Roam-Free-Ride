@@ -40,6 +40,26 @@ const WHEELS = {
   Quasar:      w("dcut", "blade", "hex", "#0e100f", "#0e5a34", "#c8f01e", "#1f2220", { r: 0.172, screen: 1, buttons: 6, dial: 2, leds: 1 }),
   Nemesis:     w("yoke", "two", "shield", "#111210", "#2a2c14", "#d6e600", "#2a2c2e", { r: 0.176, buttons: 6, paddles: "slim", leds: 1 }),
   Minotaur:    w("flat", "cross", "hex", "#121212", "#231610", "#e8590c", "#4a4d52", { r: 0.178, paddles: "tall", buttons: 4, dial: 1 }),
+  Vajra:       w("dcut", "blade", "hex", "#141416", "#2b1f0e", "#d98a1e", "#8a5a1a", { r: 0.172, paddles: "tall", buttons: 8, leds: 1, dial: 2 }),
+  Agni:        w("flat", "wye", "shield", "#141112", "#4a0b08", "#c4120a", "#1d1e21", { r: 0.178, paddles: "tall", buttons: 4, dial: 1 }),
+  Garuda:      w("round", "tee", "bar", "#2a1512", "#4a2018", "#c9ced6", "#dfe3e8", { r: 0.186, t: 0.0165, paddles: "slim", dial: 1 }),
+  Toofan:      w("yoke", "blade", "hex", "#101114", "#0a4fd0", "#e8f000", "#1a1c20", { r: 0.17, paddles: "tall", buttons: 10, leds: 1, screen: 1, dial: 2 }),
+  Bijli:       w("yoke", "two", "bar", "#0d1114", "#dfe6ea", "#19c8ff", "#22282d", { r: 0.18, screen: 1, buttons: 4, leds: 1 }),
+  Rudra:       w("flat", "cross", "round", "#15130f", "#3a2a18", "#c98a3a", "#b8925e", { r: 0.176, t: 0.0165, paddles: "slim", buttons: 2, dial: 1 }),
+  Airavat:     w("round", "split", "bar", "#e6dfd2", "#0b2f8a", "#0b2f8a", "#dfe5ea", { r: 0.19, t: 0.0165, buttons: 4, dial: 1 }),
+  Shesha:      w("dcut", "wye", "shield", "#0d0f0d", "#1c2a14", "#7bff3c", "#1a1b1d", { r: 0.172, paddles: "tall", buttons: 6, leds: 1 }),
+  Trishul:     w("flat", "blade", "hex", "#111111", "#d4101c", "#f5c400", "#26272b", { r: 0.17, paddles: "tall", buttons: 8, leds: 1, dial: 1 }),
+  Tarkash:     w("round", "wye", "round", "#1a1322", "#4a1585", "#b890ff", "#c8ccd4", { r: 0.18, paddles: "slim", buttons: 4 }),
+  Zephyrion:   w("square", "two", "bar", "#dfe8ee", "#7fb4d6", "#7fb4d6", "#e6edf2", { r: 0.178, screen: 1, buttons: 2 }),
+  Obsidia:     w("dcut", "split", "shield", "#141416", "#2a1610", "#ff4a12", "#2a2c31", { r: 0.172, paddles: "tall", buttons: 6, leds: 1, dial: 2 }),
+  Novastrike:  w("yoke", "blade", "bar", "#111113", "#ff6a13", "#ff6a13", "#17181a", { r: 0.168, paddles: "tall", buttons: 10, leds: 1, screen: 1, dial: 2 }),
+  Ghostwing:   w("round", "cross", "shield", "#efe9df", "#c9c2b4", "#5a6068", "#c9ced6", { r: 0.18, paddles: "slim", buttons: 4 }),
+  Skyrazor:    w("flat", "split", "hex", "#101414", "#063a38", "#00c8bf", "#1f2324", { r: 0.176, paddles: "tall", buttons: 4, dial: 1 }),
+  Nightfall:   w("square", "blade", "shield", "#101318", "#1c2740", "#5b78c8", "#23262c", { r: 0.176, paddles: "tall", buttons: 4, screen: 1 }),
+  Ravager:     w("dcut", "drilled", "round", "#121212", "#d8330a", "#f4c400", "#3a3d42", { r: 0.17, paddles: "tall", buttons: 6, leds: 1 }),
+  Halcyon:     w("round", "wire", "round", "#f0e6d4", "#7a5636", "#b9a27c", "#e6d9ba", { r: 0.192, t: 0.0135, wood: 1 }),
+  Stormglass:  w("square", "blade", "hex", "#101513", "#3b6d57", "#c8f01e", "#2a322e", { r: 0.178, screen: 1, buttons: 6, leds: 1 }),
+  Ironclad:    w("flat", "tee", "hex", "#141414", "#4b5157", "#c8101c", "#5a6067", { r: 0.186, t: 0.0165, paddles: "tall", buttons: 4, dial: 2 }),
 };
 export const hasWheel = (name) => name in WHEELS;
 
@@ -189,7 +209,7 @@ export function fitWheel(sw, name) {
   const W = buildWheel(name), n = new THREE.Vector3(0, 0, 1).applyQuaternion(sw.pivot.quaternion), x = new THREE.Vector3(0, 1, 0).cross(n).normalize(), y = new THREE.Vector3().crossVectors(n, x);
   W.quaternion.copy(sw.pivot.quaternion).invert().multiply(new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, n)));      // upright, facing the driver
   W.scale.setScalar(1 / sw.pivot.getWorldScale(new THREE.Vector3()).x);      // real size, whatever scale the model was saved in
-  if (["Apex", "Nimbus", "Wyvern", "Nemesis"].includes(name)) W.position.z = 0.05 * W.scale.x;      // this body's column cover is long: seat the wheel in front of it
+  if (["Apex", "Nimbus", "Wyvern", "Nemesis", "Bijli", "Stormglass", "Obsidia"].includes(name)) W.position.z = 0.05 * W.scale.x;      // this body's column cover is long: seat the wheel in front of it
   if (WHEELS[name].deep) W.position.z = 0.03 * W.scale.x;      // a deep dish: its hub must still clear the column
   sw.pivot.add(W);
   return W;

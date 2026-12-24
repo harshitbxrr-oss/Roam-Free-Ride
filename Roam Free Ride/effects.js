@@ -87,9 +87,9 @@ export class AirPass extends Pass {
       void main() { vec4 c = texture2D(tIn, vUv); vec2 s = c.xy; float t = 1.0;
         for (int i = -3; i <= 3; i++) { if (i == 0) continue; vec4 q = texture2D(tIn, vUv + uDir * float(i)); float w = exp(-float(i * i) * 0.12) * step(abs(q.z - c.z), 0.12 + c.z * 0.05); s += q.xy * w; t += w; }
         gl_FragColor = vec4(s / t, c.zw); }`);
-    this.mix = mk({ tDiffuse: { value: null }, tIn: { value: null }, uHaze: { value: 0 }, uBase: { value: 0 }, uTall: { value: 7 }, uHazeCol: { value: new THREE.Color() }, uGlow: { value: 0 } }, `
+    this.mix = mk({ tDiffuse: { value: null }, tIn: { value: null }, uHaze: { value: 0 }, uBase: { value: 0 }, uTall: { value: 7 }, uFar: { value: 400 }, uMost: { value: 0.72 }, uHazeCol: { value: new THREE.Color() }, uGlow: { value: 0 } }, `
       ${DEPTH}
-      uniform sampler2D tDiffuse, tIn; uniform mat4 uCamW; uniform vec3 uSun, uSunCol, uHazeCol; uniform float uBeam, uAO, uHaze, uBase, uTall, uGlow; uniform vec2 uPx;
+      uniform sampler2D tDiffuse, tIn; uniform mat4 uCamW; uniform vec3 uSun, uSunCol, uHazeCol; uniform float uBeam, uAO, uHaze, uBase, uTall, uGlow, uFar, uMost; uniform vec2 uPx;
       void main() {
         vec3 c = texture2D(tDiffuse, vUv).rgb; float d = texture2D(tDepth, vUv).x; vec3 P = viewAt(vUv); float dist = length(P); vec3 dir = mat3(uCamW) * (P / dist);
         vec2 a = vec2(0.0); float w = 0.0;                  // back to full size without smearing over edges
@@ -98,11 +98,12 @@ export class AirPass extends Pass {
         float lum = dot(c, vec3(0.2126, 0.7152, 0.0722)); c *= mix(1.0, mix(a.x, 1.0, smoothstep(0.7, 2.5, lum) * 0.6), uAO);       // sunlit and glowing things keep their light
         float toSun = max(dot(dir, uSun), 0.0);
         if (uHaze > 0.0) {                                  // mist that lies low: thick in the hollows and over water, thin higher up
-          float y0 = uCamW[3].y - uBase, up = dir.y * dist / uTall, amount = uHaze * exp(-max(y0, -uTall) / uTall) * dist * (abs(up) > 1e-3 ? (1.0 - exp(-clamp(up, -4.0, 60.0))) / clamp(up, -4.0, 60.0) : 1.0);
-          float f = (1.0 - exp(-amount)) * 0.72; c = mix(c, uHazeCol + uSunCol * uGlow * pow(toSun, 6.0), f);
+          float thick = min(dist, uFar), y0 = uCamW[3].y - uBase, up = dir.y * thick / uTall, amount = uHaze * exp(-max(y0, -uTall) / uTall) * thick * (abs(up) > 1e-3 ? (1.0 - exp(-clamp(up, -4.0, 60.0))) / clamp(up, -4.0, 60.0) : 1.0);
+          float f = (1.0 - exp(-amount)) * uMost; c = mix(c, uHazeCol + uSunCol * uGlow * pow(toSun, 6.0), f);
         }
         float g = 0.62, hg = (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * toSun, 1.5) * 0.08;                                     // air throws most light onwards: beams show best towards the sun
-        vec3 b = uSunCol * (a.y * uBeam * hg); c += b / (1.0 + 1.6 * max(b.r, max(b.g, b.b)));                                        // never so strong that the view is lost in it
+        vec3 b = uSunCol * (a.y * uBeam * hg * mix(1.0, 0.2, smoothstep(70.0, 480.0, dist)));      // the shafts stand among the trees, not as a white veil over the far mountains
+        c += b / (1.0 + 1.6 * max(b.r, max(b.g, b.b)));                                        // never so strong that the view is lost in it
         gl_FragColor = vec4(c, 1.0);
       }`);
   }
@@ -155,7 +156,7 @@ export function scatterSky(sunDir, W = 128, H = 64) {
 }
 
 /* -------------------------------------------------------------- water */
-export const waterU = { uT: { value: 0 }, uFlow: { value: null }, uGlowSea: { value: 0 }, uDay: { value: 1 }, uGale: { value: 1 } };
+export const waterU = { uT: { value: 0 }, uFlow: { value: null }, uGlowSea: { value: 0 }, uDay: { value: 1 }, uGale: { value: 1 }, uFarMost: { value: 0.5 } };
 /** A map of slow swirls: red and green say which way the water drifts at each spot. */
 function flowMap() {
   const N = 64, a = new Uint8Array(N * N * 4), T = Math.PI * 2, h = (x, y) => Math.sin(T * (x + 2 * y) + 1) * 0.5 + Math.sin(T * (3 * x - y) + 2) * 0.3 + Math.sin(T * (2 * x + 3 * y)) * 0.2;
@@ -174,7 +175,7 @@ export function livingWater(m, river = false) {
         transformed.y += sea.y * (0.6 + 0.4 * uGale) * (sin(wp0.x * 0.42 + wp0.y * 0.18 + uT * 1.15) * 0.07 + sin(wp0.x * 0.13 - wp0.y * 0.34 + uT * 0.9) * 0.08);      // the surface itself is lifted: displacement
         vWP = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
     sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>
-        uniform sampler2D uFlow; uniform float uT, uGlowSea, uDay; varying vec3 vSea, vWP; varying vec2 vRiver; ${NOISE}
+        uniform sampler2D uFlow; uniform float uT, uGlowSea, uDay, uFarMost; varying vec3 vSea, vWP; varying vec2 vRiver; ${NOISE}
         float spark(vec2 p) { vec2 c = floor(p); float s = eh(c); return smoothstep(0.16, 0.0, length(fract(p) - 0.25 - 0.5 * vec2(s, eh(c + 7.0)))) * smoothstep(0.75, 1.0, sin(uT * (0.7 + s) + s * 60.0)) * 2.0; }
         float caustic(vec2 p) { vec2 q = p; float c = 0.0; for (int i = 0; i < 3; i++) { float k = uT * 0.7 + float(i) * 2.1; q = p + vec2(cos(k - q.x * 1.3) + sin(k + q.y * 1.1), sin(k - q.y * 1.2) + cos(k + q.x * 1.4)) * 0.55; c += 1.0 / max(0.12, length(vec2(sin(q.x * 1.6 + k), cos(q.y * 1.6 + k)))); } return pow(clamp(c / 3.0 / 2.6, 0.0, 1.6), 3.0); }`)
       .replace("#include <normalmap_pars_fragment>", `#include <normalmap_pars_fragment>
@@ -198,6 +199,7 @@ export function livingWater(m, river = false) {
           vec2 b = ripple(rp, fl, ${river ? "0.55" : "0.16"}) + ripple(rp * 2.7 + 0.2, fl * 1.6, ${river ? "0.8" : "0.23"}) * 0.6;
           vec3 nw = normalize((vec4(normal, 0.0) * viewMatrix).xyz); nw = normalize(nw + vec3(b.x, 0.0, b.y) * normalScale.x * ${river ? "1.8" : "1.0"});
           normal = normalize((viewMatrix * vec4(nw, 0.0)).xyz); }`)
+      .replace("#include <fog_fragment>", THREE.ShaderChunk.fog_fragment.replace("fogColor, fogFactor );", "fogColor, min( fogFactor, uFarMost ) );"))      // far water stays water
       .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\n        roughnessFactor = mix(roughnessFactor, 0.8, foam);")
       .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\n        totalEmissiveRadiance += vec3(0.02, 0.62, 0.9) * burn * uGlowSea;");
   });

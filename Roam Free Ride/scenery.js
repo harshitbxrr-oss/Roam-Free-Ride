@@ -5,7 +5,35 @@ const DIR = "models/packed/", utf8 = new TextDecoder();
 export const canUnpack = () => typeof DecompressionStream === "function" && typeof createImageBitmap === "function";
 export const pause = () => new Promise((go) => setTimeout(go, 0));
 /** later: files that others should overtake, as the building can start without them. */
-const get = async (name, later) => { const r = await fetch(DIR + name, { priority: later ? "low" : "high" }); if (!r.ok) throw new Error(name + " " + r.status); return r; };
+const get = async (name, later) => { const b = await grab(name, later); return { arrayBuffer: async () => b, json: async () => JSON.parse(utf8.decode(b)) }; };
+const nap = (ms) => new Promise((go) => setTimeout(go, ms));
+/** Runs ask(0); when that fails, or has not answered within a while, runs it anew. The first good answer counts. */
+export const again = (ask, tries = 4, patience = 40000) => new Promise((ok, no) => {
+  let n = 0, open = 0, done = false;
+  const go = () => {
+    if (done || n >= tries) return;
+    const mine = n++; let passed = false; open++;
+    const next = () => { if (!passed) { passed = true; go(); } }, t = setTimeout(next, patience);
+    Promise.resolve(mine).then(ask).then((v) => { done = true; clearTimeout(t); ok(v); }, async (e) => { clearTimeout(t); open--; if (n >= tries) { if (!open) no(e); return; } await nap(500 * (mine + 1)); next(); });
+  };
+  go();
+});
+/** One file, however bad the connection: a line that has gone quiet, or a device short of memory for a moment, is tried again. */
+let came = 0;                                                    // how many pieces of any file have come in
+async function grab(name, later) {
+  for (let n = 0; ; n++) {
+    const stop = new AbortController(); let own = 0, all = 0, seen = came, begun = false;                                    // seconds without news; counted in ticks, so a moment when the device was busy is no silence
+    const watch = setInterval(() => { own++; all++; if (came !== seen) { seen = came; all = 0; } if (all > 12 || own > (begun ? 60 : 180)) stop.abort(); }, 1000);
+    try {
+      const r = await fetch(DIR + name, { priority: later && !n ? "low" : "high", signal: stop.signal, cache: n > 1 ? "reload" : "default" });
+      if (!r.ok) { const e = new Error(name + " " + r.status); e.gone = r.status === 404; throw e; }
+      const parts = [], from = r.body.getReader(); let size = 0; begun = true; own = 0;      // before that it may only be waiting its turn on a slow line
+      for (;;) { const { done, value } = await from.read(); own = 0; came++; if (done) break; parts.push(value); size += value.length; }
+      const whole = new Uint8Array(size); let at = 0; for (const p of parts) { whole.set(p, at); at += p.length; }
+      return whole.buffer;
+    } catch (e) { if (e.gone || n >= 5) throw e; await nap(400 * 2 ** n); } finally { clearInterval(watch); }
+  }
+}
 const fetchBytes = async (name) => (await get(name, name !== "sky.rfr")).arrayBuffer();
 /** Files asked for ahead of time, so that they arrive side by side while the ones before them are still being unpacked. */
 const asked = new Map();
@@ -23,6 +51,9 @@ const unzig = (v) => (v >>> 1) ^ -(v & 1);
 /** The picture is only needed until it is on the graphics chip; letting go of it then frees a few MB each. */
 const letGo = (img) => () => setTimeout(() => img.close?.(), 0);
 async function bitmap(bytes, max, flip) {
+  for (let n = 0; ; n++) try { return await decode(bytes, max, flip); } catch (e) { if (n >= 4) throw e; await nap(500 * 2 ** n); }      // no memory for it just now: a moment later there is
+}
+async function decode(bytes, max, flip) {
   const o = { premultiplyAlpha: "none", colorSpaceConversion: "none", imageOrientation: flip ? "flipY" : "from-image" };
   let b = await createImageBitmap(new Blob([bytes], { type: "image/webp" }), o);
   const k = max / Math.max(b.width, b.height);
@@ -144,13 +175,15 @@ export async function readCards() {
   const map = new THREE.Texture(pic); map.flipY = false; map.anisotropy = 4; map.onUpdate = letGo(pic); map.needsUpdate = true;
   return { list, map };
 }
+// Thin mist pales a far thing only so far: fully faded, a bush or a rock would stand white against the dark mountains. Real fog (dense) still hides everything.
+THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace("gl_FragColor.rgb = mix(", "fogFactor = min( fogFactor, clamp( fogDensity * fogDensity * 25000.0, 0.2, 1.0 ) );\n\tgl_FragColor.rgb = mix(");
 const CARD = `attribute vec4 card; attribute vec2 big;\n`;
 const cardSize = "transformed.x *= big.x; transformed.z *= big.x; transformed.y *= big.y;";
 export function cardMaterials(map, wind, gust) {
   const mat = new THREE.MeshBasicMaterial({ map, alphaTest: 0.45, side: THREE.DoubleSide });
   mat.onBeforeCompile = (sh) => {
     // mist only pales a far tree so far: fully faded it would stand white against the dark hills behind it
-    sh.fragmentShader = sh.fragmentShader.replace("#include <fog_fragment>", THREE.ShaderChunk.fog_fragment.replace("gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );", "gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, min( fogFactor, 0.4 ) );"));
+    sh.fragmentShader = sh.fragmentShader.replace("#include <fog_fragment>", THREE.ShaderChunk.fog_fragment.replace("gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );", "gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, min( fogFactor, min( 0.4, fogDensity * 80.0 ) ) );"));
     sh.uniforms.uWind = wind; sh.uniforms.uGust = gust;
     sh.vertexShader = "uniform float uWind, uGust;\n" + CARD + sh.vertexShader.replace("#include <uv_vertex>", "#include <uv_vertex>\nvMapUv = card.xy + uv * card.zw;").replace("#include <begin_vertex>", `#include <begin_vertex>
       ${cardSize}

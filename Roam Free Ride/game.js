@@ -67,7 +67,7 @@ import { createMenu } from "./menu.js";
 import { createDial, createMap } from "./hud.js";
 import { makeHands } from "./gloves.js";
 import { powerAndWeight } from "./carfacts.js";
-import { canUnpack, pause, askFor, fuller, readModel, readFine, readTexture, readSky, readCards, cardMaterials, forest, addShapes, thin, Crowd } from "./scenery.js";
+import { again, canUnpack, pause, askFor, fuller, readModel, readFine, readTexture, readSky, readCards, cardMaterials, forest, addShapes, thin, Crowd } from "./scenery.js";
 
 // The sun's glint on polished metal or water can be brighter than the picture format holds; the glow would then spread a black square
 // from that one point. Every surface is therefore kept below a limit that is still far past white.
@@ -263,6 +263,7 @@ const TRAFFIC_MODELS = ["mid-engine-supercar", "grand-tourer", "rear-engine-spor
 const TRAFFIC_PAINT = ["#e4e2dc", "#1d4a9c", "#c4901f", "#24603c", "#5c1f7a", "#9c2a16", "#2b2f36", "#8f969c"];
 let loadCarModel = null;      // set by loadModels: fetches one full-detail player car when it is first chosen
 const trafficTemplates = {};
+let trafficModel = null;                              // fetches one of them, once
 const templates = {};
 
 /* Scenery — photo-scanned models from Poly Haven (CC0, polyhaven.com) */
@@ -426,12 +427,16 @@ function loadKind(kind) {
 /** The landscapes from just behind z to `ahead` metres in front of it, nearest first. */
 function landsNear(z, ahead) { const out = new Set(); for (let d = -150; d <= ahead; d += 100) for (const [b] of biomeMix(z - d)) out.add(b); return [...out]; }
 /** Loads what the road round z needs. Two or three at a time: more would only fill the memory. */
-async function loadLand(z, ahead = 450, onEach) {
-  const want = [...new Set(landsNear(z, ahead).flatMap(landKinds))].filter((k) => !pieces[k]);
-  const run = async () => { for (let k; (k = want.shift()); ) { await loadKind(k); onEach?.(); } };
+async function loadLand(z, ahead = 450, onEach, only = () => true) {
+  const want = [...new Set(landsNear(z, ahead).flatMap(landKinds))].filter((k) => !pieces[k] && only(k));
+  const run = async () => { for (let k; (k = want.shift()); ) { try { await loadKind(k); } catch (e) { console.warn("Scenery will be asked for again:", e.message); } onEach?.(); } };      // one that fails follows during the drive
   await Promise.all([run(), run(), !state.running && !LOW_MEM && run()]);
 }
 /** During the drive: the next landscape, one kind at a time, long before its first stretch comes into view. */
+/* The big trees close by are more than half of all there is to fetch and unpack. The drive doesn't wait long for them: the forest behind them
+   (cards) is there at once, and they take their places as they arrive. */
+const BIG_TREES = new Set(["conifer", "youngtree", "broadleaf", "bigtree", "log", "sapling"]);
+let treesNear = null;
 let landBusy = false;
 async function keepLoading() {
   if (!PACKED || landBusy || !state.running) return;
@@ -491,23 +496,25 @@ async function loadModels(onProgress) {
   const embedded = window.RFR_FILES || null;
   // Optional cars that may not be present (the published copy leaves the Ferrari out): drop any whose file isn't there.
   const lists = Object.fromEntries(["my-cars/list.json", "my-cars/cars.json", "my-cars/shared.json", "my-animals/animals.json", "my-animals/shared.json"].map((f) => {      // all asked at once, not one after the other
-    const p = fetch(MODEL_DIR + f, { cache: "no-store", priority: "high" }).then((r) => (r.ok ? r.json() : null)); p.catch(() => {}); return [f, p];
+    const p = again(() => fetch(MODEL_DIR + f, { cache: "no-store", priority: "high", signal: AbortSignal.timeout(15000) }).then((r) => (r.ok ? r.json() : null))); p.catch(() => {}); return [f, p];
   }));
+  /** Only a clear "not here" takes a car off the list; a slow or broken answer does not. */
+  const isThere = (path) => fetch(MODEL_DIR + path, { method: "HEAD", signal: AbortSignal.timeout(8000) }).then((r) => r.status !== 404).catch(() => true);
   const sameTime = [];                        // these questions are asked while the models already load
   if (!embedded) for (const [name, file] of Object.entries(CAR_FILES)) sameTime.push((async () => {
-    const ok = await fetch(MODEL_DIR + file, { method: "HEAD" }).then((r) => r.ok).catch(() => false);
+    const ok = await isThere(file);
     if (!ok) { for (let i = CARS.length - 1; i >= 0; i--) if (CARS[i].model === name) CARS.splice(i, 1); }
   })());
   if (embedded) for (let i = CARS.length - 1; i >= 0; i--) if (isCrafted(CARS[i].model) && !embedded[craftedFile(CARS[i].model)]) CARS.splice(i, 1);   // the single-file copy holds only the cars packed into it
   if (!embedded) sameTime.push(...CRAFTED.map(async (c) => {            // likewise: no menu button for a car whose file is missing
-    if (!await fetch(MODEL_DIR + craftedFile(c.model), { method: "HEAD" }).then((r) => r.ok).catch(() => false)) { const i = CARS.findIndex((x) => x.model === c.model); if (i >= 0) CARS.splice(i, 1); }
+    if (!await isThere(craftedFile(c.model))) { const i = CARS.findIndex((x) => x.model === c.model); if (i >= 0) CARS.splice(i, 1); }
   }));
   if (embedded) manager.setURLModifier((url) => (url.startsWith("embedded/") ? embedded[url.slice(9)] || url : url));
   if (!PACKED) manager.onProgress = (_url, done, total) => onProgress(done, total);      // packed: counted below, scenery included
   const loader = new GLTFLoader(manager);
   /** Starts loading models/<path>. In the single file, the model's textures and data are looked up beside it. */
   const load = (path) => {
-    if (!embedded) return loader.loadAsync(MODEL_DIR + path);
+    if (!embedded) return again((n) => loader.loadAsync(MODEL_DIR + path + (n ? "?again=" + n : "")), 4, 150000);
     loader.setResourcePath("embedded/" + path.slice(0, path.lastIndexOf("/") + 1));   // read when the load starts
     return loader.loadAsync(embedded[path]);
   };
@@ -571,15 +578,16 @@ async function loadModels(onProgress) {
     templates[n] = m;
   };
   loadCarModel = (n) => (templates[n] ? Promise.resolve() : OWN_CARS.has(n) ? loadOwn(n) : load(CAR_FILES[n] || craftedFile(n) || `cars-real/${n}.glb`).then(keep(templates, n)));
+  const asked = {};
+  trafficModel = (n) => (asked[n] ||= load(REAL_CARS.has(n) ? `cars-real/lite/${n}.glb` : `cars/${n}.glb`).then(keep(trafficTemplates, n)));
   if (PACKED) {
     const jobs = [], small = LOW_MEM ? 1024 : 2048;
-    const firstLand = resumeDrive?.z ?? 0, firstKinds = new Set(landsNear(firstLand, 450).flatMap(landKinds)), landJobs = firstKinds.size;
+    const firstLand = resumeDrive?.z ?? 0, nearKinds = new Set(landsNear(firstLand, 450).flatMap(landKinds)), light = (k) => !BIG_TREES.has(k), firstKinds = new Set([...nearKinds].filter(light)), landJobs = firstKinds.size;
     askFor(SCENERY.filter((s) => firstKinds.has(s.kind)).map((s) => s.id));
     let done = 0; const one = () => onProgress(++done, jobs.length + landJobs), job = (p) => jobs.push(p.then(one));
     need.sky = readSky().then((k) => { skyTex = k.tex; skyFacts(k.by, k.H, k.sum); });
     need.car = ownList.then(() => { firstCar(); return loadCarModel(CARS[state.carIdx].model).catch(() => { state.carIdx = 0; return loadCarModel(CARS[0].model); }); });
     need.fox = load("animals/Fox.glb").then((g) => { foxTemplate = g; }).catch(() => {});
-    need.traffic = Promise.all([...new Set(TRAFFIC_MODELS)].map((n) => { const p = load(REAL_CARS.has(n) ? `cars-real/lite/${n}.glb` : `cars/${n}.glb`).then(keep(trafficTemplates, n)); job(p); return p; }));
     for (const p of [ownList, need.sky, need.car, need.fox]) job(p);
     need.cards = readCards().then((c) => { cardSheet = c; for (const card of c.list) { impostors.push(card); (impostorsByKind[card.kind] ||= []).push(card); } });
     for (const name of GROUND_TEXTURES) for (const map of ["diff", "nor", "rough"]) {
@@ -588,10 +596,12 @@ async function loadModels(onProgress) {
       else t.anisotropy = map === "nor" ? 8 : 4;
       job(t.userData.ready);
     }
-    job(need.cards.then(() => loadLand(firstLand, 450, one)));
+    job(need.cards.then(() => loadLand(firstLand, 450, one, light)));
     building = build(buildStep); building.catch(() => {});                       // the world is built while the rest still arrives; an error is shown when Play is pressed
     await Promise.all(jobs);
     await building.catch(() => {});
+    treesNear = loadLand(firstLand);
+    for (const n of new Set(TRAFFIC_MODELS)) trafficModel(n).catch((e) => console.warn("A traffic car did not come:", e.message));      // the other cars on the road drive up one by one
     return;
   }
   await ownList;
@@ -1599,6 +1609,7 @@ function initScene() {
     e.preventDefault();
     state.paused = true;
     sessionStorage.setItem("rfr-crashed", "1");
+    if (wantPlay) sessionStorage.setItem("rfr-goon", "1");                 // the page opens anew and carries on by itself
     if (FULL_DETAIL) {
       sessionStorage.setItem("rfr-recovered", "Full detail needs more graphics memory than this computer has, so you're on the laptop version.");
       location.href = "./";
@@ -1721,7 +1732,8 @@ function updateAir(dt) {
     const u = air.u, m = air.mix.uniforms, t = TIMES[hourNow()] || TIMES.dusk;
     u.uFew.value = perf.scale < 1 && !inspect.on ? 1 : 0; u.uAO.value = 0.7; u.uSun.value.copy(SUN_DIR); u.uBeam.value = (t.beam ?? 1) * (0.55 + 0.25 * Math.min(3, wx.fog)) * wx.sun;
     m.uHaze.value = inTube || inspect.on ? 0 : (t.haze ?? 1) * 0.0011 * P(state.z, "fog") * (0.7 + 0.3 * wx.fog) * (1 - 0.6 * P(state.z, "sandy"));
-    m.uBase.value = roadY(camera.position.z) - 3; m.uHazeCol.value.copy(FOG_RAW); m.uGlow.value = 0.05 * (t.beam ?? 1) * wx.sun;
+    m.uFar.value = 180 + 140 * wx.fog * wx.fog; m.uMost.value = Math.min(0.72, 0.1 + 0.18 * wx.fog);      // clear weather leaves the mountains clear
+    m.uBase.value = roadY(camera.position.z) - 3; m.uHazeCol.value.copy(scene.fog.color); m.uGlow.value = 0.05 * (t.beam ?? 1) * wx.sun;
   }
   waterU.uT.value = (waterU.uT.value + dt) % 3600; waterU.uGale.value = wx.wind; waterU.uDay.value = Math.min(1, scene.environmentIntensity * 1.1) * (0.35 + 0.65 * wx.sun);
   waterU.uGlowSea.value += ((TIMES[hourNow()]?.lights ? sea : 0) - waterU.uGlowSea.value) * Math.min(1, dt * 2 + 0.02);      // the sea glows at night where it breaks
@@ -1913,9 +1925,9 @@ function initWorldMaterials() {
 /** Ground that blends three photo textures (grass, rock, sand) by a per-vertex weight, sampled in world space so it never stretches. */
 function terrainMaterial() {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
-  m.userData.snowAll = { value: 0 }; m.userData.haze = { value: 0.6 };
+  m.userData.snowAll = { value: 0 }; m.userData.haze = { value: 0.6 }; m.userData.hazeLow = { value: 0.42 };
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.uSnowAll = m.userData.snowAll; sh.uniforms.uHazeMost = m.userData.haze;
+    sh.uniforms.uSnowAll = m.userData.snowAll; sh.uniforms.uHazeMost = m.userData.haze; sh.uniforms.uHazeLow = m.userData.hazeLow;
     Object.assign(sh.uniforms, { tG: { value: groundTex.aerial_grass_rock_diff }, tR: { value: groundTex.aerial_rocks_02_diff },
                                  tS: { value: groundTex.coast_sand_01_diff },
                                  nG: { value: groundTex.aerial_grass_rock_nor }, nR: { value: groundTex.aerial_rocks_02_nor }, nS: { value: groundTex.coast_sand_01_nor },
@@ -1925,7 +1937,7 @@ function terrainMaterial() {
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvSplat = splat; vSnow = snow; vec2 dp = (modelMatrix * vec4(position, 1.0)).xz;\ntransformed.y += relief * dot(textureLod(tR, dp / 37.0, 3.0).rgb, vec3(1.4));      // displacement: the rock picture itself pushes the crags out\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;");
     sh.fragmentShader = sh.fragmentShader
       .replace("#include <common>", `#include <common>
-        uniform sampler2D tG, tR, tS, nG, nR, nS, rG, rR, rS; uniform float uSnowAll, uHazeMost; varying vec3 vSplat; varying vec3 vWPos; varying float vSnow;
+        uniform sampler2D tG, tR, tS, nG, nR, nS, rG, rR, rS; uniform float uSnowAll, uHazeMost, uHazeLow; varying vec3 vSplat; varying vec3 vWPos; varying float vSnow;
         // Each texture is read twice, at two sizes and turned against each other, and mixed by a slow wash: no repeating pattern.
         vec2 rot(vec2 p) { return vec2(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8); }
         // Only the readings that show are made: most ground is all grass or all rock.
@@ -1962,7 +1974,7 @@ function terrainMaterial() {
         if (onG) tr += rough1(rG, p / 8.0, dx / 8.0, dy / 8.0, rub) * w.x;
         if (onR) tr += rough1(rR, p / 11.0, dx / 11.0, dy / 11.0, rub) * w.y;
         if (onS) tr += rough1(rS, p / 5.0, dx / 5.0, dy / 5.0, rub) * w.z;`)
-      .replace("#include <fog_fragment>", THREE.ShaderChunk.fog_fragment.replace("fogColor, fogFactor );", "fogColor, min( fogFactor, mix( 1.0, uHazeMost, smoothstep( 4.0, 45.0, vWPos.y - cameraPosition.y ) ) ) );"))      // the slopes above the road stay rock in the haze, not a white wall
+      .replace("#include <fog_fragment>", THREE.ShaderChunk.fog_fragment.replace("fogColor, fogFactor );", "fogColor, min( fogFactor, mix( uHazeLow, uHazeMost, smoothstep( 4.0, 45.0, vWPos.y - cameraPosition.y ) ) ) );"))      // the land stays land in the haze, not a white band before the mountains; only real fog hides it
       .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\n        roughnessFactor = clamp(tr, 0.45, 1.0);")
       .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
         {                                                    // the photo's own bumps, laid along the ground (it faces up)
@@ -3165,6 +3177,7 @@ const laneAt = (t) => t.lane * (LANE + t.row * LANE_W);
 /** Builds the traffic, up to `until` cars. The first few come with the loading, the rest one by one while you are in the menu or driving. */
 function initTraffic(until = TRAFFIC_MODELS.length, place = true) {
   for (let i = traffic.length; i < until; i++) {
+    if (!trafficTemplates[TRAFFIC_MODELS[i]]) break;                  // still on its way: it joins later
     const t = { model: TRAFFIC_MODELS[i], mesh: buildTrafficCar(i), lane: i % 2 ? 1 : -1, row: (i >> 1) % 3, speed: 0, z: 0, x: 0 };
     if (!place) { initTraffic.busy = true; readyPrograms(t.mesh).then(() => { initTraffic.busy = false; scene.add(t.mesh); }); }
     else scene.add(t.mesh);
@@ -4250,6 +4263,7 @@ function updateWeather(dt) {
   // sky, light and mist
   clouds.material.uniforms.uCover.value = wx.cover;
   if (sun.userData.baseI !== undefined) sun.intensity = sun.userData.baseI * wx.sun;
+  scene.fog.color.copy(FOG_RAW).multiplyScalar(0.15 + 0.85 * wx.sky);      // under dark clouds the mist is dark too, never a pale patch before the mountains
   if (scene.userData.baseSky !== undefined) { skyDome.material.uniforms.uAmount.value = scene.userData.baseSky * wx.sky; scene.environmentIntensity = scene.userData.baseEnv * (0.4 + 0.6 * wx.sky); }
   for (const c of cardSheet ? [cardSheet] : impostors) c.mat.color.setScalar(scene.environmentIntensity / 0.8);             // the far trees are pictures taken at dusk: dim them with the light around them
   // wet roads: darker and shiny; snow: whitening roads and land
@@ -4982,7 +4996,7 @@ function dressFriend(f) {
     if (spec) try { if (!templates[spec.model]) await loadCarModel(spec.model); if (friends.has(f.id)) g = buildFriendCar(spec); } catch (e) { console.warn("Friend's car not loaded:", spec.name, e); }
     if (!friends.has(f.id)) return;
     const was = f.model; if (f.mesh) scene.remove(f.mesh);
-    f.model = g ? spec.model : null; if (!g) g = buildTrafficCar(1);
+    f.model = g ? spec.model : null; if (!g) { await trafficModel?.(TRAFFIC_MODELS[1]); g = buildTrafficCar(1); }
     f.mesh = g; if (g.userData.paint !== undefined) paintCar(g, f.color, f.finish);
     g.visible = false; scene.add(g);
     if (was && was !== f.model && was !== CARS[state.carIdx].model) freeTemplate(was);
@@ -5458,7 +5472,7 @@ function frame(t) {
   if (mats.fall) { mats.fall.map.offset.y = (t * 0.0009) % 1; mats.fallSheet.map.offset.y = (t * 0.0012) % 1; mats.river.map.offset.y = -(t * 0.0004) % 1; }   // falling and flowing water
   mats.grass.userData.time.value = t / 1000;
   clouds.position.copy(camera.position);
-  scene.fog.density += (0.0016 * P(state.z, "fog") * wx.fog - scene.fog.density) * 0.02;   // each landscape's own mist, changing gently
+  scene.fog.density += (0.0016 * P(state.z, "fog") * (wx.fog - 0.45 * Math.max(0, 1.6 - wx.fog)) - scene.fog.density) * 0.02;   // each landscape's own mist, changing gently
   {                                                   // and its own light: warm desert gold, cold blue snow, grey moorland…
     const L = P3(state.z, "light"), Wt = P3(state.z, "water");
     if (sun.userData.base) sun.color.copy(sun.userData.base).multiply(tmpColor.setRGB(L[0], L[1], L[2]));
@@ -5467,7 +5481,7 @@ function frame(t) {
   }
   stars.position.copy(camera.position);
   mountains.position.set(camera.position.x, roadY(state.z), camera.position.z);
-  { const u = mountains.material.userData.u; u.uDust.value = P(state.z, "sandy"); mats.terrain.userData.haze.value = Math.min(0.85, 0.2 + 0.11 * wx.fog); u.uSnowLine.value = 330 - 240 * P(state.z, "snow") + 130 * u.uDust.value; u.uAir.value = 0.3 + 0.42 * wx.fog; }      // ice caps on every range: far down on the pass, only on the highest tops over the desert
+  { const u = mountains.material.userData.u; u.uDust.value = P(state.z, "sandy"); mats.terrain.userData.haze.value = Math.min(0.85, 0.27 + 0.03 * wx.fog * wx.fog); waterU.uFarMost.value = mats.terrain.userData.hazeLow.value = Math.min(1, 0.17 + 0.038 * wx.fog * wx.fog); u.uSnowLine.value = 330 - 240 * P(state.z, "snow") + 130 * u.uDust.value; u.uAir.value = 0.14 + 0.1 * wx.fog * wx.fog; }      // ice caps on every range: far down on the pass, only on the highest tops over the desert
   updateMusic();
   clouds.update(renderer, state.paused ? 0 : dt, wx.wind);
   updateBirds(t / 1000);
@@ -5580,7 +5594,6 @@ async function build(step) {
   placeCar(0); placeCamera(0, true);
   for (let k = 0; k <= AHEAD + BEHIND; k++) { await step(0.35 + 0.05 * k); updateChunks(1); updateCrowd(); if (!k) readyPrograms(); }
   await step(0.75);
-  await need.traffic;
   initTraffic(1);
   placeCar(0);
   placeCamera(0, true);
@@ -5681,6 +5694,7 @@ function finishLoading() {
       if (building?.failed) { if (renderer) return location.reload(); building = null; }           // "Try again"
       await (building ||= build(buildStep));
       if (car && CARS[state.carIdx].model !== car.userData.spec.model) setCar(state.carIdx);
+      await Promise.race([treesNear, new Promise((r) => setTimeout(r, 1500))]);                       // a quick device has them all by now
       await begin((k) => { showProgress(85 + 15 * k); return breathe(); });
       showProgress(100);
     }
@@ -5721,6 +5735,7 @@ playBtn.addEventListener("click", () => {
   window.RFR_startSlides?.();
   if (modelsReady) finishLoading();
 });
+if (sessionStorage.getItem("rfr-goon")) { sessionStorage.removeItem("rfr-goon"); playBtn.click(); }      // it was loading when the graphics gave up: no second press of Play
 // The game starts after loading, not on the click itself, so the browser may hold the sound back: let it play at the first key or touch.
 const wakeSound = () => { voice.wake(); if (sound.ctx && sound.ctx.state === "suspended") sound.ctx.resume(); };
 addEventListener("keydown", wakeSound, true); addEventListener("pointerdown", wakeSound, true);

@@ -9,6 +9,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<script>
+  // Opened from a friend's link: what connects the players is fetched first, beside the game.
+  if (new URLSearchParams(location.search).has("join")) window.RFR_PEER = new Promise((ok, no) => {
+    const s = document.createElement("script"); s.src = "https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"; s.crossOrigin = "anonymous"; s.onload = ok; s.onerror = no; document.head.append(s);
+    const l = document.createElement("link"); l.rel = "preconnect"; l.href = "https://0.peerjs.com"; document.head.append(l);
+  }), window.RFR_PEER.catch(() => {});
+</script>
 <title>Roam Free Ride</title>
 <meta name="description" content="Roam Free Ride — an endless dusk drive through forest, lakeside, village and coast, free in your browser.">
 <meta property="og:title" content="Roam Free Ride">
@@ -72,6 +79,16 @@
       <div class="load-track"><div class="load-fill" id="loadFill"></div></div>
       <div class="load-tip" id="loadTip"></div>
     </div>
+  </div>
+  <div class="voice" id="voice" hidden>
+    <div class="v-row" id="voiceRow">
+      <button type="button" id="voiceMic" aria-label="Microphone" title="Microphone (8)" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5a2.800 2.800 0 0 1 2.800 2.800v5a2.800 2.800 0 0 1-5.600 0v-5A2.800 2.800 0 0 1 12 3.500z"/><path d="M6.500 11a5.500 5.500 0 0 0 11 0M12 16.500v4M9 20.500h6"/><path class="cross" d="M4 4l16 16"/></svg></button>
+      <button type="button" id="voiceSpeaker" aria-label="Friends' voices" title="Friends' voices (9)" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14v-2a8 8 0 0 1 16 0v2"/><path d="M4 14h3v5.500H5.500A1.500 1.500 0 0 1 4 18zM20 14h-3v5.500h1.500A1.500 1.500 0 0 0 20 18z"/><path class="cross" d="M4 4l16 16"/></svg></button>
+      <button type="button" class="p-copy" id="voiceInvite" hidden>Copy link</button>
+    </div>
+    <p id="voiceNote" role="status"></p>
+    <ul id="voiceWho" aria-label="Friends in this drive"></ul>
+    <label id="voiceName">Your name <input id="voiceYou" type="text" maxlength="14" autocomplete="nickname" spellcheck="false" placeholder="Driver"></label>
   </div>
   <div class="mirror-frame" id="mirrorFrame" hidden aria-hidden="true"></div>
   <div class="hud" id="hud" hidden>

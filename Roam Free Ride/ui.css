@@ -176,6 +176,25 @@ body.menu-open .loader .logo{visibility:hidden}
 .hud-tools svg{display:block;width:100%;height:100%}
 #hudSound .cross,#hudSound[aria-pressed="false"] .waves{display:none}#hudSound[aria-pressed="false"] .cross{display:inline}
 html.input-touch .hud-tools{display:none}
+/* the private drive's microphone and speaker: over the loading screen and the road, under the menu */
+.voice{position:absolute;z-index:6;left:max(var(--gut),env(safe-area-inset-left));top:max(24cqh,86px);max-width:min(46cqw,340px);color:#fff;font-weight:600;text-shadow:0 1px 6px rgba(0,0,0,.8);pointer-events:none}
+.v-row{display:flex;gap:8px;align-items:center}
+.v-row[hidden],.voice [hidden]{display:none}
+.voice button,.voice input{pointer-events:auto}
+.voice button{height:44px;border:1px solid rgba(255,255,255,.4);border-radius:3px;background:rgba(6,10,22,.45);color:#fff;cursor:pointer}
+#voiceMic,#voiceSpeaker{width:44px;padding:9px}
+.voice button:hover{border-color:var(--amber)}.voice button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.voice button svg{display:block;width:100%;height:100%}
+.voice button[aria-pressed="true"]{border-color:var(--amber);color:var(--amber)}.voice button[aria-pressed="true"] .cross{display:none}
+.voice button.talks{background:var(--amber);color:var(--on-amber)}
+.voice p{margin:.5em 0 0;font-size:clamp(12px,1.9cqh,16px);line-height:1.35}.voice p:empty{display:none}
+.voice ul{list-style:none;margin:.5em 0 0;padding:0;font-size:clamp(12px,1.9cqh,16px);line-height:1.6}
+.voice li::before{content:"";display:inline-block;width:.6em;height:.6em;margin-right:.6em;border:1.5px solid rgba(255,255,255,.6);border-radius:50%}
+.voice li.mic::before{border-color:var(--amber)}.voice li.talks{color:var(--amber)}.voice li.talks::before{background:var(--amber)}
+.voice label{display:flex;align-items:center;gap:.7em;margin-top:.7em;font-size:clamp(12px,1.9cqh,16px)}
+.voice input{width:9.5em;min-height:38px;padding:0 .7em;border:1px solid rgba(255,255,255,.45);border-radius:3px;background:rgba(6,10,22,.55);color:#fff;font:inherit;font-size:16px}
+html.input-touch .voice{left:max(16px,env(safe-area-inset-left));top:max(21cqh,70px)}
+body.photo .voice,body.no-hud .voice{display:none}
 .stage .hud-map{position:absolute;left:max(var(--gut),env(safe-area-inset-left));top:auto;right:auto;bottom:max(4.6cqh,env(safe-area-inset-bottom));width:clamp(110px,23cqh,220px);height:auto;aspect-ratio:1;border-radius:50%}
 .hud-dash{position:absolute;right:max(var(--gut),env(safe-area-inset-right));bottom:max(3.6cqh,env(safe-area-inset-bottom));width:clamp(130px,27cqh,260px);aspect-ratio:1;--d:calc(clamp(130px,27cqh,260px) / 200)}
 .hud-dial{position:absolute;inset:0;width:100%;height:100%}

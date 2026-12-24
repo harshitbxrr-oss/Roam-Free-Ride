@@ -51,7 +51,7 @@ The page needs the internet once to load the Three.js engine from a CDN.
 - **Garage** — every car in daylight, turn and zoom it, open its doors, bonnet and boot, paint it in any of the colours and give it a glossy, metallic or carbon-fibre finish; "Factory" always brings back the original
 - **Driver's gloves** (black, tan or red) hold and turn the wheel in the driver's seat (`gloves.js`), and a **crash camera** circles the wreck until you repair it; both in Settings → View
 - The Garage lists each car's top speed, sprint, **power and weight** (`carfacts.js`)
-- **Time trial**, alone or with one rival beside you, **road race** against the other cars, and **private drive** — share a code and drive the same road with friends (`race.js`, `net.js`)
+- **Time trial**, alone or with one rival beside you, **road race** against the other cars, and **private drive** — share a link, join while the game is still loading, talk to each other and drive or race on the same road (`race.js`, `net.js`, `voice.js`)
 - **Route map** with the height of the road, tunnels and ten scenic places to start from, a saved drive, and photo mode with lens and focus
 - Golden and blue hour, light shafts, height fog, soft shadows, wet reflections, moving water and glowing lamps (`effects.js`), scaled to the picture quality you choose
 - Nothing stands on the road: animals and scenery stay behind the barriers. On every map 100 animals roam behind the barriers where the driver can see them: the whitetail deer and foxes, or your own animals if you add them in `models/my-animals`

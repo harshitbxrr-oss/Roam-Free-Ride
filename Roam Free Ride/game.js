@@ -61,6 +61,7 @@ import { makePreviews, packPreview } from "./preview.js";
 import { blackTyres, FINISHES, BARE_FIBRE, isFinish, finishCopy, finishShader } from "./finish.js";
 import { createRace, place } from "./race.js";
 import { createNet, cleanName, cleanCode } from "./net.js";
+import { createVoice } from "./voice.js";
 import { cutDoors, cutLids, joinToLid, rigOpenings, moveOpenings, hangMirrors, rigLamps, setLamps, lampSpot, mirrorPatches, screenPanels, rigWipers, moveWipers } from "./parts.js";
 import { createMenu } from "./menu.js";
 import { createDial, createMap } from "./hud.js";
@@ -3854,7 +3855,7 @@ function tone(f, t, len, vol, type) {
 }
 function updateMusic() {
   if (!music.ctx) return;
-  music.out.gain.setTargetAtTime(music.on && !sound.muted && !state.paused ? 0.05 * settings.musicVol : 0, music.ctx.currentTime, 0.4);
+  music.out.gain.setTargetAtTime(music.on && !sound.muted && !state.paused ? 0.05 * musicVol() : 0, music.ctx.currentTime, 0.4);
   while (music.next < music.ctx.currentTime + 1) {
     const t = music.next, T = TRACKS[settings.track] || TRACKS.evening, ch = T.chords[music.step % 4];
     for (const n of ch) tone(hz(n - 12), t, T.len + 0.5, 0.16, "triangle");
@@ -4710,15 +4711,15 @@ function updateSound() {
   for (const o of sound.osc) o.frequency.setTargetAtTime(freq, t, cut ? 0.02 : 0.05);
   sound.filter.frequency.setTargetAtTime(350 + rev * 1900 + (state.throttle ? 500 : 0), t, 0.08);
   const vol = sound.muted || state.paused || state.photo || state.wrecked ? 0 : cut ? 0.02 : 0.03 + rev * 0.02 + (state.throttle ? 0.025 : 0);
-  sound.gain.gain.setTargetAtTime(vol * settings.carVol, t, 0.1);
+  sound.gain.gain.setTargetAtTime(vol * carVol(), t, 0.1);
   const quiet = sound.muted || state.paused || state.photo, k = Math.min(1, sp / 70);
   const onRoad = Math.abs(across(state.x, state.z)) < ROAD_W / 2 + 0.8;
-  sound.roar.gain.setTargetAtTime(quiet ? 0 : k * (onRoad ? 0.05 : 0.14) * settings.carVol, t, 0.15);       // gravel and grass are much louder
+  sound.roar.gain.setTargetAtTime(quiet ? 0 : k * (onRoad ? 0.05 : 0.14) * carVol(), t, 0.15);       // gravel and grass are much louder
   sound.roarF.frequency.setTargetAtTime(onRoad ? 260 + k * 200 : 600, t, 0.2);
-  sound.wind.gain.setTargetAtTime(quiet ? 0 : (k * k * 0.06 + wx.wind * wx.cover * 0.012) * settings.carVol, t, 0.2);
-  if (sound.rain) sound.rain.gain.setTargetAtTime(quiet ? 0 : wx.rain * 0.05 * settings.carVol, t, 0.4);
+  sound.wind.gain.setTargetAtTime(quiet ? 0 : (k * k * 0.06 + wx.wind * wx.cover * 0.012) * carVol(), t, 0.2);
+  if (sound.rain) sound.rain.gain.setTargetAtTime(quiet ? 0 : wx.rain * 0.05 * carVol(), t, 0.4);
   const skid = onRoad && sp > 6 && (Math.abs(state.slide) > 0.1 || (keys.has("Space") && sp > 10) || (state.braking && sp > 18));
-  sound.squeal.gain.setTargetAtTime(quiet || !skid ? 0 : 0.05 * settings.carVol, t, 0.06);
+  sound.squeal.gain.setTargetAtTime(quiet || !skid ? 0 : 0.05 * carVol(), t, 0.06);
   if (sound.horn) sound.horn.gain.setTargetAtTime(quiet || !keys.has("KeyG") ? 0 : 0.07, t, 0.02);
   // indicator relay: a soft click on every flash on and off
   const on = blinkOn();
@@ -4934,34 +4935,38 @@ function startRace(o) {
    places heard from it, so it moves smoothly. */
 const friends = new Map();
 const party = Object.assign(createNet({
-  change: () => menu.refresh(),
+  change: () => { menu.refresh(); showVoice(); },
   joined(id, me) {
-    if (me) { onAllRoads(); stopTrial(); race.stop(); startTraffic(); if (id) party.sky = { time: settings.time, weather: "clear" }; sayHi(); party.near = !!id; applyTime(); if (menu.screen() === "friends") menu.refresh(); return; }
+    if (me) { if (id) party.sky = { time: settings.time, weather: "clear" }; sayHi(); party.near = !!id; if (state.running) enterParty(); menu.refresh(); return; }
     party.sendTo(id, hello()); party.sendTo(id, skyNow());
   },
   message(id, m) {
     let f = friends.get(id);
+    if (m.t === "sig") return voice.signal(id, m);
     if (m.t === "hi") {
       const fresh = !f; if (!f) friends.set(id, f = { id, z: 0, x: 0, speed: 0, seen: [] });
-      Object.assign(f, { name: m.name, color: m.color, finish: isFinish(m.finish) ? m.finish : "" });
+      Object.assign(f, { name: m.name, color: m.color, finish: isFinish(m.finish) ? m.finish : "", mic: m.mic, ready: m.ready });
       const spec = CARS.find((c) => c.model === m.car); f.want = spec || null; f.carName = spec?.name || m.carName || "Another car";
-      if (fresh) { flashWarn(f.name + " joined", 2500); if (party.net.role === "guest") sayHi(); }
-      dressFriend(f); menu.refresh(); return;
+      if (fresh) { flashWarn(f.name + " joined", 2500); if (party.net.role === "guest") sayHi(); voice.meet(id); }
+      if (state.running) dressFriend(f); menu.refresh(); showVoice(); return;
     }
     if (m.t === "sky") { party.sky = { time: TIMES[m.time] ? m.time : "golden", weather: WEATHERS[m.weather] ? m.weather : "clear" }; if (state.running) applyTime(); return; }
-    if (m.t === "race") return startRace({ len: m.len, land: m.land, friends: m.grid });
+    if (m.t === "race") { if (state.running && m.grid.includes(party.net.id)) startRace({ len: m.len, land: m.land, friends: m.grid }); return; }      // someone still loading joins the next one
     if (!f) return;
-    if (m.t === "at") { f.seen.push({ at: performance.now(), p: m.p }); if (f.seen.length > 12) f.seen.shift(); if (party.near && id === 0) { party.near = false; goTo(m.p[2] + 14); } }
+    if (m.t === "at") { f.seen.push({ at: performance.now(), p: m.p }); if (f.seen.length > 12) f.seen.shift(); if (party.near && id === 0 && state.running) { party.near = false; goTo(m.p[2] + 14); } }
     if (m.t === "fin") { f.time = m.time; if (menu.screen() === "results") menu.refresh(); else flashWarn(f.name + " finished: " + trialTime(m.time), 2500); }
     if (m.t === "best") flashWarn(`${f.name}: ${m.len / 1000} km in ${trialTime(m.time)}`, 4000);
   },
-  left(id) { const f = friends.get(id); if (!f) return; dropFriend(f); flashWarn(f.name + " left", 2500); menu.refresh(); },
+  left(id) { voice.left(id); const f = friends.get(id); if (!f) return; dropFriend(f); flashWarn(f.name + " left", 2500); menu.refresh(); showVoice(); },
   closed(why) { endParty(); flashWarn(why, 4000); },
 }), { sky: null, near: false });
-const hello = () => { const c = CARS[state.carIdx]; return { t: "hi", name: cleanName(settings.driver) || "Driver", car: c.model, carName: c.name, color: state.color, finish: state.finish }; };
+/** The part of joining that needs the road: at once, or as soon as it is built. */
+function enterParty() { onAllRoads(); stopTrial(); race.stop(); startTraffic(); applyTime(); for (const f of friends.values()) dressFriend(f); sayHi(); }
+const myName = () => cleanName(settings.driver) || "Driver" + (party.net.id ? " " + (party.net.id + 1) : "");
+const hello = () => { const c = CARS[state.carIdx] || CARS[0]; return { t: "hi", name: myName(), mic: voice.mic, ready: state.running, car: c.model, carName: c.name, color: state.color, finish: state.finish }; };
 const sayHi = () => party.send(hello());
 const skyNow = () => ({ t: "sky", time: settings.time, weather: wx.kind });
-function endParty() { const r = race.now(); if (r?.friends) race.stop(); for (const f of friends.values()) dropFriend(f); party.sky = null; party.near = false; if (state.running) { wx.kind = weatherWanted(); applyTime(); startTraffic(); } }
+function endParty() { voice.stop(); const r = race.now(); if (r?.friends) race.stop(); for (const f of friends.values()) dropFriend(f); party.sky = null; party.near = false; if (state.running) { wx.kind = weatherWanted(); applyTime(); startTraffic(); } showVoice(); }
 function dropFriend(f) {
   friends.delete(f.id); if (f.mesh) scene.remove(f.mesh); f.tag?.material.map.dispose(); f.tag?.material.dispose();
   if (f.model && f.model !== CARS[state.carIdx].model && f.model !== CARS[wantCar]?.model) freeTemplate(f.model);
@@ -5023,12 +5028,27 @@ setInterval(() => {
   if (h !== hiSent) { hiSent = h; party.send(JSON.parse(h)); }
   if (party.net.role === "host") { const s = JSON.stringify(skyNow()); if (s !== skySent) { skySent = s; party.send(JSON.parse(s)); } }
 }, 80);
-let partyNext = null;
+let partyNext = false;
+/* Talking: the microphone, the friends' voices and who is speaking, on the screen from the first moment of loading to the end of the drive. */
+const voice = createVoice({ send: (to, m) => party.sendTo(to, m), me: () => party.net.id, change(light) { if (!light) { sayHi(); menu.refresh(); } showVoice(); } });
+const carVol = () => settings.carVol * (voice.talking ? 0.3 : 1), musicVol = () => settings.musicVol * (voice.talking ? 0.35 : 1);      // the car makes room for a voice
+function showVoice() {
+  const n = party.net, on = n.status === "on", box = $("voice"); box.hidden = n.status === "off" && !(partyNext && n.why);
+  document.body.classList.toggle("in-party", !box.hidden); if (box.hidden) return;
+  $("voiceMic").setAttribute("aria-pressed", String(voice.mic)); $("voiceMic").classList.toggle("talks", voice.speaking("me"));
+  $("voiceSpeaker").setAttribute("aria-pressed", String(voice.speaker));
+  $("voiceRow").hidden = $("voiceWho").hidden = !on; $("voiceInvite").hidden = n.role !== "host" || state.running; $("voiceName").hidden = !on || state.running;
+  $("voiceNote").textContent = voice.why || (n.why ? n.why : !on ? (n.role === "host" ? "Opening your private drive…" : "Joining your friend…") : voice.asking ? "Allow the microphone to talk" : voice.held ? (TOUCH ? "Touch the screen to hear your friends" : "Click or press a key to hear your friends") : state.running ? "" : n.role === "host" ? "Code " + n.code + " · friends can join now" : "You're in. The road is still loading, but you can talk.");
+  const rows = [...friends.values()].map((f) => [f.id, f.name + (f.ready ? "" : " · loading"), f.mic]), key = JSON.stringify(rows), ul = $("voiceWho");
+  if (ul.dataset.key !== key) { ul.dataset.key = key; ul.replaceChildren(...rows.map(([id, name, mic]) => { const li = document.createElement("li"); li.dataset.id = id; li.className = mic ? "mic" : ""; li.textContent = name; return li; })); }
+  for (const li of ul.children) li.classList.toggle("talks", voice.speaking(Number(li.dataset.id)));
+}
 /** Opens or joins a private drive; from the welcome screen the road is loaded first. */
 function openParty(code) {
-  if (!state.running) { partyNext = { code }; return play(); }
-  if (code == null) party.host(); else party.join(code);
+  if (code == null) party.host(); else party.join(code);                               // straight away: the road goes on loading meanwhile
+  if (!state.running) { partyNext = true; play(); showVoice(); }
 }
+function leaveParty() { party.leave(); endParty(); if (new URLSearchParams(location.search).has("join")) history.replaceState(null, "", location.pathname + location.hash); }
 const inviteLink = () => location.origin + location.pathname + "?join=" + party.net.code;
 
 /* The picture behind the menus: the car stands in the open part of the screen, beside the panel; in the Garage the camera
@@ -5087,8 +5107,8 @@ const menu = createMenu({
   state, settings, CARS, COLORS: CAR_COLORS, get: getSetting, set: setSetting, canFullScreen: fullScreen.can, fullDetail: FULL_DETAIL, canFullDetail: () => fullHere, carFacts, lastDrive,
   running: () => state.running, distance: () => distText(state.dist), placeName: () => (state.biome >= 0 ? BIOMES[state.biome].name : ""), landHere: () => (state.running ? biomeIndex(state.z) : 0),
   isCarLocked: (m) => !!(state.running && journey?.isCarLocked(m)), isColorLocked: (h) => !!(state.running && journey?.isColorLocked(h)),
-  events: { race, party, friends, trialTime, distText, startRace, openParty, inviteLink, cleanCode, cleanName, leaveParty() { party.leave(); endParty(); }, raceBest: (len, level) => (stored("rfr-races") || {})[len + "-" + level],
-    raceTogether(len, land) { const grid = [0, ...friends.keys()].sort((a, b) => a - b); party.send({ t: "race", len, land, grid }); startRace({ len, land, friends: grid }); },
+  events: { race, party, friends, trialTime, distText, startRace, openParty, inviteLink, cleanCode, cleanName, leaveParty, voice, myName, raceBest: (len, level) => (stored("rfr-races") || {})[len + "-" + level],
+    raceTogether(len, land) { const grid = [0, ...[...friends.values()].filter((f) => f.ready).map((f) => f.id)].sort((a, b) => a - b); party.send({ t: "race", len, land, grid }); startRace({ len, land, friends: grid }); },
     gotoFriend(id) { const f = friends.get(id); if (!f) return; race.stop(); goTo(f.z + 14); setPaused(false); }, endRace() { race.stop(); startTraffic(); setPaused(false); } },
   leave() { if (race.now()?.over) { race.stop(); startTraffic(); }
     if (state.running) { setPaused(false); fullScreen.enter(); } else { menu.close(); playBtn.focus({ preventScroll: true }); } },
@@ -5181,6 +5201,15 @@ $("hudMenuBtn").addEventListener("click", () => { if (state.running && !state.ph
 /** The Settings button over the road: every mode, the cars and all the settings. */
 function openSettings() { if (state.running && !state.paused && !state.photo) setPaused(true, "start"); }
 $("hudSetBtn").addEventListener("click", openSettings);
+$("voiceMic").addEventListener("click", (e) => { voice.setMic(!voice.mic); e.currentTarget.blur(); });
+$("voiceSpeaker").addEventListener("click", (e) => { voice.setSpeaker(!voice.speaker); e.currentTarget.blur(); });
+$("voiceInvite").addEventListener("click", async (e) => {
+  const b = e.currentTarget, url = inviteLink(), say = (t) => { b.textContent = t; setTimeout(() => { b.textContent = "Copy link"; }, 2000); };
+  try { if (navigator.share && TOUCH) await navigator.share({ title: "Roam Free Ride", text: "Join my private drive", url }); else { await navigator.clipboard.writeText(url); say("Copied"); } } catch (x) { if (x?.name !== "AbortError") $("voiceNote").textContent = url; }
+});
+$("voiceYou").value = settings.driver || "";
+$("voiceYou").addEventListener("input", (e) => { settings.driver = cleanName(e.target.value); saveSettings(); });
+$("voiceYou").addEventListener("change", () => sayHi());
 $("hudSound").addEventListener("click", (e) => { setSetting("sound", sound.muted); e.currentTarget.blur(); });
 
 
@@ -5225,6 +5254,8 @@ addEventListener("keydown", (e) => {
   if (e.code === "KeyN") { music.on = !music.on; flashWarn(music.on ? "Music on" : "Music off", 1200); }
   if (e.code === "KeyR") { resetToRoad(); placeCar(0); placeCamera(0, true); }
   if (e.code === "KeyM") setSetting("sound", sound.muted);
+  if (party.net.status === "on" && e.code === "Digit8") voice.setMic(!voice.mic);
+  if (party.net.status === "on" && e.code === "Digit9") voice.setSpeaker(!voice.speaker);
   if (e.code === "KeyF") flipUserCar();
   if (e.code === "KeyP") { setLens(!fxOn); flashWarn(fxOn ? "Camera effects on" : "Camera effects off (faster)", 1500); }
 });
@@ -5370,7 +5401,7 @@ function initTouchControls() {
     dispatchEvent(new KeyboardEvent("keydown", { code: b.dataset.tap }));
   });
 }
-addEventListener("blur", () => { keys.clear(); if (state.running && !state.paused && !state.photo) setPaused(true); });
+addEventListener("blur", () => { keys.clear(); if (!voice.asking && state.running && !state.paused && !state.photo) setPaused(true); });
 
 let last = 0;
 // how far the wind bends each kind of plant, a metre up (m)
@@ -5583,7 +5614,8 @@ async function begin(step) {
     initCritters();                                                      // the animals arrive a little later; the drive doesn't wait for them
     if (trialNext) { startTrial(trialNext); trialNext = 0; }
     if (raceNext) { startRace(raceNext); raceNext = null; }
-    if (partyNext) { setPaused(true); menu.go("events"); menu.go("friends"); openParty(partyNext.code); partyNext = null; }
+    if (party.net.status === "on") enterParty();
+    if (partyNext) { partyNext = false; if (party.net.status !== "on" || party.net.role === "host") { setPaused(true); menu.go("events"); menu.go("friends"); } showVoice(); }      // a guest drives off at once
   });
 }
 
@@ -5610,7 +5642,13 @@ const showShare = () => showProgress(share.files * 60 + share.built * 25);
 /** Lets the screen draw between two steps of the building. */
 const breathe = () => new Promise((go) => { const t = setTimeout(go, 120); requestAnimationFrame(() => setTimeout(() => { clearTimeout(t); go(); }, 0)); });
 const buildStep = (k) => { share.built = Math.max(share.built, k); showShare(); return breathe(); };
-loadModels((done, total) => { share.files = Math.max(share.files, Math.min(1, done / total)); showShare(); })
+/** Opened from a friend's link: joining takes a second or two and goes first, for the loading keeps the device too busy to hear the answer. */
+async function joinFirst() {
+  if (cleanCode(new URLSearchParams(location.search).get("join")).length !== 6) return;
+  const t = performance.now(), free = () => (party.net.status === "on" ? voice.state(0) === "connected" || performance.now() - t > 5000 : party.net.status === "off" || performance.now() - t > 10000);
+  do await new Promise((go) => setTimeout(go, 50)); while (!free());
+}
+joinFirst().then(() => loadModels((done, total) => { share.files = Math.max(share.files, Math.min(1, done / total)); showShare(); }))
   .then(() => PACKED || shrinkTextures().catch((e) => console.warn("Couldn't shrink textures", e)))
   .then(() => { modelsReady = true; share.files = 1; showShare(); if (wantPlay) finishLoading(); })
   .catch((err) => {
@@ -5684,5 +5722,6 @@ playBtn.addEventListener("click", () => {
   if (modelsReady) finishLoading();
 });
 // The game starts after loading, not on the click itself, so the browser may hold the sound back: let it play at the first key or touch.
-const wakeSound = () => { if (sound.ctx && sound.ctx.state === "suspended") sound.ctx.resume(); };
+const wakeSound = () => { voice.wake(); if (sound.ctx && sound.ctx.state === "suspended") sound.ctx.resume(); };
 addEventListener("keydown", wakeSound, true); addEventListener("pointerdown", wakeSound, true);
+{ const code = cleanCode(new URLSearchParams(location.search).get("join")); if (code.length === 6) { openParty(code); addEventListener("pointerup", () => fullScreen.enter(), { once: true }); } }      // opened from a friend's link: joined at once, while everything loads

@@ -21,6 +21,8 @@ const ICON_PATHS = {
   people: '<circle cx="9" cy="8.500" r="3.300"/><path d="M2.500 19.500c.6-4 3-6 6.500-6s5.900 2 6.500 6M15.500 5.500a3.300 3.300 0 0 1 0 6M18 14c2 .8 3.200 2.700 3.500 5.500"/>',
   frame: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><circle cx="12" cy="12" r="3"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
+  mic: '<path d="M12 3.5a2.800 2.800 0 0 1 2.800 2.800v5a2.800 2.800 0 0 1-5.600 0v-5A2.800 2.800 0 0 1 12 3.500z"/><path d="M6.500 11a5.500 5.500 0 0 0 11 0M12 16.500v4M9 20.500h6"/>',
+  voices: '<path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500z"/><path d="M15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/>',
   door: '<path d="M5 20V9l5-5h9v16zM5 11h14M14.5 14.500h2"/>',
 };
 export const icon = (n) => `<svg class="m-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS[n] || ""}</svg>`;
@@ -62,7 +64,7 @@ const TABS = [
     { key: "cabin", label: "Cabin light", options: [["auto", "Automatic"], ["on", "On"], ["off", "Off"]], help: "Automatic: on in the dark while you sit inside or a door is open." },
   ]],
   ["audio", "Audio", [
-    { key: "sound", label: "Sound", options: onOff, help: "All sound on or off. M does the same while you drive." },
+    { key: "sound", label: "Sound", options: onOff, help: "The game's own sound on or off. M does the same while you drive." },
     { key: "carVol", label: "Engine & road", slider: true, help: "Engine, tyres, wind and rain." },
     { key: "musicVol", label: "Music", slider: true, help: "Slow chords, made live. N turns them off while you drive." },
     { key: "track", label: "Track", options: [["evening", "Evening"], ["open", "Open sky"], ["night", "Night road"]], help: "The mood of the music. It changes with the next chord." },
@@ -79,7 +81,7 @@ const TABS = [
 const KEYS = {
   keys: [["W ↑", "Accelerate"], ["S ↓", "Brake, then reverse"], ["A D", "Steer"], ["Space", "Handbrake"], ["C", "Next camera"], ["1–7", "Choose a camera"], ["Drag", "Look around"],
     ["Q E B", "Look left, right, back"], ["O", "Photo mode"], ["T", "Automatic or manual gears"], ["X Z", "Shift up, shift down"], ["L", "Headlights: low, high, off"], [", .", "Indicate left, right"], ["/", "Hazard lights"],
-    ["U I V", "Doors, bonnet, boot (when stopped)"], ["Y", "Wipers"], ["G", "Horn"], ["R", "Back on the road"], ["K", "Repair the car"], ["J", "Open the Atlas (Journey)"], ["M", "All sound on or off"], ["N", "Music on or off"],
+    ["U I V", "Doors, bonnet, boot (when stopped)"], ["Y", "Wipers"], ["G", "Horn"], ["R", "Back on the road"], ["K", "Repair the car"], ["J", "Open the Atlas (Journey)"], ["M", "Game sound on or off"], ["8 9", "Private drive: microphone, friends' voices"], ["N", "Music on or off"],
     ["H", "Hide everything but the road"], ["P", "Camera effects"], ["F", "Turn an added car round"], ["Esc", "Pause"]],
   pad: [["RT", "Accelerate"], ["LT", "Brake, then reverse"], ["Left stick", "Steer"], ["Right stick", "Look around"], ["A ×", "Handbrake"], ["Y △", "Next camera"], ["X □", "Headlights: low, high, off"], ["B ○", "Back on the road"],
     ["LB RB", "Indicate left, right"], ["D-pad ↑ ↓", "Shift up, shift down"], ["D-pad ←", "Repair the car"], ["D-pad →", "Open the Atlas (Journey)"], ["Right stick press", "Horn"], ["Back", "Hide everything but the road"], ["Start", "Pause"]],
@@ -253,8 +255,9 @@ export function createMenu(api) {
         return {
           title: "Private drive", slant: true, keys: [["↑ ↓", "Move"], ["Enter", "Select"], ["Esc", "Back"]],
           html: `<p class="p-code"><small>Code</small><b>${esc(n.code)}</b><button type="button" class="p-copy" data-act="invite">${navigator.share && matchMedia("(pointer: coarse)").matches ? "Share link" : "Copy link"}</button></p>` +
-            `<ol class="e-list"><li class="you"><span class="m-label">${esc(settings.driver || "Driver")}</span><span class="e-car">${esc(CARS[api.chosen()]?.name || "")}</span><span class="m-value">${host ? "Host" : "You"}</span></li>${[...E.friends.values()].map((f) => `<li><span class="m-label">${esc(f.name)}</span><span class="e-car">${esc(f.carName || "")}</span><span class="m-value">${f.id === 0 ? "Host" : ""}</span></li>`).join("")}</ol>` +
+            `<ol class="e-list"><li class="you"><span class="m-label">${esc(E.myName())}</span><span class="e-car">${esc(CARS[api.chosen()]?.name || "")}</span><span class="m-value">${host ? "Host" : "You"}</span></li>${[...E.friends.values()].map((f) => `<li><span class="m-label">${esc(f.name)}</span><span class="e-car">${esc(f.carName || "")}</span><span class="m-value">${f.ready ? (f.id === 0 ? "Host" : "") : "Loading"}</span></li>`).join("")}</ol>` +
             (E.friends.size ? "" : `<p class="m-text">${host ? "Send the link or the code to up to three friends. They appear on your road as they join." : "Waiting for the others…"}</p>`) +
+            goRow({ act: "mic", icon: "mic", label: "Microphone", value: E.voice.asking ? "Asking…" : E.voice.mic ? "On" : "Off", help: E.voice.why || "Talk while you drive. Key 8 does the same on the road." }) + goRow({ act: "voices", icon: "voices", label: "Friends' voices", value: E.voice.speaker ? "On" : "Off", help: "Key 9 does the same on the road." }) +
             (host && E.friends.size ? defs.map(settingRow).join("") + goRow({ act: "together", icon: "flag", label: "Start a race together", help: "Everyone is moved to the grid at the same moment." }) : "") +
             [...E.friends.values()].map((f) => goRow({ act: "gotoFriend", arg: f.id, icon: "pin", label: `Drive to ${f.name}`, value: km(f) == null ? "" : E.distText(km(f)) })).join("") + name +
             goRow({ act: "leaveParty", icon: "close", label: host ? "End the private drive" : "Leave the private drive", help: host ? "Your friends go on alone." : "" }),
@@ -262,7 +265,7 @@ export function createMenu(api) {
       }
       return {
         title: "Private drive", slant: true, keys: [["↑ ↓", "Move"], ["Enter", "Select"], ["Esc", "Back"]],
-        html: `<p class="m-text">Up to four of you on one road, with one sky and no other traffic. Your devices connect to each other directly, so only share a code with people you know: they could see your internet address.</p>` +
+        html: `<p class="m-text">Up to four of you on one road, with one sky and no other traffic, and you can talk as you drive. Your devices connect to each other directly, so only share a code with people you know: they could see your internet address.</p>` +
           (n.why ? `<p class="m-text p-why" role="alert">${esc(n.why)}</p>` : "") + name + goRow({ act: "host", icon: "people", label: "Host a private drive", help: "You get a code to send to your friends." }) +
           `<form class="m-row m-field" id="pJoin"><label class="m-label" for="pCode">Friend's code</label><input id="pCode" data-nav type="text" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABC234" value="${esc(joinCode)}"><button type="submit" class="p-copy">Join</button></form>` + backRow(),
         first: joinCode ? "#pCode" : '[data-act="host"]',
@@ -364,7 +367,7 @@ export function createMenu(api) {
     savePlace: () => { api.savePlace(); refresh(); help.textContent = "Saved. Find it as Saved drive in the menu."; }, gotoSaved: () => api.gotoSaved(),
     oneLand: () => { api.setRoute(settings.route === "all" ? String(api.landHere()) : "all"); refresh(); }, land: (i) => api.startAt(Number(i)), scenicStart: (i) => api.startScenic(Number(i)), trial: () => api.startTrial(trialLen),
     race: () => api.events.startRace({ len: settings.raceLen, land: settings.raceLand }), endRace: () => api.events.endRace(), together: () => api.events.raceTogether(settings.raceLen, api.landHere()),
-    host: () => api.events.openParty(), leaveParty: () => { api.events.leaveParty(); joinCode = ""; draw(true); }, gotoFriend: (id) => api.events.gotoFriend(Number(id)),
+    mic: () => api.events.voice.setMic(!api.events.voice.mic), voices: () => api.events.voice.setSpeaker(!api.events.voice.speaker), host: () => api.events.openParty(), leaveParty: () => { api.events.leaveParty(); joinCode = ""; draw(true); }, gotoFriend: (id) => api.events.gotoFriend(Number(id)),
     invite: async () => {
       const url = api.events.inviteLink(), coarse = matchMedia("(pointer: coarse)").matches;
       try { if (navigator.share && coarse) await navigator.share({ title: "Roam Free Ride", text: "Join my private drive", url }); else { await navigator.clipboard.writeText(url); help.textContent = "Link copied. Send it to your friends."; } } catch { help.textContent = "Send this link: " + url; }
@@ -437,6 +440,5 @@ export function createMenu(api) {
   }
   addEventListener("keydown", (e) => { if (!box.hidden && (e.target?.type === "text" || (!e.ctrlKey && !e.metaKey && !e.altKey))) key(e); }, true);
 
-  if (joinCode) queueMicrotask(() => { open("events"); go("friends"); });              // opened from a friend's link
   return { open, go, close, back, refresh, picked, status, screen: () => (box.hidden ? null : now()), isOpen: () => !box.hidden, showroom: () => !box.hidden && ["garage", "customise"].includes(now()), press: (code) => key({ code, preventDefault() {}, stopImmediatePropagation() {} }), panelShare: () => panel.offsetWidth / box.offsetWidth };
 }

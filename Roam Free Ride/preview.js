@@ -60,9 +60,9 @@ export function makePreviews({ stage, shadow, photos }) {
   all.place = (x, y, high) => { if (all.photo) box.style.cssText = `left:${x.toFixed(1)}px;top:${y.toFixed(1)}px;height:${high.toFixed(1)}px;width:${(high * all.photo.wide).toFixed(1)}px`; };
   /** Has the graphics chip make this surface's program beforehand, so the first click is as quick as the rest. */
   all.warm = (env, compile) => { if (all.warmed || !env) return; all.warmed = true; all.paint(null, "", env); const g = new THREE.BufferGeometry(); for (const k of ["position", "normal", "color", "look"]) g.setAttribute(k, new THREE.BufferAttribute(new Float32Array(9), 3)); if (!all.now) mesh.geometry = g; compile(root); };
-  /** Fetches the small cars one after another while nothing else is going on, nearest first. */
-  all.ahead = async (models) => {
-    const left = [...models], one = async () => { for (let x; (x = left.shift()); ) { try { if (x.startsWith("own:")) { if (photos.has(x)) await thumb(x); } else await ask(x); } catch { /* asked for again when it is chosen */ } await new Promise((r) => setTimeout(r, 30)); } };
+  /** Fetches the small cars one after another while nothing else is going on, nearest first; they wait while hold() says so. */
+  all.ahead = async (models, hold) => {
+    const left = [...models], one = async () => { for (let x; (x = left.shift()); ) { while (hold?.()) await new Promise((r) => setTimeout(r, 200)); try { if (x.startsWith("own:")) { if (photos.has(x)) await thumb(x); } else await ask(x); } catch { /* asked for again when it is chosen */ } await new Promise((r) => setTimeout(r, 30)); } };
     await Promise.all([one(), one(), one()]);
   };
   all.has = (model) => ready.has(model) || thumbs.has(model);

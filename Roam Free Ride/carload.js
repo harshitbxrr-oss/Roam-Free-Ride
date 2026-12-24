@@ -32,8 +32,8 @@ async function beside(base, spec) {
 }
 /* The quick copy: what carworker.js makes of a car, kept in a file. The same car number for number (nothing is rounded, joined or left out); only the
    seconds of reading the maker's file are saved. The maker's file stays as it is and is still opened when the copy is missing or was made for
-   another description of the car. Make it again after changing the car's line in cars.json, or how mycars.js or carworker.js read a car. */
-const QUICK = 1, same = (spec) => { const { quick, ...rest } = spec; return JSON.stringify([QUICK, rest]); };
+   another description of the car. (QUICK goes up when the way of writing changes; it is in the address too, so no browser keeps an old one.) Make it again after changing the car's line in cars.json, or how mycars.js or carworker.js read a car. */
+const QUICK = 2, same = (spec) => { const { quick, ...rest } = spec; return JSON.stringify([QUICK, rest]); };
 /** Makes the file. With #debug: (await import("./carload.js")).packOwn(folder, spec) */
 export async function packOwn(base, spec) {
   const d = await beside(base, spec), at = new URL(base, location.href).href, parts = []; let n = 0;
@@ -44,23 +44,35 @@ export async function packOwn(base, spec) {
   const file = new Blob([new Uint32Array([head.length]), head, new Uint8Array((4 - (head.length & 3)) & 3), ...parts]);
   return new Response(file.stream().pipeThrough(new CompressionStream("gzip"))).blob();
 }
-async function quick(base, spec) {
-  const r = await fetch(base + spec.quick); if (!r.ok) throw new Error("no quick copy");
+async function quick(base, spec, signal) {
+  for (const t of spec.textures || []) picture(new URL(base + t, location.href).href).catch(() => {});      // its pictures are fetched beside it, not after it
+  const r = await fetch(base + spec.quick + "?" + QUICK, { signal, priority: "high" }); if (!r.ok) throw new Error("no quick copy");
   let b = await r.arrayBuffer(); const two = new Uint8Array(b, 0, 2);
   if (two[0] === 31 && two[1] === 139) b = await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
   const n = new DataView(b).getUint32(0, true), { made, car } = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n))), from = (4 + n + 3) & ~3;
   if (made !== same(spec)) throw new Error("the quick copy is of another description");
-  const types = { Float32Array, Uint32Array, Uint16Array, Uint8Array, Int8Array, Int16Array, Int32Array }, take = (a) => new types[a.type](b, from + a.at, a.n);
-  for (const g of car.geos) { for (const a of Object.values(g.attrs)) a.a = take(a.a); if (g.index) g.index.a = take(g.index.a); }
+  const types = { Float32Array, Uint32Array, Uint16Array, Uint8Array, Int8Array, Int16Array, Int32Array }, take = (a) => (a.by ? undo(a) : new types[a.type](b, from + a.at, a.n));
+  // written as the difference from the number before, first bytes together, then second bytes (tools/quick-car.mjs): back to the very same numbers
+  const undo = (a) => {
+    const w = types[a.type].BYTES_PER_ELEMENT, out = new types[a.type](a.n), u = w === 4 ? new Int32Array(out.buffer) : new Uint16Array(out.buffer), n = a.n / a.by, z = new Uint8Array(b, from + a.at, a.n * w);
+    for (let c = 0; c < a.by; c++) {
+      let last = 0, p = c * w * n;
+      if (w === 4) for (let i = 0, k = c; i < n; i++, k += a.by, p++) { const d = z[p] | (z[p + n] << 8) | (z[p + 2 * n] << 16) | (z[p + 3 * n] << 24); u[k] = last = (last + ((d >>> 1) ^ -(d & 1))) | 0; }
+      else for (let i = 0, k = c; i < n; i++, k += a.by, p++) { const d = z[p] | (z[p + n] << 8); u[k] = last = (last + ((d >>> 1) ^ -(d & 1))) & 65535; }
+    }
+    return out;
+  };
+  let t = performance.now();
+  for (const g of car.geos) { for (const a of Object.values(g.attrs)) a.a = take(a.a); if (g.index) g.index.a = take(g.index.a); if (performance.now() - t > 12) { await new Promise((go) => setTimeout(go)); t = performance.now(); } }
   for (const i of car.imgs) if (i) i.url = new URL(base + i.url, location.href).href;
   return car;
 }
 /** One of your own cars, standing ready for the game. calm: waits until the player is not busy choosing. */
 export async function openOwn(base, spec, gltf, calm) {
   if (spec.quick && !window.RFR_FILES) {
-    let given = false; stops.set(spec.id, () => { given = true; });
-    try { const car = await quick(base, spec); if (!given) { await calm?.(); const m = await unpack(car); tyresOf(m, spec); return m; } }
-    catch (e) { if (/another car/.test(e.message)) throw e; console.warn("The quick copy of this car can't be used:", e); }
+    let given = false; const line = new AbortController(); stops.set(spec.id, () => { given = true; line.abort(); });
+    try { const car = await quick(base, spec, line.signal); if (!given) { await calm?.(); const m = await unpack(car); tyresOf(m, spec); return m; } }
+    catch (e) { if (/another car/.test(e.message)) throw e; if (!given) console.warn("The quick copy of this car can't be used:", e); }
     finally { stops.delete(spec.id); }
     if (given) throw new Error("another car was chosen");
   }

@@ -453,8 +453,11 @@ async function loadLand(z, ahead = 450, onEach, only = () => true) {
 const BIG_TREES = new Set(["conifer", "youngtree", "broadleaf", "bigtree", "log", "sapling"]);
 let treesNear = null;
 let landBusy = false;
+/* A big car just chosen in the Garage has the line to itself: the scenery and the other cars' stand-ins still to come wait until it is here. */
+let bigCar = 0;
+const carFirst = () => bigCar > 0 && menu.showroom();
 async function keepLoading() {
-  if (!PACKED || landBusy || !state.running) return;
+  if (!PACKED || landBusy || !state.running || carFirst()) return;
   const next = landsNear(state.z, 1300).flatMap(landKinds).find((k) => !pieces[k]);
   if (!next) {                                                          // everything is here: now the finest details, nearest landscape first
     if (!mats.grass || !finer.length && !fuller.length) return;
@@ -594,7 +597,7 @@ async function loadModels(onProgress) {
     const mine = await import("./mycars.js"), { openOwn, dropOwn } = await import("./carload.js"), spec = OWN_CARS.get(n);
     ownPaint = mine;
     ownStop = dropOwn;
-    const m = await openOwn(MODEL_DIR + "my-cars/", spec, new GLTFLoader(), async () => { while (wantCar >= 0 && CARS[wantCar].model === n && browsing()) await breathe(); if (wantCar >= 0 && CARS[wantCar].model !== n) throw new Error("another car was chosen"); });
+    let m; bigCar++; try { m = await openOwn(MODEL_DIR + "my-cars/", spec, new GLTFLoader(), async () => { while (wantCar >= 0 && CARS[wantCar].model === n && browsing()) await breathe(); if (wantCar >= 0 && CARS[wantCar].model !== n) throw new Error("another car was chosen"); }); } finally { bigCar--; }
     m.traverse((o) => { if (o.isMesh) for (const k of ["map", "normalMap", "bumpMap"]) if (o.material[k]) o.material[k].anisotropy = 16; });
     m.userData.user = true; m.userData.rigged = m.children[0].userData.rigged;
     templates[n] = m;
@@ -4962,7 +4965,7 @@ const browsing = () => { const t = performance.now(); return menu.showroom() && 
 function lookAhead() {
   if (garage.ahead) return; garage.ahead = true; startPreviews();
   const n = CARS.length, at = state.carIdx, order = CARS.map((c, i) => [Math.min((i - at + n) % n, (at - i + n) % n), c]).sort((x, y) => x[0] - y[0]).map(([, c]) => c.model);
-  garage.photos.then(() => previews.ahead(order));
+  garage.photos.then(() => previews.ahead(order, carFirst));
 }
 const chosenCar = () => (wantCar >= 0 ? wantCar : state.carIdx);
 function chooseCar(idx) {

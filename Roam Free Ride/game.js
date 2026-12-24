@@ -4968,7 +4968,8 @@ const chosenCar = () => (wantCar >= 0 ? wantCar : state.carIdx);
 function chooseCar(idx) {
   if (wantCar >= 0 && idx !== wantCar) ownStop?.(OWN_CARS.get(CARS[wantCar].model)?.id);
   wantCar = idx; clicked = performance.now();
-  if (menu.showroom()) { const p = startPreviews(); p.paint(state.color || CARS[idx].color || null, state.finish, car?.userData.liveReflections || null); p.show(CARS[idx].model, !!CARS[idx].own); garage.spin = 1; if (CARS[idx].own) garage.yaw = 0.72; }
+  if (menu.showroom()) { const p = startPreviews(); p.paint(state.color || CARS[idx].color || null, state.finish, car?.userData.liveReflections || null); p.show(CARS[idx].model, !!CARS[idx].own); if (CARS[idx].own && !PHOTOS.has(CARS[idx].model)) garage.photos.then(() => { if (wantCar === idx && menu.showroom() && PHOTOS.has(CARS[idx].model)) p.show(CARS[idx].model, true); });      // chosen before the list of photographs was here
+    garage.spin = 1; if (CARS[idx].own) garage.yaw = 0.72; }
   menu.picked();
   let failed = "";
   return fetching ||= (async () => {

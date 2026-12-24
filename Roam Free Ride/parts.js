@@ -18,6 +18,110 @@ export function partKind(o) {
 /** Finds the doors, bonnet and boot of a car and hangs each on its hinge. The car's nose points to +z inside its model. */
 /** Some cars are modelled with their doors shut into the body. Each door skin is still a piece of its own in there, so cut it free
     with its glass, mirror, handle and inner trim, as Door_L and Door_R, ready to be hung like any other door. */
+const EDGE = new THREE.MeshStandardMaterial({ name: "Door_seal", color: "#08090a", roughness: 0.8, metalness: 0, side: THREE.DoubleSide });
+/** The outline of a door seen from the side: how high and how low it reaches at each place along the car, and how far out it stands there. */
+function outline(D, tris) {
+  const N = 44, z0 = D.min.z + 0.012, z1 = D.max.z - 0.012, step = (z1 - z0) / N, top = new Float64Array(N + 1).fill(-9), low = new Float64Array(N + 1).fill(9), topX = new Float64Array(N + 1), lowX = new Float64Array(N + 1), seen = Array.from({ length: N + 1 }, () => []);
+  for (const p of tris) {
+    for (let e = 0; e < 3; e++) {
+      const A = p[e], B = p[(e + 1) % 3], lo = Math.min(A[2], B[2]), hi = Math.max(A[2], B[2]); if (hi - lo < 1e-9) continue;
+      for (let i = Math.max(0, Math.ceil((lo - z0) / step)); i <= N && z0 + i * step <= hi; i++) { const q = (z0 + i * step - A[2]) / (B[2] - A[2]), y = A[1] + (B[1] - A[1]) * q, x = A[0] + (B[0] - A[0]) * q; seen[i].push([y, x]); if (y > top[i]) { top[i] = y; topX[i] = x; } if (y < low[i]) { low[i] = y; lowX[i] = x; } }
+    }
+  }
+  for (let i = 1; i <= N; i++) if (top[i] < -8) { top[i] = top[i - 1]; low[i] = low[i - 1]; topX[i] = topX[i - 1]; lowX[i] = lowX[i - 1]; }
+  for (let i = N - 1; i >= 0; i--) if (top[i] < -8) { top[i] = top[i + 1]; low[i] = low[i + 1]; topX[i] = topX[i + 1]; lowX[i] = lowX[i + 1]; }
+  for (const l of seen) l.sort((a, b) => a[0] - b[0]);
+  // how far out the skin stands here: never more than at any place just above or below, so that nothing behind it can come through
+  const skin = (i, y) => { let best = 9, up = null, down = null; for (let k = Math.max(0, i - 1); k <= Math.min(N, i + 1); k++) for (const [Y, x] of seen[k]) { if (Math.abs(Y - y) < 0.035) best = Math.min(best, x); if (k !== i) continue; if (Y <= y) down = x; else if (up === null) up = x; } return Math.min(best, up ?? 9, down ?? 9); };
+  const IN = 0.012;
+  // splits a polygon by a x + b y + c z + d >= 0: the piece inside goes on, the piece outside is kept by the body
+  const split = (poly, h, out) => {
+    const v = poly.map(h); if (v.every((q) => q >= -1e-7)) return poly; if (v.every((q) => q <= 1e-7)) { out.push(poly); return null; }
+    const a = [], b = [];
+    poly.forEach((p, i) => { const j = (i + 1) % poly.length, q = poly[j]; (v[i] >= 0 ? a : b).push(p); if (v[i] >= 0 !== v[j] >= 0) { const k = v[i] / (v[i] - v[j]), m = p.map((e, n) => e + (q[n] - e) * k); a.push(m); b.push(m); } });
+    if (b.length > 2) out.push(b); return a.length > 2 ? a : null;
+  };
+  return {
+    /** true: all of the door; false: all of the body; else the pieces of each. */
+    cut(p, belt, wide, waist, high) {
+      const zs = p.map((q) => q[2]), ys = p.map((q) => q[1]), xs = p.map((q) => q[0]);
+      if (Math.max(...zs) <= z0 || Math.min(...zs) >= z1 || Math.max(...ys) <= D.min.y || Math.min(...ys) >= D.max.y || Math.max(...xs) <= Math.min(wide, waist, high)) return false;
+      const keep = [], go = []; let poly = [[...p[0], 0, 0], [...p[1], 1, 0], [...p[2], 0, 1]];
+      poly = split(poly, (q) => q[2] - z0, keep); if (poly) poly = split(poly, (q) => z1 - q[2], keep);
+      const slope = (high - waist) / Math.max(0.05, D.max.y - belt), lean = (waist - wide) / Math.max(0.05, belt - D.min.y);
+      if (poly) {
+        const i0 = Math.max(0, Math.floor((Math.min(...poly.map((q) => q[2])) - z0) / step + 1e-6)), i1 = Math.min(N - 1, Math.ceil((Math.max(...poly.map((q) => q[2])) - z0) / step - 1e-6) - 1);
+        for (let i = i0; i <= i1 && poly; i++) {
+          const rest = []; let col = i < i1 ? split(poly, (q) => z0 + (i + 1) * step - q[2], rest) : poly; const next = i < i1 ? rest[0] || null : null;
+          if (col) {
+            const at = (T, q) => T[i] + (T[i + 1] - T[i]) * (q[2] - z0 - i * step) / step;
+            col = split(col, (q) => at(top, q) - IN - q[1], keep); if (col) col = split(col, (q) => q[1] - at(low, q) - IN, keep);
+            if (col) { const under = []; let over = split(col, (q) => q[1] - belt, under); if (over) over = split(over, (q) => q[0] - waist - slope * (q[1] - belt), keep); if (over) go.push(over); for (const u of under) { const w = split(u, (q) => q[0] - wide - lean * (q[1] - D.min.y), keep); if (w) go.push(w); } }
+          }
+          poly = next;
+        }
+      }
+      return !go.length ? false : !keep.length && go.length === 1 ? true : { go, keep };
+    },
+    /** A band along the outline, reaching from the skin into the car: the thickness of the door, or the frame it shuts against. */
+    ribbon(side, inset, deep, belt) {
+      const loop = []; for (let i = 0; i <= N; i++) loop.push([topX[i], top[i] - inset, z0 + i * step]); for (let i = N; i >= 0; i--) loop.push([lowX[i], low[i] + inset, z0 + i * step]);
+      const from = (z0 + z1) / 2, P = [], I = []; loop.forEach(([x, y, z], i) => { const e = i === 0 || i === loop.length - 1 ? 1 : i === N || i === N + 1 ? -1 : 0; z += e * (inset - 0.012); const d = y > belt ? deep * 0.6 : deep; P.push(side * (x - 0.004), y, z, side * (x - d), y, z); });
+      // the straight front and back edges follow the skin as it curves in and out: a few points between the two corners
+      const n = loop.length; for (let i = 0; i < n; i++) { const a = i * 2, b = ((i + 1) % n) * 2; I.push(a, a + 1, b, b, a + 1, b + 1); }
+      const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(P, 3)); g.setIndex(I); g.computeVertexNormals(); return new THREE.Mesh(g, EDGE);
+    },
+    /** The inner board of a door below its window: whatever is fixed to the door stands on it. */
+    panel(side, deep, belt) {
+      const P = [], I = [], R = 6; for (let i = 0; i <= N; i++) { const hi = Math.min(belt - 0.02, top[i] - 0.004), lo = low[i] + 0.004, h = Math.max(lo, hi) - lo; for (let j = 0; j <= R; j++) { const y = lo + h * j / R, x = skin(i, y); P.push(side * ((x > 8 ? lowX[i] : x) - (j === 0 ? deep * 0.6 : deep)), y, z0 + i * step); } }
+      for (let i = 0; i < N; i++) for (let j = 0; j < R; j++) { const a = i * (R + 1) + j, b = a + R + 1; I.push(a, b, a + 1, a + 1, b, b + 1); }
+      const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(P, 3)); g.setIndex(I); g.computeVertexNormals(); return new THREE.Mesh(g, EDGE);
+    },
+  };
+}
+const CABIN = new THREE.MeshBasicMaterial({ name: "Cabin_lining", color: "#060607", side: THREE.BackSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -8 });
+const FLANGE = new THREE.MeshStandardMaterial({ name: "Door_seal", color: "#0b0c0e", roughness: 0.8, metalness: 0, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -8 });
+/** The outer skin is drawn only from outside, so from the seats any slit between two pieces of trim showed the road. This gives the skin round the cabin, and each door, a dark inside. */
+export function lineCabin(model) {
+  model.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(model.matrixWorld).invert(), m = new THREE.Matrix4(), v = new THREE.Vector3(), doors = new THREE.Box3(), list = [];
+  const inDoor = (o) => { for (let up = o; up; up = up.parent) if (/^Door_[LR]/.test(up.name)) return true; return false; };
+  model.traverse((o) => { if (o.isMesh && !Array.isArray(o.material) && o.geometry.index && !/Wheel|Rim_|Steering|Aero|Bonnet|Engine|Boot|Lid/i.test(o.name + (o.parent?.name || ""))) list.push(o); });
+  const place = (o, i) => v.fromBufferAttribute(o.geometry.attributes.position, i).applyMatrix4(m);
+  for (const o of list) if (inDoor(o)) { m.multiplyMatrices(inv, o.matrixWorld); const n = o.geometry.attributes.position.count; for (let i = 0; i < n; i += 3) doors.expandByPoint(place(o, i)); }
+  if (doors.isEmpty()) return;
+  for (const name of ["Door_L", "Door_R"]) {                              // doors that came as parts of their own get the same board and edge
+    const door = model.getObjectByName(name); if (!door || door.userData.boarded) continue; let has = false; door.traverse((o) => { if (o.material === EDGE) has = true; }); if (has) continue;
+    const tris = [], D = new THREE.Box3(); let belt = 9;
+    for (const o of list) { let up = o; while (up && up !== door) up = up.parent; if (!up) continue; m.multiplyMatrices(inv, o.matrixWorld); const ix = o.geometry.index;
+      if (/^Glass/.test(o.material.name)) { for (let i = 0; i < ix.count; i++) belt = Math.min(belt, place(o, ix.getX(i)).y); continue; }
+      if (!/^(Paint|Body_Color|Accent|Stripe)/.test(o.material.name)) continue;
+      for (let t = 0; t < ix.count; t += 3) { const p = [0, 1, 2].map((k) => { place(o, ix.getX(t + k)); D.expandByPoint(v); return v.toArray(); }); tris.push(p); } }
+    if (!tris.length || D.max.z - D.min.z < 0.6 || D.max.z - D.min.z > 1.9) continue;
+    const side = D.min.x + D.max.x > 0 ? 1 : -1; for (const p of tris) for (const q of p) q[0] *= side; if (belt > 8) belt = D.max.y - 0.02;
+    const line = outline(D, tris), g = new THREE.Group(); g.add(line.ribbon(side, 0.006, 0.07, belt), line.panel(side, 0.07, belt)); g.name = "Door_board";
+    g.applyMatrix4(new THREE.Matrix4().copy(door.matrixWorld).invert().multiply(model.matrixWorld)); door.add(g);
+  }
+  for (const o of list) {
+    const k = o.material; if (k.transparent || !/^(Paint|Body_Color|Accent|Stripe|Frit|Gap|Seal|Gloss_Black|Carbon|Satin|Tail_Panel)/.test(k.name)) continue;
+    const ix = o.geometry.index, all = inDoor(o), I = []; m.multiplyMatrices(inv, o.matrixWorld);
+    if (all) for (let i = 0; i < ix.count; i++) I.push(ix.getX(i));
+    else for (let t = 0; t < ix.count; t += 3) { place(o, ix.getX(t)); if (v.y > doors.min.y - 0.02 && v.z > doors.min.z - 0.75 && v.z < doors.max.z + 0.95) I.push(ix.getX(t), ix.getX(t + 1), ix.getX(t + 2)); }
+    if (!I.length) continue;
+    const g = new THREE.BufferGeometry(); g.setAttribute("position", o.geometry.attributes.position); g.setIndex(I);
+    // the turned-in edge round the side windows faces the driver: covered with trim, not bright paint
+    if (/^(Paint|Body_Color|Accent|Stripe)/.test(k.name)) {
+      const F = [], a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), sill = doors.min.y + (doors.max.y - doors.min.y) * 0.62;
+      for (let t = 0; t < I.length; t += 3) {
+        a.copy(place(o, I[t])); b.copy(place(o, I[t + 1])); c.copy(place(o, I[t + 2])); const x = (a.x + b.x + c.x) / 3, z = (a.z + b.z + c.z) / 3;
+        if (Math.min(a.y, b.y, c.y) < sill || Math.abs(x) < 0.3 || Math.abs(x) > 0.8 || z < doors.min.z - 0.05 || z > doors.max.z + 0.1) continue;
+        b.sub(a); c.sub(a); b.cross(c).normalize(); if (b.x * Math.sign(x) < -0.3) F.push(I[t], I[t + 1], I[t + 2]);
+      }
+      if (F.length) { const f = new THREE.BufferGeometry(); f.setAttribute("position", o.geometry.attributes.position); f.setAttribute("normal", o.geometry.attributes.normal); f.setIndex(F); const e = new THREE.Mesh(f, FLANGE); e.name = "Lining"; e.userData.badge = true; e.position.copy(o.position); e.quaternion.copy(o.quaternion); e.scale.copy(o.scale); o.parent.add(e); }
+    }
+    const lining = new THREE.Mesh(g, CABIN); lining.name = "Lining"; lining.userData.badge = true; lining.position.copy(o.position); lining.quaternion.copy(o.quaternion); lining.scale.copy(o.scale); o.parent.add(lining);
+  }
+}
 export function cutDoors(model) {
   let has = false; const bodies = [];
   model.traverse((o) => { if (/^Door_/.test(o.name)) has = true; if (o.isMesh && !/Wheel|Rim_|Steering|Aero/i.test(o.name + (o.parent?.name || ""))) bodies.push(o); });
@@ -55,32 +159,48 @@ export function cutDoors(model) {
     for (const f of info) if (f.name === "Glass") for (const b of f.parts.values()) if (inner(b) > 0.3 && b.min.z > D.min.z - 0.05 && b.max.z < D.max.z + 0.05) belt = b.min.y;
     const inBox = (b) => b.min.z > D.min.z - 0.04 && b.max.z < D.max.z + 0.04 && b.min.y > D.min.y - 0.02 && b.max.y < D.max.y + 0.02 && inner(b) > 0.45;
     const wide = outer(D) - 0.2, high = inner(D) - 0.05, door = new THREE.Group(); door.name = side > 0 ? "Door_L" : "Door_R";
+    const tris = []; for (const f of info) if (/^(Paint|Accent|Stripe)/.test(f.name)) for (let t = 0; t < f.ix.count; t += 3) if (f.parts.get(f.root(f.ix.getX(t))) === D) tris.push([0, 1, 2].map((k) => { const i = f.ix.getX(t + k) * 3; return [side * f.at[i], f.at[i + 1], f.at[i + 2]]; }));
+    let atBelt = 9; for (const p of tris) for (const q of p) if (Math.abs(q[1] - belt) < 0.05 && Math.abs(q[2] - (D.min.z + D.max.z) / 2) < 0.4) atBelt = Math.min(atBelt, q[0]); atBelt = Math.min(wide, (atBelt > 8 ? wide : atBelt) - 0.22);      // the door leans in towards its window: its lining does too
+    const line = outline(D, tris), vent = (b) => b.max.z > D.max.z - 0.34 && b.max.z - b.min.z < 0.3 && b.min.y > belt - 0.34 && b.max.y < belt + 0.02 && inner(b) < atBelt + 0.03 && outer(b) < outer(D) - 0.07, rim = (b) => inner(b) > 0.45 && b.max.z - b.min.z > 0.6 && b.min.z < D.max.z && b.max.z > D.min.z, rail = (b) => inner(b) > 0.42 && b.max.z - b.min.z > 0.45 && b.min.z > D.min.z - 0.35 && b.max.z < D.max.z + 0.35 && b.min.y > D.min.y - 0.02 && b.max.y < D.max.y + 0.02;      // (a rail along the door that runs on a little at its ends)
     for (const f of info) {
-      const whole = /^(Paint|Accent|Stripe|Glass|Handle|Mirror|Chrome)/.test(f.name), loose = /^(Skin|Gap|Seal|Piano|Frit|Trim|Speaker|Plastic|Carbon|Dark|Wood|Screen_Edge)/.test(f.name), keep = [], go = [];
+      const whole = /^(Paint|Accent|Stripe|Glass|Handle|Mirror|Chrome)/.test(f.name), loose = /^(Skin|Gap|Seal|Piano|Frit|Trim|Speaker|Plastic|Carbon|Dark|Wood|Screen_Edge)/.test(f.name), keep = [], go = [], extra = [];
       if (!whole && !loose) continue;
+      const shared = new Map();
       for (let t = 0; t < f.ix.count; t += 3) {
         const a = f.ix.getX(t), b = f.ix.getX(t + 1), c = f.ix.getX(t + 2), part = f.parts.get(f.root(a));
-        let mine = part === D || inBox(part);
-        if (!mine && loose) {
-          const x = side * (f.at[a * 3] + f.at[b * 3] + f.at[c * 3]) / 3, y = (f.at[a * 3 + 1] + f.at[b * 3 + 1] + f.at[c * 3 + 1]) / 3, z = (f.at[a * 3 + 2] + f.at[b * 3 + 2] + f.at[c * 3 + 2]) / 3;
-          mine = z > D.min.z + 0.015 && z < D.max.z - 0.015 && y > D.min.y + 0.02 && y < D.max.y - 0.015 && x > (y < belt ? wide : wide + (high - wide) * Math.min(1, (y - belt) / Math.max(0.05, D.max.y - belt)));
+        let mine = part === D || inBox(part) && (!loose || outer(part) > wide) && !vent(part);      // (what stops short of the door belongs to the dashboard)
+        if (!mine && loose && (inner(part) < 0.5 || vent(part)) && /^(Trim|Plastic|Piano|Wood|Carbon|Screen_Edge|Speaker)/.test(f.name)) { keep.push(a, b, c); continue; }
+        if (!mine && (loose || /^Chrome/.test(f.name) && rim(part))) {                                           // a lining that runs on past the door is cut along the door's own outline
+          const parted = line.cut([a, b, c].map((i) => [side * f.at[i * 3], f.at[i * 3 + 1], f.at[i * 3 + 2]]), belt, ...(rail(part) || !loose ? [0.3, 0.3, 0.3] : [wide, atBelt, Math.min(high, atBelt)]));
+          if (parted === false) { keep.push(a, b, c); continue; }
+          if (parted === true) { go.push(a, b, c); continue; }
+          for (const [list, polys] of [[go, parted.go], [keep, parted.keep]]) for (const poly of polys) {
+            const n = poly.map((q) => { const k = a + "," + b + "," + c + "," + q[3].toFixed(4) + "," + q[4].toFixed(4); let i = shared.get(k); if (i === undefined) { i = f.at.length / 3 + extra.length; extra.push([a, b, c, 1 - q[3] - q[4], q[3], q[4]]); shared.set(k, i); } return i; });
+            for (let k = 1; k + 1 < n.length; k++) list.push(n[0], n[k], n[k + 1]);
+          }
+          continue;
         } else if (!mine && /^Mirror/.test(f.name)) { const x = side * f.at[a * 3]; mine = x > 0.5; }             // both mirrors in one piece of the file
         (mine ? go : keep).push(a, b, c);
       }
       if (!go.length) continue;
-      const g = new THREE.BufferGeometry(), used = [...new Set(go)], slot = new Map(used.map((i, n) => [i, n]));      // only its own points, so its size can be measured
-      for (const k in f.o.geometry.attributes) {
-        const from = f.o.geometry.attributes[k], n = from.itemSize, to = new Float32Array(used.length * n);
-        used.forEach((i, j) => { for (let e = 0; e < n; e++) to[j * n + e] = from.getComponent(i, e); });
-        g.setAttribute(k, new THREE.BufferAttribute(to, n));
-      }
-      g.setIndex(go.map((i) => slot.get(i))); const part = new THREE.Mesh(g, f.o.material); part.name = "Door_part_" + f.name; f.o.matrixWorld.decompose(part.position, part.quaternion, part.scale); part.applyMatrix4(inv); door.add(part);
-      if (loose) {                                                    // trim the torn edge flush with the door skin
-        part.updateMatrix(); const p = g.attributes.position, back = part.matrix.clone().invert();
-        for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(part.matrix); v.z = Math.min(D.max.z - 0.012, Math.max(D.min.z + 0.012, v.z)); v.y = Math.min(D.max.y - 0.012, Math.max(D.min.y + 0.012, v.y)); v.applyMatrix4(back); p.setXYZ(i, v.x, v.y, v.z); }
-      }
-      const rest = new THREE.BufferGeometry(); for (const k in f.o.geometry.attributes) rest.setAttribute(k, f.o.geometry.attributes[k]); rest.setIndex(keep); f.o.geometry = rest; f.ix = rest.index;
+      const attrs = f.o.geometry.attributes, first = f.at.length / 3;
+      const value = (from, i, e) => { if (i < first) return from.getComponent(i, e); const x = extra[i - first]; return from.getComponent(x[0], e) * x[3] + from.getComponent(x[1], e) * x[4] + from.getComponent(x[2], e) * x[5]; };
+      const only = (list) => {                                           // only its own points, so its size can be measured
+        const g = new THREE.BufferGeometry(), used = [...new Set(list)], slot = new Map(used.map((i, n) => [i, n]));
+        for (const k in attrs) { const from = attrs[k], n = from.itemSize, to = new Float32Array(used.length * n); used.forEach((i, j) => { for (let e = 0; e < n; e++) to[j * n + e] = value(from, i, e); }); g.setAttribute(k, new THREE.BufferAttribute(to, n)); }
+        g.setIndex(list.map((i) => slot.get(i))); return g;
+      };
+      const g = only(go), part = new THREE.Mesh(g, f.o.material); part.name = "Door_part_" + f.name; f.o.matrixWorld.decompose(part.position, part.quaternion, part.scale); part.applyMatrix4(inv); door.add(part);
+      let rest;
+      if (extra.length) {                                               // (the pieces keep the numbering of the points they came from, for the other door)
+        rest = new THREE.BufferGeometry(); const N = first + extra.length;
+        for (const k in attrs) { const from = attrs[k], n = from.itemSize, to = new Float32Array(N * n); for (let i = 0; i < N; i++) for (let e = 0; e < n; e++) to[i * n + e] = value(from, i, e); rest.setAttribute(k, new THREE.BufferAttribute(to, n)); }
+        const at = new Float32Array(N * 3); at.set(f.at); extra.forEach((x, j) => { for (let e = 0; e < 3; e++) at[(first + j) * 3 + e] = f.at[x[0] * 3 + e] * x[3] + f.at[x[1] * 3 + e] * x[4] + f.at[x[2] * 3 + e] * x[5]; }); f.at = at;
+        const old = f.root, from = extra.map((x) => x[0]); f.root = (i) => old(i < first ? i : from[i - first]);
+      } else { rest = new THREE.BufferGeometry(); for (const k in attrs) rest.setAttribute(k, attrs[k]); }
+      rest.setIndex(keep); f.o.geometry = rest; f.ix = rest.index;
     }
+    { const jamb = line.ribbon(side, -0.006, 0.11, belt); jamb.name = "Jamb"; model.add(jamb); door.add(line.ribbon(side, 0.004, 0.075, belt), line.panel(side, 0.075, belt)); }
     model.add(door); cut++;
   }
   return cut > 0;

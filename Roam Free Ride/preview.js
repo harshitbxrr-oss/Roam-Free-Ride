@@ -1,6 +1,7 @@
 // The car the moment you choose it. Each of the game's own cars has a small stand-in (models/preview, made by packPreview below) that is there at
 // once and turns while the full car is fetched and built out of sight. A car you added yourself is never copied: its photograph stands there instead.
 import * as THREE from "three";
+import { raisePreview } from "./taller.js";
 
 const DIR = "models/preview/", kept = new Map(), ready = new Map(), thumbs = new Map();      // ready, thumbs: what can be shown without waiting for anything
 const pics = new Map(), picture = (model) => { if (!pics.has(model)) { const i = new Image(); i.src = DIR + nameOf(model) + ".webp"; pics.set(model, i); } return pics.get(model); };
@@ -18,7 +19,7 @@ const ask = (model) => {
     if (b[0] === 31 && b[1] === 139) b = new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());
     const n = new DataView(b.buffer).getUint32(0, true), h = JSON.parse(new TextDecoder().decode(b.subarray(4, 4 + n))); let at = 4 + n;
     const take = (T, k) => { at = (at + 3) & ~3; const a = new T(b.buffer, at, k); at += a.byteLength; return a; }, g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.BufferAttribute(take(Uint16Array, h.verts * 3), 3, true)); g.setAttribute("normal", new THREE.BufferAttribute(take(Int8Array, h.verts * 3), 3, true));
+    const at3 = take(Uint16Array, h.verts * 3); raisePreview(model, h, at3); g.setAttribute("position", new THREE.BufferAttribute(at3, 3, true)); g.setAttribute("normal", new THREE.BufferAttribute(take(Int8Array, h.verts * 3), 3, true));
     g.setAttribute("color", new THREE.BufferAttribute(take(Uint8Array, h.verts * 3), 3, true)); g.setAttribute("look", new THREE.BufferAttribute(take(Uint8Array, h.verts * 3), 3, true));
     g.setIndex(new THREE.BufferAttribute(take(Uint32Array, h.corners), 1)); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0.5, 0.5, 0.5), 0.9);
     const p = { ...h, geometry: g }; ready.set(model, p); return p;

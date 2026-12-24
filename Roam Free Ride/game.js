@@ -65,7 +65,9 @@ import { blackTyres, FINISHES, BARE_FIBRE, isFinish, finishCopy, finishShader } 
 import { createRace, place } from "./race.js";
 import { createNet, cleanName, cleanCode } from "./net.js";
 import { createVoice } from "./voice.js";
-import { cutDoors, cutLids, joinToLid, rigOpenings, moveOpenings, hangMirrors, rigLamps, setLamps, lampSpot, mirrorPatches, screenPanels, rigWipers, moveWipers } from "./parts.js";
+import { dressSurfaces } from "./surface.js";
+import { TALL, raiseScreen } from "./taller.js";
+import { cutDoors, lineCabin, cutLids, joinToLid, rigOpenings, moveOpenings, hangMirrors, rigLamps, setLamps, lampSpot, mirrorPatches, screenPanels, rigWipers, moveWipers } from "./parts.js";
 import { createMenu } from "./menu.js";
 import { createDial, createMap } from "./hud.js";
 import { makeHands } from "./gloves.js";
@@ -244,7 +246,7 @@ function rng(seed) { let s = (seed * 2654435761) >>> 0 || 1; return () => ((s = 
    separate wheels, full interiors. Vans, trucks and the bus: mint.gg (CC0, models/cars), each scaled to 1.9 m
    in its file, so they get their real length here. Traffic uses lighter copies (models/cars-real/lite).
    ===================================================================== */
-const MODEL_DIR = "models/", CAR_BUILD = "?v=4";      // raise the number when cars in cars-crafted are built anew: browsers keep a model for days and would show the old one
+const MODEL_DIR = "models/", CAR_BUILD = "?v=6";      // raise the number when cars in cars-crafted are built anew: browsers keep a model for days and would show the old one
 const built = (path) => (path.startsWith("cars-crafted/") ? path + CAR_BUILD : path);
 // Real-world cars (models/cars-brand): personal use only, the makes are trademarks.
 const CAR_FILES = { ferrari: "cars-brand/ferrari-458.glb",
@@ -557,8 +559,11 @@ async function loadModels(onProgress) {
       const g = o.isMesh && !Array.isArray(o.material) && o.material; if (!g || !(g.transmission > 0)) return;
       const t = new THREE.MeshStandardMaterial({ name: g.name, color: "#0c1014", metalness: 0.1, roughness: 0.03, transparent: true, opacity: 0.3, side: g.side, envMapIntensity: g.envMapIntensity }); if (/head|lamp|light/i.test(g.name + o.name)) { t.color.set("#ffffff"); t.opacity = 0.18; } o.material = t;
     });
+    raiseScreen(m, n);
     if (n === "mamba") joinToLid(m, "Engine_Cover", (p) => p.y > 1.015 && p.z < -1.8);      // its wing stands on the engine cover
     if (into === templates && (CUT_DOORS.has(n) || isCrafted(n))) { await breathe(); cutDoors(m); await breathe(); cutLids(m, ENGINE_AT[n]); await breathe(); }      // a frame is drawn between the long steps
+    if (into === templates && n !== "apex" && n !== "ferrari") { lineCabin(m); await breathe(); }
+    if (into === templates) { dressSurfaces(m); await breathe(); }
     into[n] = new THREE.Group().add(m);
     if (n === "ferrari") m.rotation.y = Math.PI;      // this model's nose points the other way
   };
@@ -1426,6 +1431,7 @@ function* carSteps(spec) {
 
   yield;
   const { paint, brakeMats } = ownPaintwork(model, spec);
+  if (!spec.own && !spec.model.startsWith("my:")) dressSurfaces(model);      // (never the cars you added yourself)
   const steeringWheel = rigSteeringWheel(model, spec.own ? OWN_CARS.get(spec.model)?.wheel : null);
   if (steeringWheel && !spec.own) steeringWheel.wheel = fitWheel(steeringWheel, spec.name);      // each car has a wheel of its own (your own cars keep theirs)
   const cluster = steeringWheel ? buildCluster(steeringWheel, model, body) : null;
@@ -1454,7 +1460,7 @@ function* carSteps(spec) {
     else {                                                 // these cars have roofs of many heights: sit as tall as the headlining over this very seat allows, so the road shows over the dash
       eye = new THREE.Vector3(p.x * 0.9, p.y + 0.42, p.z + 0.46);
       const from = body.localToWorld(new THREE.Vector3(p.x * 0.9, p.y + 0.2, p.z + 0.46)), up = new THREE.Vector3(0, 1, 0).transformDirection(body.matrixWorld), roof = new THREE.Raycaster(from, up, 0, 0.6).intersectObject(model, true)[0];
-      if (roof) eye.y = Math.max(p.y + 0.28, Math.min(eye.y, p.y + 0.2 + roof.distance - 0.05));
+      if (roof) eye.y = Math.max(p.y + 0.28, Math.min(eye.y, p.y + 0.2 + roof.distance - 0.05 - (TALL[spec.model]?.[2] || 0) * 0.6));      // where the screen was made taller, most of the new height is for looking out
       const less = p.y + 0.42 - eye.y; if (less < 0.1) eye.z -= less * 2.2;                  // under a low roof the driver sits nearer the screen and looks down over the dash
     }
   }

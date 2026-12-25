@@ -10,17 +10,25 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const TYRE_B = 11, TYRE_C = 1.45;                                  // the tyre curve: grip peaks at about 9 degrees of slip, then falls off a little
 const tyre = (slip) => Math.sin(TYRE_C * Math.atan(TYRE_B * slip));
 
+/** How a car gathers speed: 145 km/h takes the quickest car 30 seconds from a standstill, the calmer ones a few more. The pull fades towards the
+    car's own top speed (most, m/s), which it still reaches. rate: m/s² from a standstill. */
+const FAST = 145 / 3.6;
+export function paceOf(spec) { const most = spec.max * 1.08, to = Math.min(FAST, spec.max * 0.9), secs = 30.5 + clamp(23 - spec.acc, 0, 12) * 0.45; return { most, rate: -most * Math.log(1 - to / most) / secs }; }
+
 /** A car's own numbers, worked out once from its entry in the list of cars. */
 export function bodyOf(spec, wheelbase = 2.65) {
   if (spec.phys) return spec.phys;
   const power = 12.5 * spec.acc, top = spec.max * 1.12;            // watts per kilo; and the speed at which drag eats all of it
   return (spec.phys = {
     mass: spec.mass || Math.round(1500 + (1.6 - spec.turn) * 1100), L: wheelbase, a: wheelbase * 0.53, b: wheelbase * 0.47, h: 0.46, k2: 1.75,
-    power, roll: 0.14, drag: (power / top - 0.14) / (top * top), lift: 0.0013, mu: 1.32 * (0.72 + 0.28 * spec.turn / 1.6), muLong: 1.24, front: 0.38,
+    power, roll: 0.14, drag: (power / top - 0.14) / (top * top), pace: paceOf(spec), lift: 0.0013, mu: 1.32 * (0.72 + 0.28 * spec.turn / 1.6), muLong: 1.24, front: 0.38,
   });
 }
-/** Engine push in m/s² (force per kilo). Power is force times speed, so the push fades as the speed grows; low revs give less. */
-export const enginePush = (b, u, rpm, share) => share * Math.min(16, b.power * (0.8 + 0.2 * clamp((rpm - 1500) / 5000, 0, 1)) / Math.max(u, 5));
+/** What the road takes from the car at this speed, m/s²: air, rolling, the hill it climbs (less downhill), soft ground and water. */
+export const roadLoad = (b, u, w) => b.roll + b.drag * u * u + (w ? G * (w.slope || 0) + (w.onRoad ? 0 : 1.1 + u * 0.03 + (w.soft || 0) * (4 + 1.2 * Math.min(u, 5))) : 0);
+/** Engine push in m/s² (force per kilo): enough to carry what the road takes, so that no hill stops the car, and the car's own steady pull on top of it.
+    Never more than its power gives: power is force times speed, so that fades as the speed grows; low revs give less. */
+export const enginePush = (b, u, rpm, share, w) => share * clamp(b.pace.rate * Math.max(0, 1 - u / b.pace.most) + roadLoad(b, u, w), 0, Math.min(16, b.power * (0.8 + 0.2 * clamp((rpm - 1500) / 5000, 0, 1)) / Math.max(u, 5)));
 
 export const noseOf = (s) => s.yaw + s.slide;
 /** The velocity over the ground, [x, z]. */
@@ -49,7 +57,7 @@ export function drive(s, b, i, w, dt) {
     let ff = 0, fr = 0;
     if (i.push) {
       let pf = i.push * b.front, pr = i.push * (1 - b.front); const room = i.sport ? 1.15 : 1 - 0.35 * Math.min(1, Math.abs(i.steer) * sp / 12);      // Tour: the electronics hold a little back in bends
-      const maxF = muL * Nf, maxR = muL * Nr;
+      const maxF = muL * Nf * (w.pull || 1), maxR = muL * Nr * (w.pull || 1);      // pull: stones and water loosen the car sideways and under braking, but never hold the engine back
       if (Math.abs(pf) > maxF) { pr += Math.sign(pf) * (Math.abs(pf) - maxF); pf = Math.sign(pf) * maxF; }        // what one axle cannot use goes to the other
       if (Math.abs(pr) > maxR * room) { spun = Math.max(spun, Math.abs(pr) / maxR - room); pr = Math.sign(pr) * maxR * Math.min(room, 1); }
       ff += pf; fr += pr;

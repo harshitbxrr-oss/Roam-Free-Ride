@@ -203,18 +203,23 @@ export function createMenu(api) {
       };
     },
     route() {
-      const R = api.route(), one = settings.route !== "all", W = 600, H = 120, pts = R.heights, lo = Math.min(...pts), hi = Math.max(...pts), Y = (y) => H - 40 - ((y - lo) / (hi - lo)) * (H - 58);
+      const R = api.route(), M = api.maps(), one = /^\d+$/.test(settings.route), W = 600, H = 120, pts = R.heights, lo = Math.min(...pts), hi = Math.max(...pts), Y = (y) => H - 40 - ((y - lo) / (hi - lo)) * (H - 58);
       const line = pts.map((y, i) => `${((i / (pts.length - 1)) * W).toFixed(1)},${Y(y).toFixed(1)}`).join(" ");
       const here = Math.min(1, R.at), hx = here * W, hy = Y(pts[Math.round(here * (pts.length - 1))]), saved = api.savedPlace();
       return {
         title: "The route", slant: true, keys: [["↑ ↓", "Move"], ["Enter", "Start there"], ["Esc", "Back"]],
         html: `<p class="g-kind">Ten landscapes / ${R.length}</p>
           <svg class="r-graph" viewBox="0 0 ${W} ${H}" role="img" aria-label="How the road rises and falls along the route"><defs><linearGradient id="rFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6a62a" stop-opacity=".72"/><stop offset="1" stop-color="#b8701a" stop-opacity=".5"/></linearGradient></defs><path class="r-line" d="M0 ${H - 80}H${W}M0 ${H - 56}H${W}"/><polygon points="0,${H - 22} ${line} ${W},${H - 22}"/><polyline points="${line}"/>${R.tunnels.map((f) => `<path class="r-tunnel" d="M${((f - 0.0052) * W).toFixed(1)} ${H - 27}h6.2"/>`).join("")}${R.places.map((p) => `<circle class="r-dot" cx="${(p.f * W).toFixed(1)}" cy="${Y(pts[Math.round(p.f * (pts.length - 1))]).toFixed(1)}" r="3.4"/>`).join("")}${[0, 1, 2, 3, 4, 5].map((k) => `<text x="${(k / 5) * W}" y="${H - 4}" text-anchor="${k === 0 ? "start" : k === 5 ? "end" : "middle"}">${R.mark(k / 5)}</text>`).join("")}${api.running() && !one ? `<circle class="r-you" cx="${hx.toFixed(1)}" cy="${hy.toFixed(1)}" r="7"/>` : ""}</svg>` +
-          [saved && { act: "gotoSaved", icon: "pin", label: "Saved drive", value: saved.text, help: saved.place }, { act: "go", arg: "scenic", icon: "frame", label: "Scenic starts", more: true, help: "Ten places worth stopping for." }, api.running() && { act: "savePlace", icon: "save", label: "Save this place", help: "Keeps one place to come back to, with the distance you have driven." }].filter(Boolean).map(goRow).join("") +
+          [saved && { act: "gotoSaved", icon: "pin", label: "Saved drive", value: saved.text, help: saved.place }, { act: "go", arg: "scenic", icon: "frame", label: "Scenic starts", more: true, help: "Ten places worth stopping for." }, { act: "go", arg: "india", icon: "route", label: "Journey through India", more: true, value: M.on === "india" ? "Here" : "", help: "Hill roads, water crossings and twelve places from Ladakh to the southern coast." }, { act: "land", arg: M.valley, icon: "route", label: "Valley of Flowers", value: M.on === "valley" ? "Here" : "", help: "A straight road between a mountain and a river valley full of flowers." }, api.running() && { act: "savePlace", icon: "save", label: "Save this place", help: "Keeps one place to come back to, with the distance you have driven." }].filter(Boolean).map(goRow).join("") +
           `<button type="button" class="m-row" role="switch" aria-checked="${one}" data-nav data-act="oneLand" data-help="On: the landscape you choose goes on for ever. Off: the road runs through all ten in turn."><span class="m-label">Stay in one landscape</span><span class="m-switch" aria-hidden="true"></span></button>` +
           R.places.map((p, i) => goRow({ act: "land", arg: i, num: String(i + 1).padStart(2, "0"), label: p.name, value: one ? (settings.route === String(i) ? "Here" : "") : p.text, help: "Starts a new drive there." })).join(""),
         help: "Choose a landscape to start a new drive there.",
       };
+    },
+    india() {
+      const M = api.maps();
+      return { title: "Journey through India", slant: true, keys: [["↑ ↓", "Move"], ["Enter", "Start there"], ["Esc", "Back"]],
+        html: `<p class="g-kind">Twelve places / ${M.length}</p>` + M.india.map((p, k) => goRow({ act: "land", arg: p.i, num: String(k + 1).padStart(2, "0"), label: p.name, value: M.here === p.i ? "Here" : "", help: p.tag.toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase()) })).join(""), help: "Choose where to begin. The road runs on into the next place." };
     },
     scenic() {
       return { title: "Scenic starts", slant: true, keys: [["↑ ↓", "Move"], ["Enter", "Start there"], ["Esc", "Back"]],

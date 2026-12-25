@@ -7,17 +7,20 @@ function go(spec, w = road, secs = 60, i0 = {}, s = fresh()) {
   const b = bodyOf(spec); let g = 0, cut = 0; const t = {}; let time = 0; const dt = 1 / 60;
   for (; time < secs; time += dt) {
     const top = spec.max * TOP[g]; let push = 0;
-    if (!i0.brake) { if (s.speed > top * 0.9 && g < 6) { g++; cut = 0.12; } cut -= dt; push = enginePush(b, s.speed, 900 + 7600 * s.speed / (spec.max * TOP[g]), cut > 0 ? 0.25 : s.speed > spec.max * 1.006 ? 0 : 1); }
+    if (!i0.brake) { if (s.speed > top * 0.9 && g < 6) { g++; cut = 0.12; } cut -= dt; push = enginePush(b, s.speed, 900 + 7600 * s.speed / (spec.max * TOP[g]), cut > 0 ? 0.25 : s.speed > spec.max * 1.006 ? 0 : 1, w); }
     drive(s, b, { gas: 1, brake: 0, steer: 0, push, ...i0 }, w, dt);
-    for (const v of [27.78, 55.56]) if (!t[v] && s.speed >= v) t[v] = time;
+    for (const v of [27.78, 145 / 3.6, 55.56]) if (!t[v] && s.speed >= v) t[v] = time;
     if (i0.brake && s.speed <= 0.01) break;
   }
   return { s, t, time };
 }
 const old = (spec) => { let v = 0, t = 0, g = 0, c = 0; const P = [0.62, 0.56, 0.5, 0.47, 0.45, 0.43, 0.42], o = {}; while (t < 90) { if (v > spec.max * TOP[g] * 0.85 && g < 6) { g++; c = 0.18; } c -= 1 / 60; v += (spec.acc * (c > 0 ? 0.1 : P[g]) * (1 - v / (spec.max * 1.05)) - 0.175 - v * 0.002) / 60; t += 1 / 60; for (const k of [27.78, 55.56]) if (!o[k] && v >= k) o[k] = t; } return { ...o, v }; };
 for (const [n, max, acc, turn] of [["Viper", 78, 19, 1.8], ["Titan", 74, 16, 1.3], ["Apex", 92, 23, 1.7], ["Python", 76, 19, 1.4]]) {
-  const spec = { max, acc, turn }, r = go(spec), o = old(spec);
-  ok(n + " is at least as quick as before", r.t[27.78] <= o[27.78] + 0.15 && r.t[55.56] <= o[55.56] && r.s.speed >= o.v - 0.6, `0-100 ${r.t[27.78].toFixed(2)} s (was ${o[27.78].toFixed(2)}), 0-200 ${r.t[55.56].toFixed(2)} (was ${o[55.56].toFixed(2)}), top ${(r.s.speed * 3.6).toFixed(0)} (was ${(o.v * 3.6).toFixed(0)})`);
+  const spec = { max, acc, turn }, r = go(spec, road, 400), o = old(spec), quick = r.t[145 / 3.6];
+  ok(n + " takes 30 seconds or a little more to 145 km/h", quick >= 30 && quick < 37, `0-100 ${r.t[27.78].toFixed(1)} s, 0-145 ${quick.toFixed(1)} s, 0-200 ${r.t[55.56].toFixed(1)} s`);
+  ok("  ...and still reaches its own top speed", r.s.speed >= o.v - 0.6 && r.s.speed >= max * 0.99, `${(r.s.speed * 3.6).toFixed(0)} km/h (was ${(o.v * 3.6).toFixed(0)})`);
+  const hill = go(spec, { ...road, slope: 0.12 }, 60), down = go(spec, { ...road, slope: -0.06 }, 60), soft = go(spec, { ...road, onRoad: false, grip: 0.8 }, 60), wet = go(spec, { ...road, onRoad: false, soft: 1 }, 20);
+  ok("  ...climbs a steep hill, and is no quicker downhill", hill.t[145 / 3.6] < 45 && down.t[145 / 3.6] >= 29.5 && soft.s.speed > 20 && wet.s.speed > 1.5, `uphill ${hill.t[145 / 3.6]?.toFixed(1)} s, downhill ${down.t[145 / 3.6]?.toFixed(1)} s, grass ${(soft.s.speed * 3.6).toFixed(0)} km/h, water ${(wet.s.speed * 3.6).toFixed(0)} km/h`);
 }
 const V = { max: 78, acc: 19, turn: 1.8 }, stop = (w) => -go(V, w, 30, { brake: 1 }, fresh({ speed: 27.78 })).s.z;
 const dry = stop(road), rain = stop({ ...road, grip: 0.78, wet: 1 }), snow = stop({ ...road, grip: 0.58 });

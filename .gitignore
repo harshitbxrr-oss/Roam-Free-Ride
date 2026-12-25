@@ -32,12 +32,17 @@
 !/Roam Free Ride/lights.js
 !/Roam Free Ride/menu.js
 !/Roam Free Ride/hud.js
+!/Roam Free Ride/lands.js
 !/Roam Free Ride/finish.js
 !/Roam Free Ride/race.js
 !/Roam Free Ride/net.js
 !/Roam Free Ride/voice.js
 !/Roam Free Ride/effects.js
 !/Roam Free Ride/weather.js
+!/Roam Free Ride/water.js
+!/Roam Free Ride/bridges.js
+!/Roam Free Ride/ripples.js
+!/Roam Free Ride/rocks.js
 !/Roam Free Ride/mountains.js
 !/Roam Free Ride/preview.js
 !/Roam Free Ride/scenery.js
@@ -71,6 +76,7 @@
 /Roam Free Ride/models/*
 !/Roam Free Ride/models/CREDITS.txt
 !/Roam Free Ride/models/wild/
+!/Roam Free Ride/models/lands/
 !/Roam Free Ride/models/tunnels/
 !/Roam Free Ride/models/Textures/
 !/Roam Free Ride/models/sky/
@@ -140,3 +146,4 @@
 !/Roam Free Ride/models/polyhaven/painted_wooden_bench/
 
 !/vercel.json
+__pycache__/

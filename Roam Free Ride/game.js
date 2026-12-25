@@ -76,9 +76,13 @@ import { powerAndWeight } from "./carfacts.js";
 import { hold, parts, WHEELS, bang, crunch, flapping, flatSpots, harm, pace, pull, showHarm, sit, strike, towards, weaken, whole } from "./damage.js";
 import { createSongs } from "./music.js";
 import { HOMES, HOMES_OF, Wild } from "./wild.js";
+import { FLOWER_SET, LANDS, Lands, MORE, PLACES, dress, layOut, live, makeWay } from "./lands.js";
+import { sail } from "./bridges.js";
+import { ripple, touch } from "./ripples.js";
+import { FALL_W, buildFall, carSplash, footOf, sheet, stoneUnder, wander, waterLook } from "./water.js";
 import { CAR as WXCAR, LAND as WXLAND, makeScreen, sheltered, weatherCar } from "./weathered.js";
 import { flowTunnels, tunnelLook, TUNNEL_NAMES } from "./tunnels.js";
-import { bodyOf, drive, enginePush, fall, hitCar, hitWall, noseOf, setVelocity, springs, tumble, velocityOf } from "./physics.js";
+import { bodyOf, drive, enginePush, fall, hitCar, hitWall, noseOf, paceOf, roadLoad, setVelocity, springs, tumble, velocityOf } from "./physics.js";
 import { again, canUnpack, pause, askFor, fuller, readModel, readFine, readTexture, readSky, readCards, cardMaterials, forest, Crowd } from "./scenery.js";
 import { thin } from "./shapes.js";
 
@@ -131,7 +135,7 @@ const BIOME_DEFAULT = { hill: 1, lakeL: 0, seaL: 0, seaR: 0, canyon: 0, sandy: 0
   grassHSL: [0.15, 0.35, 0.45], tint: [1, 1, 1], treeTint: [1, 1, 1], rockTint: [1, 1, 1], leafTint: [1, 1, 1], shoulder: [1, 1, 1],
   trees: 150, rock: 26, boulder: 4, log: 0, bush: 20, fern: 20, sapling: 2, conifer: 1, youngtree: 1, broadleaf: 1, coastrock: 0, cliff: 0, canyonCliff: 0, fog: 1,
   flowers: 600, waterfall: 0, peaks: 0, farms: 0, fountain: 0,
-  mtnTrees: 0, deserttree: 0, bigtree: 0, palm: 0, stump: 0, wildflower: 0, shrub2: 0, moss: 0, succulent: 0, rockface: 0, foxes: 0, light: [1, 1, 1], exposure: 1, water: [1, 1, 1] };
+  mtnTrees: 0, deserttree: 0, bigtree: 0, palm: 0, stump: 0, wildflower: 0, shrub2: 0, moss: 0, succulent: 0, rockface: 0, foxes: 0, light: [1, 1, 1], exposure: 1, water: [1, 1, 1], ...MORE };
 // Flower colours for each landscape (picked at random per flower)
 const FLOWERS = {
   meadow: ["#f5f1e6", "#f2d14b", "#e8743b", "#d94f70", "#8e6bd8", "#5aa0e0"], white: ["#f4f2ea", "#e8e4f0", "#f2d14b"],
@@ -158,21 +162,43 @@ const BIOMES = [
   { name: "Island Causeway", tag: "WATER ALL ROUND", mtnTrees: 60, forest: { palm: 3, broadleaf: 1 }, palm: 5, succulent: 8, wildflower: 6, light: [1.0, 1.05, 1.1], exposure: 1.06, water: [1.3, 2.3, 2.0], flowers: 700, flowerSet: "tropic", hill: 0.4, seaL: 1, seaR: 1, sandy: 0.5, grassN: 0.5, tint: [1.08, 1.04, 0.9],
     trees: 30, rock: 30, boulder: 8, bush: 10, fern: 0, sapling: 0, conifer: 0, youngtree: 0, broadleaf: 4, coastrock: 6, fog: 0.9 },
 ];
+/* Two more maps (lands.js): the journey through India, and the Valley of Flowers. Their landscapes stand behind the ten in the list. */
+const TEN = BIOMES.length, MAPS = { india: LANDS.slice(0, 12).map((_, i) => TEN + i), valley: [TEN + 12, TEN + 12, TEN + 12] };
+BIOMES.push(...LANDS); Object.assign(FLOWERS, FLOWER_SET); PLACES.forEach((p, i) => { const n = LANDS[i].name; HOMES[n] = p.home; for (const k of ["fox", "deer"]) if (p[k]) HOMES_OF[k].push(n); });
 // The route: every landscape one after another, or one landscape forever.
-let ROUTE = BIOMES.map((_, i) => i);
+let ROUTE = BIOMES.slice(0, TEN).map((_, i) => i);
+const lands = new Lands(), ways = {}; let way = null, lay = null, landsJob = null;      // way: how the road and the land run on one of the two maps; lay: what stands where on it
+/** Fetches the two maps' models, once. */
+const fetchLands = () => (landsJob ||= lands.load(MODEL_DIR + "lands/objects.bin?v=3", MODEL_DIR + "lands/sea.bin?v=1").catch((e) => { landsJob = null; throw e; }));
+/** The landscapes of a route, and the shape of its world. v: "all", "0" to "9", "india" or "valley". */
+function takeRoute(v) {
+  ROUTE = MAPS[v] || (v === "all" || !(Number(v) >= 0 && Number(v) < TEN) ? BIOMES.slice(0, TEN).map((_, i) => i) : [Number(v)]);
+  way = MAPS[v] ? (ways[v] ||= makeWay(v, ROUTE.length, BIOME_LEN, BIOME_OFFSET, P, { vnoise, ridged }, { half: ROAD_W / 2, rail: RAIL, tunnel: (z) => tunnelAt(z, 92) })) : null;
+  lay = way && lands.ready ? (way.lay ||= layOut(way, BIOME_LEN, BIOME_OFFSET, lands.info, LANDS.map((l) => (l.seaR ? 1 : l.lakeL || l.seaL ? -1 : 0)), (z) => tunnelAt(z, 34))) : null;
+  LAND_W = way ? 880 : 640; LAND_NX = way ? 132 : 96;
+}
 
-const roadX = (z) => 70 * Math.sin(z * 0.0035) + 28 * Math.sin(z * 0.0091 + 1.3) + 9 * Math.sin(z * 0.023 + 0.4);
-const roadY = (z) => 8 * Math.sin(z * 0.0021) + 3 * Math.sin(z * 0.0067 + 2);
+const roadX = (z) => (way ? way.x(z) : tenX(z)), roadY = (z) => (way ? way.y(z) : tenY(z));
+const tenX = (z) => 70 * Math.sin(z * 0.0035) + 28 * Math.sin(z * 0.0091 + 1.3) + 9 * Math.sin(z * 0.023 + 0.4);
+const tenY = (z) => 8 * Math.sin(z * 0.0021) + 3 * Math.sin(z * 0.0067 + 2);
+/** The height of the land the road crosses: the road's own, but not up on the bridges. */
+const landY = (z) => (way ? way.y0(z) : tenY(z));
 const roadYaw = (z) => Math.atan2(-(roadX(z - 1) - roadX(z + 1)) / 2, 1);
 /** How much farther along x a spot must be to stand a given distance from the road, where the road runs at an angle. */
-const wide = (z) => Math.hypot(1, 0.245 * Math.cos(z * 0.0035) + 0.2548 * Math.cos(z * 0.0091 + 1.3) + 0.207 * Math.cos(z * 0.023 + 0.4));
+const wide = (z) => way ? Math.hypot(1, (way.x(z - 1) - way.x(z + 1)) / 2) : Math.hypot(1, 0.245 * Math.cos(z * 0.0035) + 0.2548 * Math.cos(z * 0.0091 + 1.3) + 0.207 * Math.cos(z * 0.023 + 0.4));
 /** True distance from the road's middle line (right is positive), measured square to the road. */
 function across(x, z) {
-  let zz = z;
+  if (way) return way.near(x, z).d; let zz = z;
   for (let k = 0; k < 2; k++) { const s = (roadX(zz - 1) - roadX(zz + 1)) / -2; zz += ((x - roadX(zz)) * s + (z - zz)) / (1 + s * s); }
   const yaw = roadYaw(zz);
   return (x - roadX(zz)) * Math.cos(yaw) - (z - zz) * Math.sin(yaw);
 }
+/** The road's own place beside a point: where along the road (z), its height there, and which way it runs. On the winding hill roads that is not the same as at the point's own z. */
+const besideZ = (x, z) => (way && !way.valley ? way.near(x, z).z : z), deckY = (x, z) => roadY(besideZ(x, z)), yawBeside = (x, z) => roadYaw(besideZ(x, z));
+/** The point a metres right of the road's middle at z. */
+const roadSpot = (z, a) => { if (!way) return [roadX(z) + a * wide(z), z]; const yaw = roadYaw(z); return [roadX(z) + Math.cos(yaw) * a, z - Math.sin(yaw) * a]; };
+/** How far it is by road from one place to another (m). */
+const byRoad = (a, b) => (way ? way.along(b) - way.along(a) : a - b);
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const mod = (n, m) => ((n % m) + m) % m;
 
@@ -210,24 +236,37 @@ function ridged(x, z, oct = 5) {
   return sum;
 }
 const hills = (x, z) => 9 + 12 * Math.sin(x * 0.012 + z * 0.004) * Math.cos(z * 0.009 - x * 0.003) + 6 * Math.sin(x * 0.037 + 1.7) * Math.sin(z * 0.029);
+/** Behind a waterfall of the ten landscapes the land rises to carry it: from the land's height h to the height with that hill. */
+function hillBehind(x, z, h) {
+  const c = Math.floor(-z / CHUNK), a = across(x, z); if (Math.abs(a) < 44) return h;
+  for (let i = c - 1; i <= c + 1; i++) { const F = fallOf(i); if (!F || a * F.side < 0) continue; const s = Math.abs(z - F.zc) / wide(F.zc), d = Math.abs(a) - F.d, k = (1 - smooth(50, 112, s)) * smooth(9, 26, d) * (1 - smooth(70, 170, d)); if (k > 0 && F.top + 1 > h) h += (F.top + 1 - h) * k; }
+  return h;
+}
 function ground(x, z) {
-  const side = x - roadX(z), d = Math.abs(side) / wide(z), base = roadY(z);
+  if (!way) return hillBehind(x, z, tenGround(x, z));
+  const d = Math.abs(across(x, z)); if (d > 12.2 && d < 24 && tunnelAt(z, 6)) return deckY(x, z) - 0.6;
+  const h = way.ground(x, z, () => tenGround(x, z)); return lay ? lay.level(x, z, h, d) : h;
+}
+function tenGround(x, z) {
+  const side = x - roadX(z), d = Math.abs(side) / wide(z), base = landY(z);
   const t = smooth(ROAD_W / 2 + 2, 52, d);
-  const far = Math.max(0, d - 110) * 0.45;
+  const far = Math.max(0, d - 110) * (way ? Math.min(0.45, 0.02 + 0.4 * P(z, "hill")) : 0.45);
   let h = base - 0.2 + t * (hills(x, z) * P(z, "hill") + far);
   if (d > 70) h += smooth(70, 280, d) * ridged(x / 230, z / 230, 4) * 95 * P(z, "hill") * (1 - 0.7 * P(z, "village"));   // mountains behind the hills
   if (d > 12.2 && d < 24 && tunnelAt(z, 6)) return base - 0.6;                       // room in the tunnel for the water beside the road
-  const canyon = P(z, "canyon");
+  const canyon = P(z, "canyon"), kept = way ? way.kept(z) : 1;
   if (canyon > 0) h += canyon * smooth(22, 59, d) * (34 + 14 * Math.sin(x * 0.05 + z * 0.021));   // red rock walls rise both sides
-  const lake = P(z, "lakeL"), sea = P(z, "seaR"), seaL = P(z, "seaL");
+  const lake = P(z, "lakeL") * kept, sea = P(z, "seaR"), seaL = P(z, "seaL");
   if (side < 0 && lake > 0) { const k = lake * smooth(ROAD_W / 2 + 10, 50, d); h += (base - 9 - h) * k; }
   if (side > 0 && sea > 0) { const k = sea * smooth(ROAD_W / 2 + 10, 39, d); h += (base - 16 - h) * k; }
   if (side < 0 && seaL > 0) { const k = seaL * smooth(ROAD_W / 2 + 10, 39, d); h += (base - 16 - h) * k; }
+  if (way) { const up = roadY(z) - base; if (Math.abs(up) > 0.02) h += up * (1 - smooth(12.6, 14 + Math.abs(up) * 1.7, d)); }      // the bank the road climbs to a bridge on
+  if (way && d < 45) { const s = (roadX(z + 1) - roadX(z - 1)) / 2, by = roadY(z + side * s / (1 + s * s)) - roadY(z); h += by * (1 - smooth(20, 45, d)); if (d < 20) h = Math.min(h, roadY(z) + by - 0.2); }      // in a bend on a slope the land beside the road is level with the nearest piece of road, not with the one straight across
   return h;
 }
 /* The land is drawn as a grid of triangles, coarser than ground(): on a steep slope the two are metres apart. This is the height of
    the land as drawn, for everything that stands on it. */
-const LAND_W = 640, LAND_NX = 96, LAND_NZ = 34;
+let LAND_W = 640, LAND_NX = 96; const LAND_NZ = 34;
 function onGrid(at, x, z, midX, zMid) {
   const u = (x - midX + LAND_W / 2) / LAND_W * LAND_NX, w = (z - zMid + CHUNK / 2) / CHUNK * LAND_NZ;
   if (!(u >= 0 && u <= LAND_NX)) return ground(x, z);
@@ -235,7 +274,7 @@ function onGrid(at, x, z, midX, zMid) {
   if (fx + fz <= 1) { const h = at(a, b); return h + fx * (at(a + 1, b) - h) + fz * (at(a, b + 1) - h); }
   const h = at(a + 1, b + 1); return h + (1 - fx) * (at(a, b + 1) - h) + (1 - fz) * (at(a + 1, b) - h);
 }
-const landMid = (zMid) => Math.round(roadX(zMid) / (LAND_W / LAND_NX)) * (LAND_W / LAND_NX);      // whole cells, so neighbouring pieces of land share their edge points and leave no gaps
+const landMid = (zMid) => way ? 0 : Math.round(roadX(zMid) / (LAND_W / LAND_NX)) * (LAND_W / LAND_NX);      // whole cells, so neighbouring pieces of land share their edge points and leave no gaps
 function landAt(x, z) {
   const zMid = -(Math.floor(-z / CHUNK) + 0.5) * CHUNK, midX = landMid(zMid);
   return onGrid((a, b) => ground(midX - LAND_W / 2 + a * LAND_W / LAND_NX, zMid - CHUNK / 2 + b * CHUNK / LAND_NZ), x, z, midX, zMid);
@@ -1813,7 +1852,7 @@ function initLens() {
 let air = null, glowFlies = null, cabin = null;
 /** The air for this picture: which parts of it the graphics setting allows, and how thick the haze is here and now. */
 function updateAir(dt) {
-  const q = settings.quality, rich = q === "ultra" || q === "high" && !LOW_MEM || inspect.on, night = lamps.head && TIMES[hourNow()]?.lights, sea = Math.max(P(state.z, "seaR"), P(state.z, "seaL")), mild = 1 - Math.max(P(state.z, "snow"), P(state.z, "sandy"));
+  const q = settings.quality, rich = q === "ultra" || q === "high" && !LOW_MEM || inspect.on, night = lamps.head && TIMES[hourNow()]?.lights, sea = Math.max(P(state.z, "seaR"), P(state.z, "seaL"), way?.valley ? 0.7 : 0), mild = 1 - Math.max(P(state.z, "snow"), P(state.z, "sandy"));
   if (air) {
     air.enabled = fxOn && settings.air !== false && q !== "verylow" && q !== "low"; const inTube = tunnelAt(camera.position.z, 4);
     air.parts(inspect.on || rich, !inspect.on && !(LOW_MEM && q === "medium"));      // a device that struggles loses the finest shade first
@@ -1870,22 +1909,49 @@ function initWorldMaterials() {
                                                color: "#b8b8b8", normalScale: new THREE.Vector2(0.8, 0.8) });
   // Real roads are not one even grey: tyres polish two darker tracks in each lane, oil drips down the middle of it,
   // crews leave darker repair patches, and dust collects at the edges. The road texture is 5 m across (uv.x * 5 = metres from centre).
-  wetRoad.u.uMarks.value = roadMarks(); wetRoad.u.tSand.value = T.coast_sand_01_diff; initSigns();
+  mats.waters = waterLook({ uTime: lands.u.uTime, uWaterTone: wetRoad.tone }, { uRefl: wetRoad.u.uRefl, uReflM: wetRoad.u.uReflM, uReflOn: wetRoad.u.uReflOn, uReflY: (wetRoad.level = { value: 0 }) }); mats.fallRock = new THREE.MeshStandardMaterial({ map: T.aerial_rocks_02_diff, normalMap: T.aerial_rocks_02_nor, normalScale: new THREE.Vector2(1.6, 1.6), vertexColors: true, roughness: 0.8, side: THREE.DoubleSide }); wetRoad.u.uMarks.value = roadMarks(); wetRoad.u.uBed.value = T.aerial_rocks_02_diff; wetRoad.u.tSand.value = T.coast_sand_01_diff; initSigns();
   mats.road.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, wetRoad.u);
     sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vRoad;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvRoad = (modelMatrix * vec4(position, 1.0)).xyz;");
     sh.fragmentShader = sh.fragmentShader
       .replace("#include <common>", `#include <common>
-        uniform sampler2D uRefl, uMarks; uniform mat4 uReflM; uniform float uReflOn, uWater, uRain, uNow, uSnowy; uniform vec2 uTun, uSand; uniform sampler2D tSand; varying vec3 vRoad;
+        uniform sampler2D uRefl, uMarks; uniform mat4 uReflM; uniform float uReflOn, uWater, uRain, uNow, uSnowy; uniform vec2 uTun, uSand, uWhite; uniform sampler2D tSand; varying vec3 vRoad;
+        uniform float uPom;
         float lumps(vec2 p) { return texture2D(uMarks, p / 9.0).r * 0.55 + texture2D(uMarks, p.yx / 3.7 + 0.3).b * 0.3 + texture2D(uMarks, p / 1.7).r * 0.15; }      // the ups and downs of loose ground
         float swell(vec2 p) { return 0.034 * sin(p.y * 0.21 + p.x * 0.27) + 0.02 * sin(p.y * 0.37 - p.x * 0.6 + 1.3) + 0.008 * sin(p.y * 0.83 + p.x * 0.9); }      // the long waves the car rides over (bumpAt)
         vec2 rings(vec2 p, float s) {                                             // rings spreading where drops hit the water
           vec2 c = floor(p), f = fract(p) - 0.5; float h = fract(sin(dot(c, vec2(127.1, 311.7)) + s) * 43758.5), t = fract(uNow * (1.1 + h * 0.7) + h * 9.0);
           vec2 q = f - (vec2(h, fract(h * 57.3)) - 0.5) * 0.5; float l = length(q), w = l - t * 0.42;
           return q / max(l, 0.01) * sin(clamp(w * 48.0, -6.283, 6.283)) * smoothstep(0.12, 0.0, abs(w)) * (1.0 - t) * smoothstep(0.5, 0.36, max(abs(f.x), abs(f.y))); }
-        float rh(float n) { return fract(sin(n * 91.345) * 47453.21); }`)
-      .replace("#include <map_fragment>", `#include <map_fragment>
-        float lat = vMapUv.x * 5.0, along = vMapUv.y * 5.0, al = abs(lat);
+        float rh(float n) { return fract(sin(n * 91.345) * 47453.21); }
+        uniform vec2 uFord; uniform float uReach; uniform sampler2D uBed; float stretch(float f) { return 1.0 - smoothstep(uReach - 10.0, uReach, abs(f)); }
+        vec2 dice2(vec2 c) { vec3 q = fract(mod(c, 512.0).xyx * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); return fract((q.xx + q.yz) * q.zy); }      // (no sine: far along the road it runs out of digits)
+        float vn(vec2 p) { vec2 c = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); vec4 h = vec4(dice2(c).x, dice2(c + vec2(1, 0)).x, dice2(c + vec2(0, 1)).x, dice2(c + 1.0).x); return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y); }
+        float clods(vec2 p) { return vn(p * 0.31) * 0.4 + vn(p.yx * 0.93 + 7.0) * 0.32 + vn(p * 2.7 + 3.0) * 0.28; }
+        vec3 pebbles(vec2 p, float many) {                                        // loose stones lying in earth: how high the stone is here, its own number, and 1 on it
+          p += 0.22 * vec2(vn(p * 2.3) - 0.5, vn(p.yx * 2.3 + 9.0) - 0.5); vec2 c = floor(p), f = fract(p); vec3 best = vec3(0.0);
+          for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+            vec2 g = vec2(float(i), float(j)), o = dice2(c + g); float id = fract(o.x * 7.13 + o.y * 3.7); if (id > many) continue;
+            vec2 d = g + 0.1 + o * 0.8 - f; float an = o.x * 6.28; d = vec2(d.x * cos(an) - d.y * sin(an), (d.x * sin(an) + d.y * cos(an)) * (1.0 + 0.7 * o.y)); float R = 0.2 + 0.3 * fract(id * 17.3), k = 1.0 - length(d) / R; if (k > 0.0 && k * R > best.x) best = vec3(k * R, fract(id * 5.7), smoothstep(0.0, 0.2, k)); }
+          return best; }
+        float domed(float x) { x = min(1.0, x * 2.6); return x * (2.0 - x); }      // rounded like a river stone, not a cone`)
+      .replace("#include <map_pars_fragment>", `#include <map_pars_fragment>
+        // how high the road stands at a spot, 0 to 1: the grain and the cracks of the tarmac, or the lumps of sand and snow
+        float roadHigh(vec2 q, float loose) { float a = smoothstep(0.03, 0.3, dot(textureLod(map, q / 5.0, 0.6).rgb, vec3(0.333))) * 0.75 + 0.25; a *= 1.0 - 0.95 * smoothstep(0.15, 0.7, textureLod(uMarks, q / 11.0, 0.0).g) * smoothstep(0.42, 0.62, textureLod(uMarks, q / 71.0 + 0.2, 0.0).b); return loose > 0.01 ? mix(a, textureLod(uMarks, q / 9.0, 0.0).r * 0.5 + textureLod(uMarks, q.yx / 3.7 + 0.3, 0.0).b * 0.5, loose) : a; }`)
+      .replace("#include <map_fragment>", `
+        // parallax occlusion: the line of sight is followed down into the surface until it meets it, so stones stand up and hide what lies behind them, and cracks have depth
+        vec2 flat_ = vMapUv, pUv_ = vMapUv, slide_ = vec2(0.0); float pom_ = uPom * (1.0 - smoothstep(10.0, 19.0, length(vViewPosition))), sunk_ = 0.0;
+        { vec2 wx = dFdx(vRoad.xz), wy = dFdy(vRoad.xz), ux = dFdx(vMapUv), uy = dFdy(vMapUv); float det = wx.x * wy.y - wy.x * wx.y; vec3 E = cameraPosition - vRoad;
+          if (pom_ > 0.01 && abs(det) > 1e-12) { vec2 d = -E.xz / max(E.y, 0.22 * length(E.xz)), c = vec2(d.x * wy.y - wy.x * d.y, wx.x * d.y - d.x * wx.y) / det; slide_ = (ux * c.x + uy * c.y) * 5.0;      // metres across and along the road for every metre down
+            float loose = max(smoothstep(-130.0, 130.0, uSand.x - vRoad.z) * smoothstep(-130.0, 130.0, vRoad.z - uSand.y), max(uSnowy, smoothstep(-60.0, 60.0, uWhite.x - vRoad.z) * smoothstep(-60.0, 60.0, vRoad.z - uWhite.y))), deep = mix(0.024, 0.075, loose) * pom_; vec2 q = pUv_ * 5.0, go = slide_ * deep / 10.0; float lay = 0.0, was = 0.0, h = 1.0 - roadHigh(q, loose);
+            for (int i = 0; i < 10; i++) { if (lay >= h) break; was = h - lay; q += go; lay += 0.1; h = 1.0 - roadHigh(q, loose); }
+            if (lay > 0.0) { float over = lay - h; q -= go * over / max(over + was, 1e-3); } sunk_ = h * pom_; pUv_ = q / 5.0; } }
+        #define vMapUv pUv_
+        #define vRoughnessMapUv pUv_
+        #include <map_fragment>
+        diffuseColor.rgb *= 1.0 - 0.3 * sunk_;
+        vec2 own_ = pUv_ * 5.0;
+        float lat = flat_.x * 5.0, along = flat_.y * 5.0, al = abs(lat);
         float inLane = mod(al - 0.2, 3.6);                                        // metres across this lane (0 to 3.6)
         float tracks = smoothstep(0.42, 0.0, abs(inLane - 1.05)) + smoothstep(0.42, 0.0, abs(inLane - 2.55));
         float drip = smoothstep(0.35, 0.0, abs(inLane - 1.8)) * 0.6;
@@ -1898,7 +1964,7 @@ function initWorldMaterials() {
         // cracks and stains, and water: it lies in the hollows and in the wheel tracks, with damp tarmac round it
         vec2 rp = vec2(lat, along);
         float hollow = texture2D(uMarks, rp / 34.0).r * 0.62 + texture2D(uMarks, rp.yx / 13.0 + 0.4).r * 0.38 + tracks * 0.035 + edge * 0.05;
-        float cracks = texture2D(uMarks, rp / 11.0).g * smoothstep(0.42, 0.62, texture2D(uMarks, rp / 71.0 + 0.2).b);
+        float cracks = texture2D(uMarks, own_ / 11.0).g * smoothstep(0.42, 0.62, texture2D(uMarks, rp / 71.0 + 0.2).b);
         float stain = texture2D(uMarks, rp / 17.0).b;
         float level = mix(0.9, 0.44, uWater);
         float puddle = smoothstep(level, level + 0.035, hollow) * step(0.01, uWater), damp = smoothstep(level - 0.2, level, hollow) * step(0.01, uWater);
@@ -1912,22 +1978,47 @@ function initWorldMaterials() {
           diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.78, 0.83, 0.91) * (0.86 + 0.28 * grain), vec3(0.3, 0.32, 0.35), slush * 0.75), snowy * (1.0 - 0.38 * press));
           puddle *= 1.0 - snowy; damp *= 1.0 - snowy;
         }
+        // a pass that is never clear: the road is packed snow and ice, worn grey and brown where the wheels run
+        float whiteOn = smoothstep(-60.0, 60.0, uWhite.x - vRoad.z) * smoothstep(-60.0, 60.0, vRoad.z - uWhite.y) * smoothstep(72.0, 90.0, min(abs(vRoad.z - uTun.x), abs(vRoad.z - uTun.y))) * (1.0 - 0.86 * max(stretch(vRoad.z - uFord.x), stretch(vRoad.z - uFord.y)));      // (only a little of it on the loose stones by the water)
+        if (whiteOn > 0.004) {
+          float g1 = texture2D(uMarks, rp / 7.0).b, g2 = texture2D(uMarks, rp.yx / 2.1).r, g3 = texture2D(uMarks, rp / 29.0).r, sway = 0.35 * sin(along * 0.07) + 0.2 * sin(along * 0.19 + 2.0) + 0.5 * (g3 - 0.5);
+          float il = mod(al - 0.2 + sway, 3.6), run = max(smoothstep(0.52, 0.12, abs(il - 1.05)), smoothstep(0.52, 0.12, abs(il - 2.55))), slick = run * smoothstep(0.22, 0.62, g1 * 0.5 + g3 * 0.6 + 0.12);
+          float on = smoothstep(0.1, 0.4, whiteOn * 1.4 - (g1 * 0.5 + g2 * 0.4) * 0.5); vec3 pack = mix(vec3(0.6, 0.65, 0.72), vec3(0.8, 0.83, 0.87), g1) * (0.84 + 0.24 * g2) * (0.9 + 0.2 * g3);
+          pack = mix(pack, vec3(0.46, 0.465, 0.47), run * 0.7); pack = mix(pack, vec3(0.2, 0.19, 0.175) * (0.7 + 0.6 * g2), slick * 0.75); pack *= 1.0 - 0.12 * smoothstep(0.55, 0.9, sin(along * 9.0 + g1 * 5.0)) * run;
+          diffuseColor.rgb = mix(diffuseColor.rgb, pack, on); puddle *= 1.0 - on; damp *= 1.0 - on; snowy = max(snowy, on);
+        }
         // the desert: no proper road, only a track worn in the sand
         float sandy = smoothstep(-130.0, 130.0, uSand.x - vRoad.z) * smoothstep(-130.0, 130.0, vRoad.z - uSand.y), relief = 0.0;
         if (sandy > 0.002 || snowy > 0.01) {
-          float l1 = lumps(rp), ruts = clamp(tracks, 0.0, 1.0);
+          float l1 = lumps(own_), ruts = clamp(tracks, 0.0, 1.0);
           sandy = smoothstep(0.0, 0.3, sandy * 1.35 - l1 * 0.35);
           float ripple = sin(along * 5.2 + lat * 0.9 + texture2D(uMarks, rp / 6.0).b * 14.0) * smoothstep(0.35, 0.65, texture2D(uMarks, rp / 23.0).g + 0.35);
           relief = (l1 * 0.3 + ripple * 0.012 - ruts * 0.05 + swell(vRoad.xz) * 2.5) * sandy + (l1 * 0.16 - ruts * 0.035 + swell(vRoad.xz)) * snowy * (1.0 - sandy);
-          vec3 grain3 = texture2D(tSand, rp / 4.0).rgb * 0.6 + texture2D(tSand, rp.yx / 11.0 + 0.4).rgb * 0.4;
+          vec3 grain3 = texture2D(tSand, own_ / 4.0).rgb * 0.6 + texture2D(tSand, rp.yx / 11.0 + 0.4).rgb * 0.4;
           float stones = smoothstep(0.80, 0.86, texture2D(uMarks, rp / 1.3 + 0.7).b);
           vec3 sandCol = grain3 * vec3(1.12, 0.86, 0.6) * (0.72 + 0.5 * l1 + 1.6 * swell(vRoad.xz)) * (1.0 - 0.2 * ruts) * (1.0 + 0.12 * edge); sandCol = mix(sandCol, sandCol * vec3(0.55, 0.5, 0.48), stones * (1.0 - ruts));
           diffuseColor.rgb = mix(diffuseColor.rgb, sandCol, sandy); puddle *= 1.0 - sandy; damp *= 1.0 - sandy;
+        }
+        // before and after a waterfall there is no road at all: nothing but small loose stones, dark where the water keeps them wet
+        float rocky = max(stretch(vRoad.z - uFord.x), stretch(vRoad.z - uFord.y)), soaked = 0.0, film = 0.0;
+        if (rocky > 0.002) {
+          vec2 bigAt = rp; float sink_ = 0.0; if (pom_ > 0.01) { vec2 go = slide_ * 0.065 * pom_ / 9.0, q = rp; float lay = 0.0, was = 0.0, h = 1.0 - domed(pebbles(q * 3.3 + 5.0, 0.34).x); for (int i = 0; i < 9; i++) { if (lay >= h) break; was = h - lay; q += go; lay += 1.0 / 9.0; h = 1.0 - domed(pebbles(q * 3.3 + 5.0, 0.34).x); } if (lay > 0.0) { float over = lay - h; q -= go * over / max(over + was, 1e-3); } bigAt = q; sink_ = lay; }      // the big stones really stand up out of the bed
+          float l2 = clods(rp), far_ = smoothstep(22.0, 90.0, length(vViewPosition)); rocky = smoothstep(0.0, 0.22, rocky * 1.25 - l2 * 0.25);
+          vec3 big = pebbles(bigAt * 3.3 + 5.0, 0.34), small = pebbles(rp * 8.0, 0.8), fine_ = pebbles(rp * 19.0, 0.95);
+          float sway_ = 0.5 * sin(along * 0.09) + 0.3 * sin(along * 0.23 + 1.0) + 0.5 * (l2 - 0.5), worn = max(smoothstep(0.95, 0.3, abs(al - 3.6 + sway_)), smoothstep(0.95, 0.3, abs(al - 6.6 + sway_)));      // two tracks each way, worn by wheels, with melt water standing and running in them
+          worn *= 0.55 + 0.45 * smoothstep(0.3, 0.6, vn(vec2(lat * 0.5, along * 0.13))); big.xz *= 1.0 - 0.85 * worn; small.xz *= 1.0 - 0.45 * worn;
+          soaked = 1.0 - smoothstep(50.0, 58.0 + 8.0 * l2, min(abs(vRoad.z - uFord.x), abs(vRoad.z - uFord.y)));
+          vec3 photo = texture2D(uBed, rp / 5.3).rgb, photo2 = texture2D(uBed, rp.yx / 13.7 + 0.37).rgb; float lum = dot(photo, vec3(0.5)) * 1.1 + dot(photo2, vec3(0.3));
+          vec3 grey = vec3(0.34, 0.32, 0.285), bed = vec3(0.17, 0.155, 0.13) * (0.5 + 0.9 * lum) * (0.7 + 0.6 * l2);                    // the dark between the stones
+          bed = mix(bed, grey * (0.35 + 0.9 * fine_.y) * (0.6 + 0.5 * lum), max(fine_.z * (1.0 - far_), far_ * 0.6)); bed = mix(bed, mix(grey, vec3(0.36, 0.31, 0.24), step(0.6, small.y)) * (0.35 + 0.9 * small.y) * (0.55 + 1.6 * small.x), small.z * (1.0 - far_ * 0.35)); bed = mix(bed, grey * (0.4 + 0.9 * big.y) * (0.5 + 1.5 * big.x) * (0.6 + 0.7 * vn(rp * 9.0)), big.z * (1.0 - far_ * 0.3));
+          film = worn * smoothstep(0.35, 0.62, vn(vec2(lat * 0.8 + 4.0, along * 0.21)) + 0.12 * vn(rp * 1.7)) * (1.0 - far_ * 0.3) * step(0.5, rocky);
+          diffuseColor.rgb = mix(diffuseColor.rgb, bed * (1.0 - 0.3 * worn - 0.3 * film) * (1.0 - 0.45 * soaked), rocky * (1.0 - 0.75 * snowy));
+          relief = mix(relief, l2 * 0.2 + (big.x * 0.22 + small.x * 0.11 * (1.0 - smoothstep(6.0, 26.0, length(vViewPosition)))) * (1.0 - far_) + fine_.x * 0.025 * (1.0 - smoothstep(3.0, 9.0, length(vViewPosition))) + 0.045 * dot(textureLod(uBed, rp / 5.3, 3.0).rgb, vec3(0.5)), rocky) * (1.0 - 0.8 * film); puddle *= 1.0 - rocky; damp *= 1.0 - rocky;
         }`)
       .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>
         roughnessFactor *= 1.0 - 0.22 * tracks - 0.12 * patchOn;
-        roughnessFactor = mix(roughnessFactor * (1.0 - 0.45 * damp), 0.07, puddle); roughnessFactor = mix(roughnessFactor, 0.9 - 0.35 * tracks * tracks * 0.6, snowy); roughnessFactor = mix(roughnessFactor, 0.96, sandy);`)
-      .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\n        if (relief != 0.0) { float near_ = 1.0 - smoothstep(25.0, 90.0, length(vViewPosition)); normal = normalize(mix(normal, nonPerturbedNormal, sandy)); vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition), r1 = cross(py, normal), r2 = cross(normal, px); float dt_ = dot(px, r1) * faceDirection; vec2 dh = clamp(vec2(dFdx(relief), dFdy(relief)), -0.08, 0.08) * near_ * 1.6; vec3 pn = abs(dt_) * normal - sign(dt_) * (dh.x * r1 + dh.y * r2); if (dot(pn, pn) > 1e-12) normal = normalize(pn); }\n        vec3 bumpy = normal; normal = normalize(mix(normal, nonPerturbedNormal, puddle * 0.97));")
+        roughnessFactor = mix(roughnessFactor * (1.0 - 0.45 * damp), 0.07, puddle); roughnessFactor = mix(roughnessFactor, 0.9 - 0.35 * tracks * tracks * 0.6, snowy); roughnessFactor = mix(roughnessFactor, 0.96, sandy); roughnessFactor = mix(roughnessFactor, mix(mix(0.93, 0.34, soaked), 0.12, film), rocky);`)
+      .replace("#include <normal_fragment_maps>", "#define vNormalMapUv pUv_\n#include <normal_fragment_maps>\n        if (relief != 0.0) { float near_ = 1.0 - smoothstep(25.0, 90.0, length(vViewPosition)); normal = normalize(mix(normal, nonPerturbedNormal, max(sandy, rocky))); vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition), r1 = cross(py, normal), r2 = cross(normal, px); float dt_ = dot(px, r1) * faceDirection; vec2 dh = clamp(vec2(dFdx(relief), dFdy(relief)), -0.08, 0.08) * near_ * 1.6; vec3 pn = abs(dt_) * normal - sign(dt_) * (dh.x * r1 + dh.y * r2); if (dot(pn, pn) > 1e-12) normal = normalize(pn); }\n        vec3 bumpy = normal; normal = normalize(mix(normal, nonPerturbedNormal, puddle * 0.97));")
       .replace("#include <opaque_fragment>", `{
           vec4 mp = uReflM * vec4(vRoad, 1.0); vec2 muv = mp.xy / max(mp.w, 0.001) + (bumpy - nonPerturbedNormal).xy * vec2(0.012, 0.03) * (0.15 + damp) * (1.0 - 0.88 * puddle);
           if (uRain > 0.01 && puddle > 0.01 && length(vViewPosition) < 34.0) muv += (rings(vRoad.xz * 3.1, 1.0) + rings(vRoad.xz * 4.7 + 0.37, 5.0) + 0.7 * rings(vRoad.zx * 7.3 + 0.7, 9.0)) * vec2(0.016, 0.04) * uRain * puddle * (1.0 - smoothstep(14.0, 34.0, length(vViewPosition)));
@@ -1946,9 +2037,9 @@ function initWorldMaterials() {
   mats.line = new THREE.MeshStandardMaterial({ color: "#d9d6cc", roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -2 });
   mats.dash = new THREE.MeshStandardMaterial({ color: "#e0a63c", roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -2 });
   for (const m of [mats.line, mats.dash]) m.onBeforeCompile = (sh) => {               // no paint on sand
-    sh.uniforms.uSand = wetRoad.u.uSand;
+    sh.uniforms.uSand = wetRoad.u.uSand; sh.uniforms.uWhite = wetRoad.u.uWhite; sh.uniforms.uTun = wetRoad.u.uTun; sh.uniforms.uFord = wetRoad.u.uFord; sh.uniforms.uReach = wetRoad.u.uReach;
     sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying float vAlong;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvAlong = (modelMatrix * vec4(position, 1.0)).z;");
-    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying float vAlong; uniform vec2 uSand;").replace("void main() {", "void main() {\n  if (smoothstep(-130.0, 130.0, uSand.x - vAlong) * smoothstep(-130.0, 130.0, vAlong - uSand.y) > 0.22 + 0.12 * sin(vAlong * 1.7) + 0.06 * sin(vAlong * 5.3)) discard;");
+    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying float vAlong; uniform vec2 uSand, uFord, uWhite, uTun; uniform float uReach; float stretch(float f) { return 1.0 - smoothstep(uReach - 10.0, uReach, abs(f)); }").replace("void main() {", "void main() {\n  if (smoothstep(-130.0, 130.0, uSand.x - vAlong) * smoothstep(-130.0, 130.0, vAlong - uSand.y) > 0.22 + 0.12 * sin(vAlong * 1.7) + 0.06 * sin(vAlong * 5.3)) discard;\n  if (smoothstep(-60.0, 60.0, uWhite.x - vAlong) * smoothstep(-60.0, 60.0, vAlong - uWhite.y) * step(80.0, min(abs(vAlong - uTun.x), abs(vAlong - uTun.y))) > 0.4 + 0.12 * sin(vAlong * 1.7)) discard;\n  if (max(stretch(vAlong - uFord.x), stretch(vAlong - uFord.y)) > 0.3 + 0.15 * sin(vAlong * 1.7) + 0.06 * sin(vAlong * 5.3)) discard;");
   };
   mats.iron = new THREE.MeshStandardMaterial({ color: "#8f959b", roughness: 0.42, metalness: 0.8, side: THREE.DoubleSide });
   mats.ironMany = mats.iron.clone();                                     // the same iron for posts drawn many at once: one program each, never swapped
@@ -2040,9 +2131,9 @@ function initWorldMaterials() {
 /** Ground that blends three photo textures (grass, rock, sand) by a per-vertex weight, sampled in world space so it never stretches. */
 function terrainMaterial() {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
-  m.userData.snowAll = { value: 0 }; m.userData.haze = { value: 0.6 }; m.userData.hazeLow = { value: 0.42 };
+  m.userData.snowAll = { value: 0 }; m.userData.haze = { value: 0.6 }; m.userData.hazeLow = { value: 0.42 }; m.userData.maps = { value: 0 };
   m.onBeforeCompile = (sh) => {
-    sh.uniforms.uSnowAll = m.userData.snowAll; sh.uniforms.uHazeMost = m.userData.haze; sh.uniforms.uHazeLow = m.userData.hazeLow;
+    sh.uniforms.uSnowAll = m.userData.snowAll; sh.uniforms.uHazeMost = m.userData.haze; sh.uniforms.uHazeLow = m.userData.hazeLow; sh.uniforms.uMaps = m.userData.maps; sh.uniforms.uPom = wetRoad.u.uPom;
     Object.assign(sh.uniforms, { tG: { value: groundTex.aerial_grass_rock_diff }, tR: { value: groundTex.aerial_rocks_02_diff },
                                  tS: { value: groundTex.coast_sand_01_diff },
                                  nG: { value: groundTex.aerial_grass_rock_nor }, nR: { value: groundTex.aerial_rocks_02_nor }, nS: { value: groundTex.coast_sand_01_nor },
@@ -2052,18 +2143,26 @@ function terrainMaterial() {
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvSplat = splat; vSnow = snow; vec2 dp = (modelMatrix * vec4(position, 1.0)).xz;\ntransformed.y += relief * dot(textureLod(tR, dp / 37.0, 3.0).rgb, vec3(1.4));      // displacement: the rock picture itself pushes the crags out\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;");
     sh.fragmentShader = sh.fragmentShader
       .replace("#include <common>", `#include <common>
-        uniform sampler2D tG, tR, tS, nG, nR, nS, rG, rR, rS; uniform float uSnowAll, uHazeMost, uHazeLow; varying vec3 vSplat; varying vec3 vWPos; varying float vSnow;
+        uniform sampler2D tG, tR, tS, nG, nR, nS, rG, rR, rS; uniform float uSnowAll, uHazeMost, uHazeLow, uMaps, uPom; varying vec3 vSplat; varying vec3 vWPos; varying float vSnow;
         // Each texture is read twice, at two sizes and turned against each other, and mixed by a slow wash: no repeating pattern.
         vec2 rot(vec2 p) { return vec2(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8); }
         // Only the readings that show are made: most ground is all grass or all rock.
         vec4 two(sampler2D t, vec2 p, vec2 dx, vec2 dy, float k) {
           vec4 a = k < 0.995 ? textureGrad(t, p, dx, dy) : vec4(0.0); if (k < 0.005) return a;
           vec4 b = textureGrad(t, rot(p) * 0.43 + 0.37, rot(dx) * 0.43, rot(dy) * 0.43); return k < 0.995 ? mix(a, b, k) : b; }
+        float sh_(vec2 c) { vec3 q = fract(mod(c, 512.0).xyx * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+        float sn(vec2 p) { vec2 c = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(sh_(c), sh_(c + vec2(1, 0)), f.x), mix(sh_(c + vec2(0, 1)), sh_(c + 1.0), f.x), f.y); }
         float rough1(sampler2D t, vec2 p, vec2 dx, vec2 dy, float near) { float a = near < 1.0 ? textureLod(t, p, 7.0).g : 0.0; return near > 0.0 ? mix(a, textureGrad(t, p, dx, dy).g, near) : a; }`)
       .replace("#include <map_fragment>", `
         vec2 p = vWPos.xz, dx = dFdx(p), dy = dFdy(p), pzy = vWPos.zy / 11.0, pxy = vWPos.xy / 11.0, zdx = dFdx(pzy), zdy = dFdy(pzy), xdx = dFdx(pxy), xdy = dFdy(pxy);
         vec3 w = vSplat / max(vSplat.x + vSplat.y + vSplat.z, 1e-3); w = max(w - 0.004, 0.0); w /= max(w.x + w.y + w.z, 1e-3);
-        float snowy = max(vSnow, uSnowAll); bool onG = w.x > 0.0, onR = w.y > 0.0, onS = w.z > 0.0;
+        float snowy = max(vSnow, uSnowAll); bool onG = w.x > 0.0, onR = w.y > 0.0, onS = w.z > 0.0; float sunk_ = 0.0;
+        { vec3 E = cameraPosition - vWPos; float pom = uPom * (1.0 - smoothstep(16.0, 34.0, length(E))) * smoothstep(0.6, 0.85, normalize((vec4(vNormal, 0.0) * viewMatrix).xyz).y) * (1.0 - snowy);
+          if (pom > 0.02 && w.x + w.y > 0.2) {      // parallax occlusion: the line of sight goes down between the stones until it meets one
+            bool rocks = w.y > w.x * 0.6; float deep = (rocks ? 0.30 : 0.10) * pom; vec2 q = p, go = -E.xz / max(E.y, 0.25 * length(E.xz)) * deep / 10.0; float lay = 0.0, was = 0.0;
+            #define HIGH(q) (1.0 - smoothstep(0.02, 0.45, dot(rocks ? textureLod(tR, (q) / 11.0, 1.5).rgb : textureLod(tG, (q) / 8.0, 1.5).rgb, vec3(0.333))))
+            float h = HIGH(q); for (int i = 0; i < 10; i++) { if (lay >= h) break; was = h - lay; q += go; lay += 0.1; h = HIGH(q); }
+            if (lay > 0.0) { float over = lay - h; q -= go * over / max(over + was, 1e-3); } sunk_ = h * pom; p = q; } }
         float big = dot(texture2D(tG, p / 61.0).rgb, vec3(0.333));            // large-scale variation hides tiling
         float k = clamp((smoothstep(0.25, 0.75, dot(texture2D(tR, p / 97.0).rgb, vec3(0.333))) - 0.05) / 0.9, 0.0, 1.0);
         float dots = log2(max(min(length(dx), length(dy)) * 186.0, 1e-3)), bumpy = 1.0 - smoothstep(4.3, 5.3, dots), rub = 1.0 - smoothstep(2.0, 3.2, dots);      // far off, bumps finer than a dot of the screen are level: they needn't be read
@@ -2072,12 +2171,14 @@ function terrainMaterial() {
         vec3 side3 = pow(abs(normalize((vec4(vNormal, 0.0) * viewMatrix).xyz)), vec3(4.0)); side3 /= side3.x + side3.y + side3.z;      // triplanar: cliffs take the picture from the side, so it never smears down them
         float cliff = smoothstep(0.06, 0.3, 1.0 - side3.y) * step(0.02, w.y);
         vec3 nSide = vec3(0.0);
-        if (cliff > 0.0) { bool sx = side3.x > 0.03, sz = side3.z > 0.03; vec3 rx = sx ? textureGrad(tR, pzy, zdx, zdy).rgb : r, rz = sz ? textureGrad(tR, pxy, xdx, xdy).rgb : r; r = mix(r, r * side3.y + rx * side3.x + rz * side3.z, cliff);
+        if (cliff > 0.0) { bool sx = side3.x > 0.03, sz = side3.z > 0.03; vec3 rx = sx ? textureGrad(tR, pzy, zdx, zdy).rgb : r, rz = sz ? textureGrad(tR, pxy, xdx, xdy).rgb : r; if (uMaps > 0.5) { if (sx) rx = mix(rx, textureGrad(tR, rot(pzy) * 0.27 + 0.3, rot(zdx) * 0.27, rot(zdy) * 0.27).rgb, 0.35 + 0.5 * k) * (0.7 + 0.75 * big); if (sz) rz = mix(rz, textureGrad(tR, rot(pxy) * 0.27 + 0.3, rot(xdx) * 0.27, rot(xdy) * 0.27).rgb, 0.35 + 0.5 * k) * (0.7 + 0.75 * big); } r = mix(r, r * side3.y + rx * side3.x + rz * side3.z, cliff);
           vec2 ax = vec2(0.0), az = vec2(0.0); if (bumpy > 0.0) { if (sx) ax = (textureGrad(nR, pzy, zdx, zdy).xy * 2.0 - 1.0) * bumpy; if (sz) az = (textureGrad(nR, pxy, xdx, xdy).xy * 2.0 - 1.0) * bumpy; } nSide = (vec3(0.0, ax.y, ax.x) * side3.x + vec3(az.x, az.y, 0.0) * side3.z) * cliff * w.y; }
         r *= mix(1.0, 0.58, smoothstep(8.0, 60.0, vWPos.y - cameraPosition.y));      // the bare rock high above is darker than the stones by the road
+        if (uMaps > 0.5 && onR) { float turn = p.x * 0.7 + p.y * 0.7, beds = sn(vec2(turn / 41.0, vWPos.y / 5.5 + sn(p / 33.0) * 3.0)), gully = sn(vec2(turn / 8.0, vWPos.y / 70.0)) * 0.6 + sn(vec2((p.x - p.y) / 17.0, vWPos.y / 45.0)) * 0.4; r *= mix(1.0, (0.62 + 0.6 * beds) * (0.6 + 0.75 * gully), cliff * 0.85) * (0.8 + 0.4 * sn(p / 27.0)); }      // layers of rock and the dark gullies between its ribs: no two faces alike
         vec3 s = onS || snowy > 0.0 ? two(tS, p / 5.0, dx / 5.0, dy / 5.0, k).rgb : vec3(0.0);
-        diffuseColor.rgb *= g * w.x + r * w.y + s * w.z;
+        diffuseColor.rgb *= (g * w.x + r * w.y + s * w.z) * (1.0 - 0.32 * sunk_);
         float snowCover = smoothstep(0.05, 0.6, snowy * (0.75 + 0.5 * dot(s, vec3(0.333))));   // the sand photo's grain breaks the snow up
+        if (uMaps > 0.5 && vSnow > 0.01 && uSnowAll < 0.6) { float far1 = 1.0 - smoothstep(0.5, 2.0, length(dx) + length(dy)), n = sn(p / 13.0) * 0.42 + sn(p / 4.7 + 9.0) * 0.3 + sn(p / 1.6 + 5.0) * 0.18 * far1 + sn(p / 0.55) * 0.1 * far1; float lies = smoothstep(n * 0.8 - 0.05, n * 0.8 + 0.09, vSnow - 0.06 - 0.3 * cliff * (1.0 - side3.y)); snowCover = max(lies, smoothstep(0.05, 0.6, uSnowAll)); }      // stones and earth look out of it in patches, with clean edges
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.89, 0.95) * (0.9 + 0.2 * dot(g, vec3(0.333))), snowCover);
         vec3 tn = vec3(0.0); float tr = 0.0;
         if (bumpy > 0.0) {
@@ -2260,17 +2361,17 @@ function houseWindows() {
 
 /** A strip that follows the road, between lateral offsets a..b (m), raised by `lift`. */
 function ribbon(z0, z1, a, b, lift, keep, step = 2) {
-  const pos = [], idx = [], uv = [];
-  for (let z = z0; z >= z1 - 0.001; z -= step) {
-    const x = roadX(z), y = roadY(z) + lift;
+  const pos = [], idx = [], uv = [], stops = way ? way.stops(z0, z1, step) : []; if (!way) for (let z = z0; z >= z1 - 0.001; z -= step) stops.push(z);
+  for (const z of stops) {
+    const x = roadX(z), y = roadY(z) + lift, far = way ? way.along(z) % 3600 : -z;
     const dx = roadX(z - 0.5) - roadX(z + 0.5), len = Math.hypot(dx, 1);
     const nx = 1 / len, nz = dx / len;
     pos.push(x + nx * a, y, z + nz * a, x + nx * b, y, z + nz * b);
-    uv.push(a / 5, -z / 5, b / 5, -z / 5);                          // texture repeats every 5 m
+    uv.push(a / 5, far / 5, b / 5, far / 5);                          // texture repeats every 5 m
   }
   const rows = pos.length / 6;
   for (let i = 0; i < rows - 1; i++) {
-    if (keep && !keep(z0 - i * step)) continue;
+    if (keep && !keep(stops[i])) continue;
     const p = i * 2;
     idx.push(p, p + 1, p + 2, p + 1, p + 3, p + 2);
   }
@@ -2289,7 +2390,7 @@ function ribbon(z0, z1, a, b, lift, keep, step = 2) {
 // too low beside the road to show in a puddle: left out of the mirrored picture, which saves about half its work
 const LEANS = new Set(["rock", "boulder", "log", "stump"]), leanQ = new THREE.Quaternion(), leanV = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
 const LOW_LYING = new Set(["rock", "boulder", "log", "fern", "wildflower", "moss", "succulent", "stump", "shrub2", "sapling"]);
-const wetRoad = { show: 0, rt: null, cam: null, turn: 0, u: { uRefl: { value: null }, uReflM: { value: new THREE.Matrix4() }, uReflOn: { value: 0 }, uWater: { value: 0 }, uSnowy: { value: 0 }, uSand: { value: new THREE.Vector2(-1e6, -1e6) }, tSand: { value: null }, uTun: { value: new THREE.Vector2(1e6, 1e6) }, uMarks: { value: null }, uRain: { value: 0 }, uNow: { value: 0 } } };
+const wetRoad = { tone: { value: new THREE.Vector3(1, 1, 1) }, show: 0, rt: null, cam: null, turn: 0, u: { uRefl: { value: null }, uReflM: { value: new THREE.Matrix4() }, uReflOn: { value: 0 }, uWater: { value: 0 }, uSnowy: { value: 0 }, uSand: { value: new THREE.Vector2(-1e6, -1e6) }, uWhite: { value: new THREE.Vector2(-1e6, -1e6) }, uFord: { value: new THREE.Vector2(1e6, 1e6) }, uReach: { value: 350 }, uBed: { value: null }, tSand: { value: null }, uTun: { value: new THREE.Vector2(1e6, 1e6) }, uMarks: { value: null }, uRain: { value: 0 }, uNow: { value: 0 }, uPom: { value: 0 } } };
 const mirrorsRoad = () => inspect.on || settings.reflections && !LOW_MEM && (settings.quality === "high" || settings.quality === "ultra");
 /** One tiling picture holding everything uneven about the road: hollows where water stays (red), cracks (green) and stains (blue). */
 function roadMarks() {
@@ -2324,16 +2425,16 @@ function initWetRoad() {
 }
 const vA = new THREE.Vector3(), vB = new THREE.Vector3(), vN = new THREE.Vector3(), vP = new THREE.Vector3(), mR = new THREE.Matrix4(), mirrorPlane = new THREE.Plane(), clipV = new THREE.Vector4(), qV = new THREE.Vector4();
 function updateWetRoad() {
-  const on = mirrorsRoad() && wetRoad.u.uWater.value > 0.24 && !tunnelAt(state.z, 10);
+  const ford = !!way && !inspect.on && Math.abs(way.ford(state.z)) < 95, on = mirrorsRoad() && (wetRoad.u.uWater.value > 0.24 || ford) && !tunnelAt(state.z, 10);      // (the water over the road mirrors the world in any weather)
   wetRoad.show += ((on && wetRoad.drawn ? (inspect.on ? 1.9 : 1.15) : 0) - wetRoad.show) * 0.12;
   if (!on) return;
-  wetRoad.turn = (wetRoad.turn + 1) % (perf.scale < 1 && !inspect.on ? 1 : 2);         // a slow device draws it less often
+  wetRoad.turn = (wetRoad.turn + 1) % (ford && wetRoad.u.uWater.value <= 0.24 ? (perf.scale < 1 ? 2 : 4) : perf.scale < 1 && !inspect.on ? 1 : 2);         // a slow device draws it less often
   if (wetRoad.turn && wetRoad.drawn) return;
   // the road's own slope where you are looking: about 14 m ahead of the camera
   camera.updateMatrixWorld();
   camera.getWorldDirection(vA);
   const z = state.z + (inspect.on ? 0 : (vA.z > 0 ? 1 : -1) * 3), dz = inspect.on ? 3 : 8;
-  vP.set(roadX(z), roadY(z) + 0.03, z);
+  vP.set(roadX(z), roadY(z) + (ford ? 0.15 : 0.03), z); wetRoad.level.value = vP.y;
   vA.set(roadX(z - dz) - roadX(z + dz), roadY(z - dz) - roadY(z + dz), -2 * dz).normalize();
   vB.set(-vA.z, 0, vA.x); vN.crossVectors(vB, vA).normalize(); if (vN.y < 0) vN.negate();
   const eye = vA.copy(vP).sub(camera.position); if (eye.dot(vN) > 0) return;                     // the camera is under the road's plane
@@ -2353,7 +2454,7 @@ function updateWetRoad() {
   e[2] = clipV.x; e[6] = clipV.y; e[10] = clipV.z + 1; e[14] = clipV.w;
   c.projectionMatrixInverse.copy(c.projectionMatrix).invert();
   const auto = renderer.shadowMap.autoUpdate, was = renderer.getRenderTarget(), roads = [], rains = rainFx?.visible; if (rains) rainFx.visible = false;      // (falling drops are too fine to show in it)
-  scene.traverse((o) => { if (o.userData.roadFlat && o.visible) { o.visible = false; roads.push(o); } }); updateCrowd(c, wetRoad.rt.height, 0);
+  scene.traverse((o) => { if ((o.userData.roadFlat || o.material === mats.waters.flow) && o.visible) { o.visible = false; roads.push(o); } }); updateCrowd(c, wetRoad.rt.height, 0);
   renderer.shadowMap.autoUpdate = false; renderer.setRenderTarget(wetRoad.rt); renderer.clear(); renderer.render(scene, c); renderer.setRenderTarget(was); renderer.shadowMap.autoUpdate = auto;
   for (const o of roads) o.visible = true; if (rains) rainFx.visible = true;
   wetRoad.drawn = true;
@@ -2378,7 +2479,8 @@ function initSigns() {
 }
 function buildSigns(group, z0, z1) {
   const spots = { signR: [], signL: [], signWarn: [] };
-  for (let z = z0; z > z1; z -= 22) {
+  if (way) for (const z of way.stops(z0, z1, 13).slice(1)) { const s = (roadX(z - 1) - roadX(z + 1)) / 2, b = bend(z) / Math.pow(1 + s * s, 1.5); if (Math.abs(b) > 1 / 90 && !tunnelAt(z, 20) && !way.covered(z, 4) && way.wet(z) === 0) spots[b > 0 ? "signR" : "signL"].push([z, b > 0 ? -1 : 1]); }      // round the outside of every bend
+  else for (let z = z0; z > z1; z -= 22) {
     const b = bend(z); if (Math.abs(b) < SHARP || tunnelAt(z, 20)) continue;
     spots[b > 0 ? "signR" : "signL"].push([z, b > 0 ? -1 : 1]);                       // on the outside, pointing the way the road goes
     if (Math.abs(bend(z + 22)) < SHARP) { const at = z + 75; if (!tunnelAt(at, 20)) spots.signWarn.push([at, 1]); }
@@ -2397,20 +2499,27 @@ function buildSigns(group, z0, z1) {
 }
 
 /* Iron crash barriers along both edges of the whole road: a W-shaped beam on posts. */
+/** One block of a roadside parapet: white with a red middle (0) or all white (1), snow or dust on top. */
+function paintedStone(kind) {
+  const own = (geos.painted ||= []); if (own[kind]) return own[kind]; const parts = [], put = (w, h, d, y, z, c) => { const g = new THREE.BoxGeometry(w, h, d).translate(0, y, z), n = g.attributes.position.count, col = []; for (let i = 0; i < n; i++) { const k = 0.62 + 0.38 * Math.min(1, Math.max(0, (g.attributes.position.getY(i) + 0.1) / 0.6)); col.push(c[0] * k, c[1] * k, c[2] * k); } g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3)); parts.push(g); };
+  const white = [0.82, 0.8, 0.74], red = kind ? white : [0.5, 0.05, 0.04]; put(0.5, 0.86, 0.72, 0.43, -0.92, white); put(0.5, 0.86, 1.12, 0.43, 0, red); put(0.5, 0.86, 0.72, 0.43, 0.92, white); if (!kind) put(0.58, 0.12, 2.64, 0.91, 0, [0.95, 0.97, 1.02]);
+  return (own[kind] = mergeGeometries(parts));
+}
 function buildRails(group, z0, z1) {
   const shape = [[0.07, 0.42], [-0.02, 0.48], [-0.02, 0.54], [0.07, 0.6], [-0.02, 0.66], [-0.02, 0.72], [0.07, 0.78]], pos = [], idx = [];
-  const posts = new THREE.InstancedMesh(geos.railPost, mats.ironMany, 110), m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
+  const posts = new THREE.InstancedMesh(geos.railPost, mats.ironMany, 320), m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
   let n = 0;
   for (const side of [-1, 1]) {
     const from = pos.length / 3;
-    let rows = 0;
-    for (let z = z0; z >= z1 - 0.001; z -= 2, rows++) {
+    let rows = 0; const stops = way ? way.stops(z0, z1, 2) : []; if (!way) for (let z = z0; z >= z1 - 0.001; z -= 2) stops.push(z);
+    for (const z of stops) {
       const yaw = roadYaw(z), co = Math.cos(yaw), si = Math.sin(yaw), at = (a) => [roadX(z) + co * a, z - si * a];
       for (const [o, y] of shape) { const [x, zz] = at(side * (RAIL + o)); pos.push(x, roadY(z) + y, zz); }
-      if (rows % 2 === 0 && n < 110) { const [x, zz] = at(side * (RAIL + 0.15)); posts.setMatrixAt(n++, m.compose(new THREE.Vector3(x, roadY(z), zz), q.setFromAxisAngle(up, yaw), one)); }
+      if (rows % 2 === 0 && n < 320) { const [x, zz] = at(side * (RAIL + 0.15)); posts.setMatrixAt(n++, m.compose(new THREE.Vector3(x, roadY(z) - (way?.parapet(z, side) ? 60 : 0), zz), q.setFromAxisAngle(up, yaw), one)); }
+      rows++;
     }
     for (let r = 0; r < rows - 1; r++) for (let k = 0; k < shape.length - 1; k++) {
-      const a = from + r * shape.length + k, b = a + shape.length;
+      const a = from + r * shape.length + k, b = a + shape.length; if (way?.parapet(stops[r], side)) { idx.push(a, a, a, a, a, a); continue; }
       if (side > 0) idx.push(a, a + 1, b, a + 1, b + 1, b); else idx.push(a, b, a + 1, a + 1, b, b + 1);
     }
   }
@@ -2419,6 +2528,10 @@ function buildRails(group, z0, z1) {
   const beam = new THREE.Mesh(g, mats.iron);
   beam.castShadow = beam.receiveShadow = true;
   posts.count = n; posts.computeBoundingSphere();
+  if (way) {      // painted stones in place of the steel rail along the drop of a snowed-up road, and at the foot of hanging rock
+    const list = [[], []]; for (const side of [-1, 1]) for (const z of way.stops(z0, z1, 3.3).slice(1)) { const kind = way.parapet(z, side); if (!kind) continue; const yaw = roadYaw(z), a = side * (RAIL + 0.22), k = 0.94 + 0.12 * vnoise(z, side); list[kind - 1].push(m.compose(new THREE.Vector3(roadX(z) + Math.cos(yaw) * a, roadY(z) - 0.1, z - Math.sin(yaw) * a), new THREE.Quaternion().setFromEuler(new THREE.Euler(-lieOf(z), yaw + 0.05 * (k - 1) * 8, 0, "YXZ")), new THREE.Vector3(1, k, 1)).clone()); }
+    list.forEach((l, kind) => { if (!l.length) return; const im = new THREE.InstancedMesh(paintedStone(kind), (mats.paintedStone ||= new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9 })), l.length); l.forEach((x, i) => im.setMatrixAt(i, x)); im.castShadow = im.receiveShadow = true; im.computeBoundingSphere(); group.add(im); });
+  }
   group.add(beam, posts); group.userData.rail = { beam, posts, n };
 }
 /** In the Garage the barrier between you and the car (side: 1 right, -1 left, 0 neither) steps aside; it is back as soon as you leave. */
@@ -2430,7 +2543,7 @@ function openRail(side) {
 
 /* One tunnel in every stretch of scenery: the road runs through a rocky hill, lit by two rows of lamps. */
 const TUNNEL = 78, HILL_W = 34, TUBE_W = 16, TUBE_WALL = 3.6, TUBE_ARCH = 6.4;      // half length, half width of the hill and of the tube, wall and arch heights (m)
-function tunnelIn(i) { const d = mod((i + 0.5) * CHUNK + BIOME_OFFSET, BIOME_LEN) - BIOME_LEN * 0.7; return d >= -CHUNK / 2 && d < CHUNK / 2; }
+function tunnelIn(i) { if (ROUTE[0] >= TEN) { const l = BIOMES[biomeIndex(-(i + 0.5) * CHUNK)]; if (l.straight || !l.hillroad && !(l.hill >= 0.5)) return false; } const d = mod((i + 0.5) * CHUNK + BIOME_OFFSET, BIOME_LEN) - BIOME_LEN * 0.7; return d >= -CHUNK / 2 && d < CHUNK / 2; }
 function tunnelAt(z, pad = 0) { const i = Math.floor(-z / CHUNK); return tunnelIn(i) && Math.abs(z + (i + 0.5) * CHUNK) < TUNNEL + pad; }
 const inHill = (x, z) => tunnelAt(z, 8) && Math.abs(across(x, z)) < HILL_W + 3;
 const BAY = 13;                          // from rib to rib in the tunnel (m)
@@ -2549,6 +2662,47 @@ for (const l of Object.values(LEAVES)) { const all = l.reduce((n, a) => n + a[0]
 const leafAt = (z, luck) => { for (const [n, c] of LEAVES[BIOMES[biomeIndex(z)].name] || []) if ((luck -= n) <= 0) return c; return null; };
 const LEAFY = new Set(["conifer", "youngtree", "broadleaf", "bigtree", "sapling"]);
 const groundAt = ground;
+/** On the two maps: how much grass, rock and sand or gravel the ground shows. */
+function landLook(x, z, rel, steep, out) {
+  const hilly = way.hilly(z), bare = P(z, "bare"), side = x < 0 ? -1 : 1, n = vnoise(x / 23, z / 23) - 0.5, rx = Math.abs(Math.abs(x) - Math.abs(way.riverX(z, side))), bank = way.valley && x > 0 ? 0 : (1 - smooth(way.RIVER + 1, way.RIVER + 9, rx + n * 6)) * smooth(0.9, 1, hilly);
+  const shore = (1 - hilly) * smooth(-1.2, -3.5, rel), rock = Math.max(smooth(0.2, 0.42, steep + n * 0.12), smooth(70, 130, rel + n * 50)) * (1 - shore), sand = Math.max(shore, P(z, "sandy") * (1 - rock * 0.6), bank * 0.55, bare * (0.55 + 0.35 * n) * (1 - rock)), stone = Math.max(rock * (1 - shore), bank * 0.45, bare * 0.35), grass = Math.max(0, 1 - sand - stone), all = grass + stone + sand;
+  const loose = way.rough(z) * (1 - smooth(15, 27, Math.abs(across(x, z)) + n * 8)) * 0.92; const bed = x < roadX(z) ? (1 - smooth(54, 66, Math.abs(way.ford(z)) + n * 14)) * smooth(12, 15, Math.abs(across(x, z))) : 0; if (bed > 0) { out.push(grass / all * (1 - bed), stone / all * (1 - bed) + bed, sand / all * (1 - bed)); return; }      // the stream has washed its bed down to the rock
+  out.push(grass / all * (1 - loose), stone / all * (1 - loose) + loose, sand / all * (1 - loose));
+}
+/** Its colour: drifts of flowers all over the valley's meadows, and clean white under ice. */
+const DRIFTS = [[3.6, 0.95, 4.2], [2.3, 1.1, 5.0], [3.6, 2.4, 0.5], [3.1, 2.5, 4.0], [3.9, 1.0, 2.6], [1.5, 1.5, 4.8]];
+function landTint(x, z, rel, steep, t, lt, grass, bare) {
+  const out = [t.r * lt[0], t.g * lt[1], t.b * lt[2]], ice = iceAt(x, z, rel, steep), shade = 0.82 + 0.36 * vnoise(x / 37 + 3, z / 37), put = (c, k) => { for (let i = 0; i < 3; i++) out[i] += (c[i] - out[i]) * k; }; for (let i = 0; i < 3; i++) out[i] *= shade;
+  if (way.valley && rel < 75) { const a = vnoise(x / 12 + 40, z / 17), k = smooth(0.5, 0.72, a) * 0.62 * grass * smooth(13, 20, Math.abs(x)) * (1 - smooth(45, 75, rel)); if (k > 0) put(DRIFTS[Math.floor(vnoise(x / 33 + 80, z / 41) * 7.99) % 6], k); }
+  put([0.98, 0.93, 0.86], smooth(0.3, 0.8, bare) * 0.85);
+  const dry = P(z, "bare") * way.hilly(z); if (dry > 0.05) { const a = vnoise(x / 83 + 11, z / 71), b = vnoise(x / 47 + 60, z / 53 + rel / 40); put([1.22, 0.92, 0.66], dry * 0.7 * smooth(0.55, 0.8, a)); put([0.74, 0.66, 0.7], dry * 0.75 * smooth(0.5, 0.72, b)); put([0.95, 0.95, 0.94], dry * 0.6 * smooth(0.62, 0.35, a) * smooth(0.55, 0.3, b)); }      // ochre, purple and grey rock lie side by side in the high desert
+  if (x < roadX(z)) { const bed = (1 - smooth(50, 64, Math.abs(way.ford(z)))) * smooth(12, 15, Math.abs(across(x, z))); if (bed > 0) put([0.42, 0.41, 0.4], bed); } if (ice > 0) put([1, 1, 1], ice); return out;
+}
+/** Ice and snow on the tops: low down on the great mountains across the river, only on the highest tops by the road. */
+function iceAt(x, z, rel, steep) {
+  const icy = P(z, "icy"); if (icy <= 0) return 0; const over = way.valley && x < way.riverX(z), line = way.valley ? (over ? 34 : 120) : 215 - 105 * icy, n = (vnoise(x / 31 + 9, z / 31) - 0.5) * 46;
+  const top = smooth(line, line + 42, rel + n) * icy * (1 - smooth(0.5, 0.75, steep) * 0.55), drift = P(z, "drift"); if (drift <= 0) return top;
+  const f = way.ford(z), stream = Math.abs(f) < 66 && x < roadX(z) ? 0.25 : 1; return Math.max(top, drift * (1 - 0.6 * smooth(0.14, 0.42, steep)) * (0.72 + 0.4 * vnoise(x / 19 + 50, z / 19)) * stream);      // it lies thick on the flat and thins out where the slope steepens
+}
+/** On the two maps the deodars come from lands.js; the scanned trees are the leafy share of the wood. */
+const leafy = (z) => { const f = BIOMES[biomeIndex(z)].forest || {}, all = Object.values(f).reduce((a, b) => a + b, 0); return all ? 1 - ((f.conifer || 0) + (f.youngtree || 0)) / all : 0; };
+/* Where the ten landscapes' waterfalls stand: worked out for each piece of road by itself, so that the pieces beside it leave room for it too. */
+const fallsAt = new Map(); let fallsFor = null;
+function fallOf(i) {
+  if (way) return null; if (fallsFor !== ROUTE) { fallsAt.clear(); fallsFor = ROUTE; } const key = i, known = fallsAt.get(key); if (known !== undefined) return known; let F = null; const r = rng(i * 57 + 1301), zMid = -(i + 0.5) * CHUNK;
+  if (r() < P(zMid, "waterfall") * 2.4 && !tunnelIn(i) && !tunnelIn(i - 1) && !tunnelIn(i + 1) && !fallOf(i - 1)) for (let tries = 0; tries < 70 && !F; tries++) {      // (a hundred metres of water need a broad hillside: search on, asking a little less of it)
+    const soft = tries > 26 ? 1 : 0, zc = zMid + (r() - 0.5) * (soft ? 110 : 60), side = r() < 0.5 ? -1 : 1, d = 40 + r() * (soft ? 62 : 46), at = (s, q) => { const z = zc - s, c = 1 / wide(z), t = -(roadX(z - 1) - roadX(z + 1)) / 2; return [roadX(z) + side * c * q, z - side * c * t * q]; }, h = (s, q) => tenGround(...at(s, q));
+    const feet = [-48, -24, 0, 24, 48].map((s) => h(s, d)), low = Math.min(...feet), high = Math.max(...feet), behind = [-40, 0, 40].map((s) => h(s, d + 34)).reduce((a, b) => a + b) / 3, road = roadY(zc);
+    if (low < road - 2.2 || high - low > 13 + 15 * soft || !soft && behind < high + 5 || [-45, 0, 45].some((s) => h(s, d - 14) < road - 2.2)) continue;
+    F = { d, side, zc, at, foot: (s) => landAt(...at(s, d - 1)) - 0.4, top: high + Math.max(20, Math.min(34, behind - high + 7)), back: 26, pool: 15, dir: r() < 0.5 ? -1 : 1, noise: vnoise, seed: i * 13 + 5, tint: P3(zc, "rockTint"), snow: P(zc, "snow") };
+  }
+  if (fallsAt.size > 400) fallsAt.clear(); fallsAt.set(key, F); return F;
+}
+/** Is it in the water, or under the rock, of a waterfall? */
+function inFall(x, z, room = 0) {
+  if (way) return false; const c = Math.floor(-z / CHUNK), a = across(x, z);
+  for (let i = c - 1; i <= c + 1; i++) { const F = fallOf(i); if (F && Math.abs(z - F.zc) < 74 + room && a * F.side > F.d - F.pool - 3 - room && a * F.side < F.d + 34) return true; } return false;
+}
 function buildChunk(i) {
   const group = new THREE.Group();
   // Solid things the car can't drive through (circles {x,z,r} and boxes {x,z,hw,hd,yaw}), and sights Journey looks for.
@@ -2576,16 +2730,16 @@ function buildChunk(i) {
   tg.computeVertexNormals();
   const nrm = tg.attributes.normal;
   for (let k = 0; k < p.count; k++) {
-    const x = p.getX(k), z = p.getZ(k), rel = p.getY(k) - roadY(z), steep = 1 - nrm.getY(k);
+    const x = p.getX(k), z = p.getZ(k), rel = p.getY(k) - landY(z), steep = 1 - nrm.getY(k);
     const rock = Math.max(smooth(0.12, 0.3, steep), smooth(22, 45, rel)) * (1 - smooth(-1.2, -3.5, rel));   // steep slopes and high ground
     const sand = Math.min(1 - rock * 0.6, Math.max(smooth(-1.2, -3.5, rel), P(z, "sandy")));                // shores; whole deserts
     const grass = Math.max(0, 1 - sand - rock);
-    splat.push(grass, rock, sand);
-    reliefs.push(smooth(0.35, 0.9, rock / Math.max(1e-3, grass + rock + sand)) * smooth(26, 60, Math.abs(x - roadX(z)) / wide(z)) * smooth(0, 18, Math.min(z0 - z, z - z1)) * 2.2);
+    if (way) landLook(x, z, rel, steep, splat); else splat.push(grass, rock, sand);
+    reliefs.push(smooth(0.35, 0.9, way ? splat.at(-2) : rock / Math.max(1e-3, grass + rock + sand)) * smooth(26, 60, way ? Math.abs(across(x, z)) : Math.abs(x - roadX(z)) / wide(z)) * smooth(0, 18, Math.min(z0 - z, z - z1)) * 2.2);
     const lt = P3(z, "tint");
-    tint.setRGB(1, 1, 1).lerp(dryTint, smooth(-2, 16, rel) * 0.35 * (0.5 + 0.5 * Math.sin(x * 0.02 + z * 0.013)));   // drier, yellower grass up the hills
-    colors.push(tint.r * lt[0], tint.g * lt[1], tint.b * lt[2]);
-    snowA.push(P(z, "snow") * (1 - smooth(0.3, 0.55, steep) * 0.6));          // snow everywhere but the steepest rock
+    tint.setRGB(1, 1, 1).lerp(dryTint, smooth(-2, 16, rel) * (way ? 0.08 : 0.35) * (0.5 + 0.5 * Math.sin(x * 0.02 + z * 0.013)));   // drier, yellower grass up the hills
+    if (way) { const w = landTint(x, z, rel, steep, tint, lt, splat.at(-3), way.hilly(z) > 0.9 && P(z, "bare") < 0.5 ? splat.at(-2) : 0); colors.push(w[0], w[1], w[2]); } else colors.push(tint.r * lt[0], tint.g * lt[1], tint.b * lt[2]);
+    snowA.push(way ? iceAt(x, z, rel, steep) : P(z, "snow") * (1 - smooth(0.3, 0.55, steep) * 0.6));          // snow everywhere but the steepest rock
   }
   tg.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
   tg.setAttribute("splat", new THREE.Float32BufferAttribute(splat, 3));
@@ -2602,8 +2756,8 @@ function buildChunk(i) {
     let n = 0;
     for (let k = 0; k < N * 3 && n < N; k++) {
       const z = z0 + (z1 - z0) * r(), side = r() < 0.5 ? -1 : 1, off = ROAD_W / 2 + 0.7 + Math.pow(r(), 2.2) * 45;
-      const x = roadX(z) + side * wide(z) * off, h = ground(x, z), rel = h - roadY(z);
-      if (rel < -1.0 || rel > 20 || inHill(x, z)) continue;                                                // shore, lake, sea, high rock
+      const x = roadX(z) + side * wide(z) * off, h = ground(x, z), rel = h - landY(z);
+      if (way ? rel > 45 || way.hilly(z) < 0.95 && rel < -1 || way.inRiver(x, z) || lay?.taken(x, z, 0.2) || inHill(x, z) : rel < -1.0 || rel > 20 || inHill(x, z) || inFall(x, z)) continue;                                                // shore, lake, sea, high rock
       if (Math.abs(ground(x + 1.5, z) - h) > 0.9 || Math.abs(ground(x, z + 1.5) - h) > 0.9) continue;   // too steep
       if (P(z, "village") > 0.5 && off > 9) continue;                                      // gardens stop at the houses
       const sc = 0.7 + r() * 0.8, low = off > RAIL && off < FENCE + 14 ? 0.36 : 1;                          // kept short where the animals walk, so they can be seen
@@ -2646,7 +2800,7 @@ function buildChunk(i) {
   for (const a of [-0.18, 0.06]) dashes.push(ribbon(z0, z1, a, a + 0.12, 0.04));                  // double line between the two directions
   for (const k of [-2, -1, 1, 2]) {                                                                                      // broken lines between lanes
     const a = Math.sign(k) * (LANE + (Math.abs(k) - 0.5) * LANE_W);
-    lines.push(ribbon(z0, z1, a - 0.07, a + 0.07, 0.04, (z) => Math.floor(-z / 4) % 3 === 0));
+    lines.push(ribbon(z0, z1, a - 0.07, a + 0.07, 0.04, (z) => Math.floor((way ? way.along(z) + 0.05 : -z) / 4) % 3 === 0));
   }
   group.add(new THREE.Mesh(mergeGeometries(lines), mats.line), new THREE.Mesh(mergeGeometries(dashes), mats.dash));
   buildRails(group, z0, z1);
@@ -2654,7 +2808,7 @@ function buildChunk(i) {
 
   // Lake (left) and sea (right)
   const addWater = (side, far, lift) => {
-    const at = (z) => { const dx = roadX(z - 0.5) - roadX(z + 0.5), len = Math.hypot(dx, 1); return { x: roadX(z), y: roadY(z), nx: 1 / len, nz: dx / len }; };
+    const at = (z) => { const dx = roadX(z - 0.5) - roadX(z + 0.5), len = Math.hypot(dx, 1); const B = way?.span(z), dip = B?.b ? (B.b.gorge ? Math.max(1.3, landY(z) - 3 - B.b.wl + 1.5) : 1.3) * (1 - smooth(B.b.hb - 25, B.b.hb + 45, Math.abs(B.d))) : 0; return { x: roadX(z), y: landY(z) - dip, nx: 1 / len, nz: dx / len }; };      // under a bridge lies its own water
     const sheet = new THREE.Mesh(waterSheet(z0, z1, side, ROAD_W / 2 + 3.7, far, lift, at, (x, z, y) => (Math.abs(x - midX) > LAND_W / 2 - 8 ? 9 : y - ground(x, Math.min(z0, Math.max(z1, z))))), mats.water);
     sheet.renderOrder = -0.5; group.add(sheet);
   };
@@ -2663,7 +2817,7 @@ function buildChunk(i) {
   if (maxP(z0, z1, "seaL") > 0) addWater(-1, 1200, -4);
 
   const village = maxP(z0, z1, "village");
-  const underwater = (x, z) => inHill(x, z) || ground(x, z) < roadY(z) - 2.6;      // nothing grows or stands there (nor inside a tunnel's hill)
+  const underwater = (x, z) => inHill(x, z) || (way ? way.inRiver(x, z) || !!lay?.taken(x, z, 2.2) || way.hilly(z) < 0.95 && ground(x, z) < landY(z) - 2.6 : ground(x, z) < roadY(z) - 2.6 || inFall(x, z));      // nothing grows or stands there (nor inside a tunnel's hill)
   // The village square: chosen first, so houses, trees and rocks all keep clear of its fountain
   let square = null;
   if (P(zMid, "fountain") > 0.6) {
@@ -2728,7 +2882,7 @@ function buildChunk(i) {
 
   // The wider forest — dense in the forest, sparse in the village, none in water.
   // Each tree is a picture of a real Poly Haven conifer on two crossed cards (see buildImpostors).
-  const nTrees = Math.round(P(zMid, "trees")), nMountain = Math.round(P(zMid, "mtnTrees") * 1.5 * (LOW_MEM ? 0.5 : 1)), treeTint = P3(zMid, "treeTint");
+  const nTrees = Math.round(P(zMid, "trees") * (way ? 0.55 * leafy(zMid) : 1)), nMountain = way ? 0 : Math.round(P(zMid, "mtnTrees") * 1.5 * (LOW_MEM ? 0.5 : 1)), treeTint = P3(zMid, "treeTint");
   const kinds = impostors.length ? impostors : [{ geo: geos.leaf, mat: mats.leaf }];
   const perTree = kinds.map(() => []), perFar = kinds.map(() => []);
   /** Which tree cards suit this spot: each landscape has its own mix of kinds. */
@@ -2746,7 +2900,7 @@ function buildChunk(i) {
     q.setFromEuler(new THREE.Euler((r() - 0.5) * 0.08, turn, (r() - 0.5) * 0.08));
     if (!small) {                                               // no branch over the tarmac
       const g = kinds[pick].geo; if (g && !g.boundingBox) g.computeBoundingBox();
-      const need = RAIL + 0.5 + (g ? g.boundingBox.max.x : kinds[pick].hw) * sc * broad; if (Math.abs(across(x, z)) < need) x = roadX(z) + Math.sign(across(x, z)) * wide(z) * need;
+      const need = RAIL + 0.5 + (g ? g.boundingBox.max.x : kinds[pick].hw) * sc * broad; if (Math.abs(across(x, z)) < need) { if (way) return; x = roadX(z) + Math.sign(across(x, z)) * wide(z) * need; }
     }
     (small ? perFar : perTree)[pick].push([new THREE.Matrix4().compose(new THREE.Vector3(x, ground(x, z) - 0.3, z), q.clone(), new THREE.Vector3(sc * broad, sc * stretch, sc * broad)), shade, leafAt(z, (shade * 57.31) % 1)]);
     addSolid({ x, z, r: 0.3 + 0.2 * sc * broad });                  // its trunk
@@ -2754,7 +2908,7 @@ function buildChunk(i) {
   for (let t = 0; t < nTrees; t++) {                           // woods near the road
     const z = z0 - r() * CHUNK, side = r() < 0.5 ? -1 : 1;
     const x = roadX(z) + side * wide(z) * (ROAD_W / 2 + 14 + Math.pow(r(), 1.5) * 180);
-    if (underwater(x, z) || inSquare(x, z)) { r(); continue; }
+    if (underwater(x, z) || inSquare(x, z) || way && Math.abs(across(x, z)) < RAIL + 5) { r(); continue; }
     plant(x, z, false);
   }
   for (let t = 0; t < nMountain; t++) {                        // dense forest up the mountainsides, thinning out towards the rocky tops
@@ -2804,6 +2958,7 @@ function buildChunk(i) {
       const yaw = opts.alongRoad ? roadYaw(z) + Math.PI / 2 + (r() - 0.5) * 0.4 + (coin > 0 ? Math.PI : 0) : r() * Math.PI * 2;   // long cliffs run beside the road
       q.setFromEuler(new THREE.Euler((r() - 0.5) * tilt, yaw, (r() - 0.5) * tilt));
       if ((!opts.wet && underwater(x, z)) || inSquare(x, z)) continue;
+      if (way && (Math.abs(across(x, z)) < RAIL + 0.3 + reach || lay?.taken(x, z, Math.min(5, reach + 0.4)))) continue;
       let y = opts.wet ? Math.max(ground(x, z), roadY(z) - 4) : ground(x, z);
       if (LEANS.has(kind)) {                                  // on a slope a stone lies with the slope and is bedded in, or its lower half would hang in the air
         const rad = Math.max(1, pieceRadius(list[pick]) * sc * 0.7), gx = (ground(x + rad, z) - ground(x - rad, z)) / (2 * rad), gz = (ground(x, z + rad) - ground(x, z - rad)) / (2 * rad), steep = Math.min(1.5, Math.hypot(gx, gz));
@@ -2864,13 +3019,13 @@ function buildChunk(i) {
       const heads = new THREE.InstancedMesh(geos.flowerHead, mats.flowerHead, want), stems = new THREE.InstancedMesh(geos.flowerStem, mats.flowerStem, want);
       let nF = 0;
       for (let tries = 0; tries < want && nF < want; ) {
-        const z = z0 - r() * CHUNK, side = r() < 0.5 ? -1 : 1, off = ROAD_W / 2 + 1.2 + Math.pow(r(), 1.6) * 38;
+        const z = z0 - r() * CHUNK, side = r() < 0.5 ? -1 : 1, off = ROAD_W / 2 + 1.2 + Math.pow(r(), way?.valley ? 1.15 : 1.6) * (way?.valley && side < 0 ? 80 : 38);
         const set = FLOWERS[BIOMES[biomeIndex(z)].flowerSet || "meadow"], clump = 6 + Math.floor(r() * 10), base = Math.floor(r() * set.length);
         tries += clump;
         for (let c = 0; c < clump && nF < want; c++) {
           const zz = z + (r() - 0.5) * 2.4, x = roadX(zz) + side * wide(zz) * off + (r() - 0.5) * 2.4, h = ground(x, zz);
-          if (h - roadY(zz) < -1 || inHill(x, zz) || Math.abs(across(x, zz)) < ROAD_W / 2 + 0.8) continue;
-          const sc = 0.7 + r() * 0.8;
+          if ((way ? way.inRiver(x, zz) || lay?.taken(x, zz, 0.2) || way.hilly(zz) < 0.95 && h - roadY(zz) < -1 : h - roadY(zz) < -1 || inFall(x, zz)) || inHill(x, zz) || Math.abs(across(x, zz)) < ROAD_W / 2 + 0.8) continue;
+          const sc = (0.7 + r() * 0.8) * (way?.valley ? 1.9 : 1);
           q.setFromEuler(new THREE.Euler((r() - 0.5) * 0.3, r() * 6.28, (r() - 0.5) * 0.3));
           m4.compose(v.set(x, h - 0.02, zz), q, s.set(sc, sc * (0.8 + r() * 0.6), sc));
           heads.setMatrixAt(nF, m4); stems.setMatrixAt(nF, m4);
@@ -2884,69 +3039,16 @@ function buildChunk(i) {
     }
   }
 
-  // Waterfalls: high on a mountainside a rock cliff stands out of the slope, and water drops straight down its face into a pool
-  if (r() < P(zMid, "waterfall")) {
-    for (let tries = 0; tries < 24; tries++) {
-      const z = z0 - 30 - r() * (CHUNK - 60), side = r() < 0.5 ? -1 : 1, far = 55 + r() * 90, near = far - 12 - r() * 10;
-      const x1 = roadX(z) + side * wide(z) * (ROAD_W / 2 + far), x2 = roadX(z) + side * wide(z) * (ROAD_W / 2 + near);
-      const h1 = ground(x1, z), h2 = ground(x2, z);
-      if (h1 - roadY(z) < 16 || h1 - h2 < 4 || underwater(x2, z) || inSquare(x2, z)) continue;
-      const top = h1 + 3 + r() * 6, H = top - h2, w = 5 + r() * 6, depth = Math.abs(x1 - x2) + 6;
-      // the cliff: a rough block of rock reaching back into the hill, a little higher than the slope behind it
-      const rock = new THREE.BoxGeometry(depth, H + 6, w * 2.4, 5, 10, 6), rp = rock.attributes.position, rc = [], c = new THREE.Color();
-      const rt = P3(z, "rockTint"), snowy = P(z, "snow");
-      for (let j = 0; j < rp.count; j++) {
-        const px = rp.getX(j), py = rp.getY(j), pz = rp.getZ(j), front = px * side < -depth / 2 + 0.01;
-        const n = Math.sin(py * 0.7 + pz * 1.3) * 0.8 + Math.sin(pz * 0.45 + py * 0.23) * 1.2;
-        if (!(front && Math.abs(pz) < w * 0.55)) { rp.setX(j, px + n * 1.1); rp.setZ(j, pz * (1 + 0.12 * Math.sin(py * 0.3 + px))); }   // the water's face stays smooth
-        const rel = (py + (H + 6) / 2) / (H + 6);
-        c.setRGB(0.075 * rt[0], 0.07 * rt[1], 0.068 * rt[2]).multiplyScalar(0.65 + 0.7 * (0.5 + 0.5 * Math.sin(py * 1.7 + pz * 0.9)));
-        if (front && Math.abs(pz) < w * 0.7) c.multiplyScalar(0.6);                              // wet, darker rock behind the water
-        if (rel > 0.92 && snowy > 0.3) c.setRGB(0.8, 0.84, 0.9);                                 // snow on top in the mountains
-        else if (rel > 0.88) c.lerp(new THREE.Color(0.06, 0.1, 0.035), 0.75);                    // grass and moss on the lip
-        rc.push(c.r, c.g, c.b);
-      }
-      rock.setAttribute("color", new THREE.Float32BufferAttribute(rc, 3));
-      rock.computeVertexNormals();
-      const cliff = new THREE.Mesh(rock, mats.peak);
-      cliff.position.set((x1 + x2) / 2 + side * 3, h2 + (H + 6) / 2 - 3, z);
-      cliff.castShadow = cliff.receiveShadow = true;
-      group.add(cliff);
-      solid.push({ x: cliff.position.x, z, hw: depth / 2, hd: w * 1.2, yaw: 0 });
-      wonders.push({ type: "waterfall", x: cliff.position.x - side * depth / 2, y: h2 + H / 2, z, r: Math.max(w, H) / 2 });
-      // the falling water, a vertical sheet down the cliff's front face, facing the road
-      const faceX = (x1 + x2) / 2 + side * 3 - side * depth / 2 - side * 0.35;
-      const sheet = new THREE.PlaneGeometry(w, H, 1, 1);
-      const uv = sheet.attributes.uv; for (let j = 0; j < uv.count; j++) uv.setXY(j, uv.getX(j), uv.getY(j) * (H / 8));
-      const fall = new THREE.Mesh(sheet, mats.fallSheet);
-      fall.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
-      fall.position.set(faceX, h2 + H / 2, z);
-      group.add(fall);
-      // the pool at the foot, with white water where it lands
-      // white water where it lands, lying on the ground so it never cuts into the slope
-      const splash = new THREE.CircleGeometry(w * 0.6, 20).rotateX(-Math.PI / 2), sp = splash.attributes.position;
-      const cx = faceX - side * w * 0.35;
-      for (let j = 0; j < sp.count; j++) { const vx = sp.getX(j) + cx, vz = sp.getZ(j) * 1.3 + z; sp.setXYZ(j, vx, ground(vx, vz) + 0.18, vz); }
-      group.add(new THREE.Mesh(splash, mats.fall));
-      // the river it feeds: runs away from the foot of the falls, beside the road, narrowing as it goes, with ripples flowing along it
-      const off = Math.abs(cx - roadX(z)), dir = r() < 0.5 ? -1 : 1, steps = 40, step = 4, rw = w * 0.75;
-      const rpos = [], ruv = [], ridx = [];
-      for (let k = 0; k <= steps; k++) {
-        const zz = z + dir * k * step, along = Math.atan2(roadX(zz + 1) - roadX(zz - 1), 2), half = rw * (1 - 0.6 * k / steps) / 2;
-        const meander = Math.sin(k * 0.35 + z) * 2.5, cxx = roadX(zz) + side * (off + meander);
-        if (Math.abs(ground(cxx + half, zz) - ground(cxx - half, zz)) > half * 0.8) { ridx.length = Math.max(0, k - 1) * 6; break; }      // no river lies across a steep slope: it ends here
-        for (const e of [-1, 1]) {
-          const ex = cxx + e * half * Math.cos(along), ez = zz - e * half * Math.sin(along) * 0;
-          rpos.push(ex, ground(ex, ez) + 0.45, ez); ruv.push((e + 1) / 2, k * step / 6);
-        }
-        if (k < steps) { const a0 = k * 2; ridx.push(a0, a0 + 2, a0 + 1, a0 + 1, a0 + 2, a0 + 3); }
-      }
-      const rg = new THREE.BufferGeometry();
-      rg.setAttribute("position", new THREE.Float32BufferAttribute(rpos, 3)); rg.setAttribute("uv", new THREE.Float32BufferAttribute(ruv, 2));
-      rg.setIndex(ridx); rg.computeVertexNormals();
-      if (ridx.length) group.add(new THREE.Mesh(rg, mats.riverBed), new THREE.Mesh(rg, mats.river));
-      break;
-    }
+  // Waterfalls: a broad cliff stands out of the mountainside, and the water comes down over the whole breadth of it into a pool
+  const F = fallOf(i);
+  if (F) {
+    const cliff = buildFall(F, mats.waters, mats.fallRock), foot = F.at(0, F.d); group.add(cliff);
+    for (let s = -54; s <= 54; s += 12) { const [x, z] = F.at(s, F.d + 9); solid.push({ x, z, r: 8 }); }
+    wonders.push({ type: "waterfall", x: foot[0], y: (F.top + F.foot(0)) / 2, z: foot[1], r: 50 });
+    const pool = new THREE.Mesh(sheet(7, 36, (k, j) => { const e = j / 18 - 1, s = e * (FALL_W / 2 + 4), q = k / 7, [x, z] = F.at(s, footOf(F, s) + 0.5 - q * F.pool), drop = Math.abs(ground(x + 2, z) - ground(x - 2, z)) / 4; return { p: [x, ground(x, z) + 0.3, z], u: s, v: q * F.pool, foam: Math.min(1, 1 - 0.65 * q + drop * 0.5), edge: Math.min(1, (1 - Math.abs(e)) * 8, (1 - q) * 3), deep: 0.6 }; }, 2.6), mats.waters.flow); pool.renderOrder = 6; pool.receiveShadow = true; group.add(pool);
+    // the river it feeds runs off beside the road, narrowing as it goes; it never lies across a steep slope
+    const off = F.d - F.pool * 0.55, steps = 30, rows = []; for (let k = 0; k <= steps; k++) { const s = F.dir * (30 + k * 4), half = 6.5 * (1 - 0.45 * k / steps), mid = off + Math.sin(k * 0.35 + F.seed) * 1.6, a = F.at(s, mid - half), b = F.at(s, mid + half); if (Math.abs(ground(...a) - ground(...b)) > half * 0.8 || ground(...a) < roadY(a[1]) - 3) break; rows.push([s, mid, half]); }
+    if (rows.length > 3) { const n = rows.length - 1, run = new THREE.Mesh(sheet(n, 6, (k, j) => { const [s, mid, half] = rows[k], e = j / 3 - 1, [x, z] = F.at(s, mid + e * half); return { p: [x, ground(x, z) + 0.3, z], u: e * half, v: k * 4, foam: 0.35, edge: Math.min(1, (1 - Math.abs(e)) * 3) * smooth(0, 3, n - k) * smooth(0, 2, k), deep: 0.65 }; }, 2.6), mats.waters.flow); run.renderOrder = 6; run.receiveShadow = true; group.add(run); }
   }
 
   // Ice caps: great rock peaks off in the distance, their tops under snow and blue glacier ice
@@ -3039,7 +3141,8 @@ function buildChunk(i) {
     props("hydrant", hydrants);
     props("bench", benches);
   }
-  journey?.decorateChunk(group, i, z0, z1, solid);
+  if (way && lay) dress(lands, way, lay, { group, detail, close: group.userData.grass, solid, z0, z1, ground, P, wood: vnoise, across: (x, z) => Math.abs(across(x, z)), forest: BIOMES[biomeIndex(zMid)].forest, seed: i * 131 + 17, rich: settings.quality !== "low" && settings.quality !== "verylow" && !LOW_MEM, hill: inHill, water: mats.waters, rock: mats.fallRock, tint: P3(zMid, "rockTint"), wet: { uFord: wetRoad.u.uFord, uBed: wetRoad.u.uBed } });
+  if (!way) journey?.decorateChunk(group, i, z0, z1, solid);
   return group;
 }
 
@@ -3055,7 +3158,7 @@ function updateChunks(most = 99) {
     if (i < cur - BEHIND - 1 || i > cur + AHEAD + 1) {
       scene.remove(g);
       journey?.forgetChunk(g);
-      g.traverse((o) => { if (o.geometry && !shared.has(o.geometry) && !o.userData.keep) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); if (o.material?.userData?.chunkOwned) o.material.dispose(); });
+      g.traverse((o) => { if (o.geometry && !shared.has(o.geometry) && !o.userData.keep) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); o.userData.loose?.(); if (o.material?.userData?.chunkOwned) o.material.dispose(); });
       chunks.delete(i);
     }
   }
@@ -3130,7 +3233,7 @@ function solidContacts(px, pz, pr, hit) {
 }
 /** The iron barriers: nothing gets past them. Hitting one damages the car, more the harder and squarer the hit; it never wrecks it. */
 function checkRails() {
-  const ry = roadYaw(state.z), wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+  const ry = yawBeside(state.x, state.z), wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
   const rel = Math.cos(state.yaw - ry) >= 0 ? wrap(state.yaw - ry) : wrap(state.yaw - ry - Math.PI);     // angle to the road, whichever way the car faces
   const half = car.userData.width / 2 * Math.abs(Math.cos(rel)) + car.userData.length / 2 * Math.abs(Math.sin(rel)), lat = across(state.x, state.z);
   for (const side of [1, -1]) {
@@ -3262,7 +3365,7 @@ function repairAll() {
   const wasWreck = state.wrecked;
   if (state.wrecked || state.damage > 0) {
     fixed = true;
-    if (state.wrecked) state.yaw = roadYaw(state.z);                 // a crash spins the car: it sets off again the right way
+    if (state.wrecked) state.yaw = yawBeside(state.x, state.z);                 // a crash spins the car: it sets off again the right way
     mend(); state.speed = 0; state.slide = 0; state.steer = 0; state.lat = 0; settle(); box.gear = 1;
     const body = car.userData.body; body.rotation.set(0, 0, 0); if (car.userData.bodyY !== undefined) body.position.y = car.userData.bodyY;
   }
@@ -3405,12 +3508,12 @@ function laneGaps(t) {
   let cars = Infinity, you = Infinity;
   for (const o of traffic) {
     if (o === t || o.idle || o.lane !== t.lane || o.row !== t.row) continue;
-    const ahead = (o.z - t.z) * dir;
+    const ahead = way ? -dir * byRoad(t.z, o.z) : (o.z - t.z) * dir;
     if (ahead > 0) cars = Math.min(cars, ahead - half - o.mesh.userData.length / 2);
   }
   if (car) {
     if (Math.abs(across(state.x, state.z) - laneAt(t)) < car.userData.width / 2 + t.mesh.userData.width / 2 + 0.35) {
-      const ahead = (state.z - t.z) * dir;
+      const ahead = way ? -dir * byRoad(t.z, besideZ(state.x, state.z)) : (state.z - t.z) * dir;
       if (ahead > -1) you = ahead - half - car.userData.length / 2;
     }
   }
@@ -3431,13 +3534,13 @@ function updateTraffic(dt) {
     else {
       // drivers brake for whatever is ahead (about 0.6 g), then wait; they pull away gently once it's clear
       const { cars, you } = laneGaps(t), gap = Math.min(cars, you); room = gap;
-      const want = gap < 3 ? 0 : Math.min(t.cruise, Math.sqrt(2 * 6 * (gap - 3)));
+      const want = gap < 3 ? 0 : Math.min(bendSpeed(t, t.cruise), Math.sqrt(2 * 6 * (gap - 3)));
       t.speed = want < t.speed ? Math.max(want, t.speed - 10 * dt) : Math.min(want, t.speed + 2.2 * dt);
       // never into the back of anything: cars going your way stop short of you, and every car stops short of the car ahead
       const limit = t.lane === 1 ? gap : cars;
       if (dt > 0) t.speed = Math.max(0, Math.min(t.speed, (limit - 0.4) / dt));
     }
-    t.z += (t.lane === 1 ? -t.speed : t.speed) * dt;     // lane 1 drives our way, lane -1 comes towards us
+    t.z += (t.lane === 1 ? -t.speed : t.speed) * dt / (way ? wide(t.z) : 1);     // lane 1 drives our way, lane -1 comes towards us
     const rel = t.z - state.z;
     if (t.lane === -1) {
       if (rel > 0 && !t.met) sincePass = 0;
@@ -3446,20 +3549,22 @@ function updateTraffic(dt) {
     } else if (rel > 140) spawnTraffic(t, state.z - (520 + Math.random() * 260));
     else if (rel < -820) spawnTraffic(t, state.z + 130 + Math.random() * 40);
     const yaw = roadYaw(t.z);
-    t.x = roadX(t.z) + (laneAt(t) + (t.k?.x || 0)) * wide(t.z);
-    t.mesh.position.set(t.x, roadY(t.z), t.z);
+    [t.x, t.wz] = roadSpot(t.z, laneAt(t) + (t.k?.x || 0));
+    t.mesh.position.set(t.x, roadY(t.z), t.wz); t.mesh.rotation.order = "YXZ"; t.mesh.rotation.x = way ? lieOf(t.z) * t.lane : 0;
     t.mesh.rotation.y = yaw + (t.lane === 1 ? 0 : Math.PI) + (t.k?.yaw || 0);
     t.mesh.userData.throwRoom?.(room);
     for (const w of t.mesh.userData.wheels) w.spin.rotation.x += (t.speed * dt) / t.mesh.userData.wheelR;
   }
 }
+/** Nobody takes a hairpin at full speed: how fast this car may go for the bend it is in, or coming to. */
+function bendSpeed(t, most) { if (!way || way.valley) return most; for (const m of [0, 9, 18]) { const z = t.z - t.lane * m / wide(t.z), s = (roadX(z - 1) - roadX(z + 1)) / 2, k = Math.abs(bend(z)) / Math.pow(1 + s * s, 1.5); if (k > 0.008) most = Math.min(most, Math.sqrt(4.5 / k + 5 * m)); } return most; }
 let bumpCooldown = 0;
 function checkCollisions(dt) {
   bumpCooldown -= dt;
   const sin = Math.sin(state.yaw), cos = Math.cos(state.yaw);
   for (const t of traffic) {
     if (t.idle) continue;
-    const dx = t.x - state.x, dz = t.z - state.z;
+    const dx = t.x - state.x, dz = (t.wz ?? t.z) - state.z;
     const along = -dx * sin - dz * cos, side = dx * cos - dz * sin;
     const reachL = (t.mesh.userData.length + car.userData.length) / 2 - 0.2;
     const reachW = (t.mesh.userData.width + car.userData.width) / 2 - 0.3;
@@ -3501,9 +3606,9 @@ const keys = new Set();
 let camTurn = 0;                          // how far the camera still has to come round after the car has spun about (radians)
 /** No leftover motion: standing on its springs. */
 function settle() { state.whirl = state.held = null; camTurn = 0; state.spin = state.ax = state.lat = state.vy = state.air = state.skid = state.wheelspin = 0; state.groundY = undefined; if (car) car.userData.springs = {}; }
-function resetToRoad(atZ = state.z) {
+function resetToRoad(atZ = besideZ(state.x, state.z)) {
   state.z = atZ; state.yaw = roadYaw(atZ);
-  state.x = roadX(atZ) + (LANE + LANE_W) * wide(atZ);                 // the middle lane on your side
+  [state.x, state.z] = roadSpot(atZ, LANE + LANE_W);                 // the middle lane on your side
   state.y = roadY(atZ);
   state.speed = 0; state.slide = 0; settle();
   box.gear = 1; box.rpm = IDLE; box.shiftLeft = 0;
@@ -3674,11 +3779,11 @@ function physics(dt) {
   state.throttle = up;
 
   const onRoad = Math.abs(across(state.x, state.z)) < ROAD_W / 2 + 0.8;
-  const inWater = !onRoad && ground(state.x, state.z) < roadY(state.z) - 2.9;
+  const inWater = !onRoad && (way && way.hilly(state.z) > 0.95 ? way.inRiver(state.x, state.z) : ground(state.x, state.z) < roadY(state.z) - 2.9);
   if (state.wrecked) {                                   // a wreck: no drive, it skids to a stop
     state.throttle = state.braking = false;
     state.steer *= 0.9; state.time += dt; tumble(state, dt, state.air > 0.05 ? 0 : 0.72 * (0.5 + 0.5 * wx.grip));
-    fall(state, onRoad ? roadY(state.z) : Math.max(roadY(state.z) - 3.4, landAt(state.x, state.z) + 0.15), dt);
+    fall(state, onRoad ? deckY(state.x, state.z) : Math.max(roadY(state.z) - 3.4, landAt(state.x, state.z) + 0.15), dt);
     box.rpm += (IDLE * 0.4 - box.rpm) * Math.min(1, dt * 3);
     return onRoad;
   }
@@ -3686,42 +3791,43 @@ function physics(dt) {
   state.braking = (down && state.speed > 0.5) || (up && state.speed < -0.5) || (hand && Math.abs(state.speed) > 0.5);
   const share = gearbox(dt, up, spec.max);
   let push = 0;
-  if (up && state.speed > -0.5) push = enginePush(b, Math.max(0, state.speed), box.rpm, share) * gasAmount;
+  if (up && state.speed > -0.5) push = enginePush(b, Math.max(0, state.speed), box.rpm, share, world) * gasAmount;
   else if (backing) push = state.speed > -12 ? -5 : 0;
   else if (!down && state.speed > 3) push = -(0.35 + box.rpm / 6000);                                                // engine braking
-  if (state.damage > 0 || harm.flats.size) push = weaken(push, state.speed, spec.max, state.damage);                  // a damaged car is slower until it is repaired; a whole one never is
+  if (state.damage > 0 || harm.flats.size) { const load = push > 0 ? Math.max(0, Math.min(push, roadLoad(b, Math.max(0, state.speed), { ...world, slope: Math.max(0, world.slope) }) - b.drag * state.speed * state.speed)) : 0; push = load + weaken(push - load, state.speed, spec.max, state.damage); }                  // a damaged car is slower until it is repaired; a whole one never is
   const target = wheel.steer || pad.steer || (left ? 1 : 0) - (right ? 1 : 0);   // a stick steers part-way; keys and buttons steer fully
   state.steer += (target - state.steer) * Math.min(1, dt * 7);
 
-  const noseZ = -Math.cos(noseOf(state)), curve = (roadY(state.z + 2) - 2 * roadY(state.z) + roadY(state.z - 2)) / 4;
-  world.grip = Math.min(wx.grip, 1 - 0.42 * wx.settle) * hold(); world.snow = wx.settle; world.wet = Math.max(wx.rain, wx.wet * 0.5); world.onRoad = onRoad; world.soft = inWater ? 1 : 0;
-  world.slope = onRoad ? (roadY(state.z + noseZ) - roadY(state.z - noseZ)) / 2 : Math.max(-0.5, Math.min(0.5, (ground(state.x - Math.sin(noseOf(state)), state.z + noseZ) - ground(state.x + Math.sin(noseOf(state)), state.z - noseZ)) / 2));
-  world.sag = onRoad ? -curve * (state.speed * noseZ) ** 2 : 0;                                                        // light over a crest, heavy through a dip
+  const noseZ = -Math.cos(noseOf(state)), zr = besideZ(state.x, state.z), wr = way ? wide(zr) : 1, curve = (roadY(zr + 2 / wr) - 2 * roadY(zr) + roadY(zr - 2 / wr)) / 4, onWay = way && !way.valley ? Math.cos(noseOf(state) - roadYaw(zr)) / wr : 0;      // how much farther along the map's z a metre of driving takes the car
+  world.grip = Math.min(wx.grip, 1 - 0.42 * wx.settle) * hold(); const firm = way && onRoad ? 1 - 0.34 * way.rough(state.z) - 0.08 * way.wet(state.z) : 1; world.grip *= firm; world.pull = 1 / firm; world.snow = wx.settle; world.wet = Math.max(wx.rain, wx.wet * 0.5); world.onRoad = onRoad; world.soft = inWater ? 1 : 0;
+  world.slope = onRoad ? (onWay ? roadY(zr - onWay) - roadY(zr + onWay) : roadY(state.z + noseZ) - roadY(state.z - noseZ)) / 2 : Math.max(-0.5, Math.min(0.5, (ground(state.x - Math.sin(noseOf(state)), state.z + noseZ) - ground(state.x + Math.sin(noseOf(state)), state.z - noseZ)) / 2));
+  world.sag = onRoad ? -curve * (state.speed * (onWay ? onWay * wr : noseZ)) ** 2 : 0;                                                        // light over a crest, heavy through a dip
   world.tow += (slipstream() - world.tow) * Math.min(1, dt * 2);
   const gust = wx.storm * (0.9 + 0.6 * Math.sin(state.time * 0.7) * Math.sin(state.time * 1.9)); world.wind[0] = tunnelAt(state.z) ? 0 : gust; world.wind[1] = 0;      // a storm leans on the side of the car
+  const shove = way && onRoad ? way.rough(state.z) * wander(state.dist) * Math.min(1, Math.abs(state.speed) / 9) * 0.3 : 0;      // loose stones roll away under the tyres and push the car left and right: hold it with the wheel
   if (state.air > 0.06 && !(state.whirl = null)) { const [vx, vz] = velocityOf(state); state.x += vx * dt; state.z += vz * dt; setVelocity(state, vx, vz, noseOf(state) + (state.spin || 0) * dt); }      // off the ground nothing steers, drives or brakes
-  else if (!handbrake(dt, hand, onRoad)) drive(state, b, { push, brake: (down && !backing) || (up && state.speed < -0.5) ? (down ? Math.max(pad.brake || 0, keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0) || 1 : 1) : 0, hand: hand && Math.abs(state.speed) > 0.3, steer: harm.flats.size ? Math.max(-1, Math.min(1, state.steer + pull(performance.now()) * Math.min(1, state.speed / 7))) : state.steer, sport: settings.handling === "sport" }, world, dt);
+  else if (!handbrake(dt, hand, onRoad)) drive(state, b, { push, brake: (down && !backing) || (up && state.speed < -0.5) ? (down ? Math.max(pad.brake || 0, keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0) || 1 : 1) : 0, hand: hand && Math.abs(state.speed) > 0.3, steer: Math.max(-1, Math.min(1, state.steer + (harm.flats.size ? pull(performance.now()) * Math.min(1, state.speed / 7) : 0) + shove)), sport: settings.handling === "sport" }, world, dt);
   state.dist += Math.abs(state.speed) * dt; countOdometer(Math.abs(state.speed) * dt);
   state.time += dt;
 
-  const landed = fall(state, onRoad ? roadY(state.z) : Math.max(roadY(state.z) - 3.4, landAt(state.x, state.z) + 0.15), dt);
+  const landed = fall(state, onRoad ? deckY(state.x, state.z) : Math.max(roadY(state.z) - 3.4, landAt(state.x, state.z) + 0.15), dt);
   if (landed > 1.5) { (car.userData.springs ||= {}).liftV = -Math.min(1.6, landed * 0.25); crashShake = Math.max(crashShake, Math.min(0.5, landed / 14)); if (landed > 6 && bumpCooldown <= 0) { damagePlayer(Math.min(0.12, landed / 90), -Math.sin(noseOf(state)), -Math.cos(noseOf(state))); bumpCooldown = 1; } }
   return onRoad;
 }
 /** The handbrake on the road. Dry: the car stops dead straight within 5 to 10 m, whatever its speed. On a wet or snowy road from 70 km/h
     it breaks away instead: the car skids on and whirls round, a quarter turn from 70, right about (180°) from 80. Says whether it had the car in hand. */
 function handbrake(dt, hand, onRoad) {
-  const sp = Math.abs(state.speed), slippery = onRoad && !tunnelAt(state.z) && (wx.settle > 0.25 || wx.wet > 0.3 || wx.rain > 0.3);
+  const sp = Math.abs(state.speed), slippery = onRoad && !tunnelAt(state.z) && (wx.settle > 0.25 || wx.wet > 0.3 || wx.rain > 0.3 || whiteRoad(state.z) > 0.5);
   if (!onRoad || state.air > 0.06) { state.whirl = state.held = null; return false; }
   let w = state.whirl;
   if (!w && hand && !state.held && slippery && state.speed >= 70 / 3.6) {
-    const a = across(state.x, state.z), heading = Math.cos(state.yaw - roadYaw(state.z)) >= 0 ? 1 : -1, dir = Math.abs(state.steer) > 0.15 ? Math.sign(state.steer) : a * heading > 0 ? 1 : -1;      // the way you steer; hands off: towards the road's middle
+    const a = across(state.x, state.z), heading = Math.cos(state.yaw - yawBeside(state.x, state.z)) >= 0 ? 1 : -1, dir = Math.abs(state.steer) > 0.15 ? Math.sign(state.steer) : a * heading > 0 ? 1 : -1;      // the way you steer; hands off: towards the road's middle
     w = state.whirl = { t: 0, from: noseOf(state), turn: dir * (state.speed >= 80 / 3.6 ? Math.PI : Math.PI / 2), time: Math.max(1.15, Math.min(2.5, state.speed / 14 * 0.85)), nose: noseOf(state) };
   }
   if (w) {
     if (Math.abs(Math.atan2(Math.sin(noseOf(state) - w.nose), Math.cos(noseOf(state) - w.nose))) > 0.25) { state.whirl = null; return false; }      // it struck something: from here on as after any knock
     w.t += dt; const k = Math.min(1, w.t / w.time), round = k * k * (3 - 2 * k) ; w.nose = w.from + w.turn * round;
-    const left = Math.max(0, state.speed - 14 * dt), road = roadYaw(state.z) + (Math.cos(state.yaw - roadYaw(state.z)) >= 0 ? 0 : Math.PI);
+    const left = Math.max(0, state.speed - 14 * dt), ry = yawBeside(state.x, state.z), road = ry + (Math.cos(state.yaw - ry) >= 0 ? 0 : Math.PI);
     state.yaw += Math.max(-0.3, Math.min(0.3, Math.atan2(Math.sin(road - state.yaw), Math.cos(road - state.yaw)))) * dt;      // it goes on sliding down the road
     state.speed = left; state.slide = w.nose - state.yaw; state.skid = 1; state.ax = -6; state.lat = Math.sign(w.turn) * 9 * Math.sin(Math.PI * k); state.spin = 0;
     state.x -= Math.sin(state.yaw) * left * dt; state.z -= Math.cos(state.yaw) * left * dt;
@@ -3745,14 +3851,18 @@ const world = { grip: 1, wet: 0, onRoad: true, soft: 0, slope: 0, sag: 0, tow: 0
 function slipstream() {
   if (state.speed < 20) return 0;
   let most = 0; const sin = Math.sin(state.yaw), cos = Math.cos(state.yaw);
-  for (const t of traffic) { if (t.idle || t.wrecked || t.lane === -1) continue; const dx = t.x - state.x, dz = t.z - state.z, along = -dx * sin - dz * cos; if (along > 3 && along < 32 && Math.abs(dx * cos - dz * sin) < 1.6) most = Math.max(most, 1 - (along - 3) / 29); }
+  for (const t of traffic) { if (t.idle || t.wrecked || t.lane === -1) continue; const dx = t.x - state.x, dz = (t.wz ?? t.z) - state.z, along = -dx * sin - dz * cos; if (along > 3 && along < 32 && Math.abs(dx * cos - dz * sin) < 1.6) most = Math.max(most, 1 - (along - 3) / 29); }
   return most;
 }
 
 /** How much of a sand track the road is at z (0: tarmac, 1: all sand), and how it goes up and down under a wheel there (m). */
+/** 1 where the road itself is packed snow the whole year. */
+const whiteRoad = (z) => (way && !tunnelAt(z) ? way.white(z) * (1 - way.rough(z)) : 0);
 const sandTrack = (z) => { const s = wetRoad.u.uSand.value; return smooth(-130, 130, s.x - z) * smooth(-130, 130, z - s.y); };
 /* Loose ground rises and falls in long, gentle waves, slanting across the track. The road's picture has the same waves (swell in its shader), so what you see is what the tyres run over. */
 const bumpAt = (x, z) => 0.034 * Math.sin(z * 0.21 + x * 0.27) + 0.02 * Math.sin(z * 0.37 - x * 0.6 + 1.3) + 0.008 * Math.sin(z * 0.83 + x * 0.9);
+/** How a car lies on the steep hill roads: the road rises along z, whichever way the car faces on it. */
+const lieOf = (z) => Math.atan2(roadY(z - 1) - roadY(z + 1), 2 * wide(z));
 function placeCar(dt) {
   car.position.set(state.x, state.y + 0.034, state.z);           // on top of the tarmac, which lies a little above the road's line
   car.rotation.y = state.yaw;
@@ -3766,15 +3876,16 @@ function placeCar(dt) {
   }
   body.rotation.y = state.slide;
   const fx = state.x - Math.sin(state.yaw) * 2, fz = state.z - Math.cos(state.yaw) * 2;
-  const onHere = Math.abs(across(state.x, state.z)) < ROAD_W / 2 + 0.8, ahead = Math.abs(across(fx, fz)) < ROAD_W / 2 + 0.8 ? roadY(fz) : onHere ? Math.max(roadY(fz) - 0.6, ground(fx, fz)) : ground(fx, fz);
-  car.rotation.x = Math.max(-0.4, Math.min(0.4, Math.atan2(ahead - (onHere ? roadY(state.z) : ground(state.x, state.z)), 2)));
+  const onHere = Math.abs(across(state.x, state.z)) < ROAD_W / 2 + 0.8, ahead = Math.abs(across(fx, fz)) < ROAD_W / 2 + 0.8 ? deckY(fx, fz) : onHere ? Math.max(deckY(fx, fz) - 0.6, ground(fx, fz)) : ground(fx, fz);
+  const zr = besideZ(state.x, state.z), off_ = state.yaw - roadYaw(zr); car.rotation.order = "YXZ"; car.rotation.z = way && onHere ? lieOf(zr) * Math.sin(off_) : 0; car.rotation.x = way && onHere ? lieOf(zr) * Math.cos(off_) : Math.max(-0.4, Math.min(0.4, Math.atan2(ahead - (onHere ? deckY(state.x, state.z) : ground(state.x, state.z)), 2)));
   // The body on its springs: it leans out of bends, dips under braking and squats under power. The tyres follow the ground, the body follows the tyres.
-  const u = car.userData, onIt = Math.abs(across(state.x, state.z)) < ROAD_W / 2 + 0.8, loose = onIt ? Math.max(sandTrack(state.z), (tunnelAt(state.z) ? 0 : wx.settle) * 0.35) : 0;      // takes no speed
+  const u = car.userData, onIt = Math.abs(across(state.x, state.z)) < ROAD_W / 2 + 0.8, loose = onIt ? Math.max(sandTrack(state.z), Math.max(whiteRoad(state.z), tunnelAt(state.z) ? 0 : wx.settle) * 0.35) : 0;      // takes no speed
+  const rocks = way && onIt && !(state.air > 0.05) ? way.rough(state.z) : 0; if (rocks > 0.1) crashShake = Math.max(crashShake, Math.min(0.16, Math.abs(state.speed) * 0.007) * rocks);
   const under = Math.min(1, Math.abs(state.speed) / 4) * loose * (state.air > 0.05 ? 0 : 1); u.under = (u.under || 0) + (under - (u.under || 0)) * Math.min(1, dt * 3);
   const sin = Math.sin(state.yaw + state.slide), cos = Math.cos(state.yaw + state.slide); let mean = 0, roll = 0, pitch = 0;
   for (const w of wheels) {                                // how high the ground is under each tyre
     if (!w.spot) { w.steer.updateWorldMatrix(true, false); w.spot = body.worldToLocal(w.steer.getWorldPosition(new THREE.Vector3())); w.tall = w.steer.parent.getWorldScale(new THREE.Vector3()).y || 1; w.restY ??= w.steer.position.y; }
-    const { x, z } = w.spot; w.up = u.under > 0.002 ? bumpAt(state.x + x * cos + z * sin, state.z - x * sin + z * cos) * u.under : 0;
+    const { x, z } = w.spot; w.up = u.under > 0.002 ? bumpAt(state.x + x * cos + z * sin, state.z - x * sin + z * cos) * u.under : 0; if (rocks) w.up += rocks * stoneUnder(state.x + x * cos + z * sin, state.z - x * sin + z * cos);
     mean += w.up / 4; roll += w.up * Math.sign(x) / (4 * Math.max(0.5, Math.abs(x))); pitch -= w.up * Math.sign(z) / (4 * Math.max(0.8, Math.abs(z)));
   }
   const shiver = Math.min(1, Math.abs(state.speed) / 25) * (onIt ? 0.0006 : 0.007), q = springs(u.springs ||= {}, {
@@ -3809,14 +3920,14 @@ const crashView = () => !!state.wrecked && settings.crashCam && !crash.off && !s
 function crashCamera(dt) {
   crash.t += dt;
   const out = 1 - Math.exp(-crash.t * 0.6), dist = car.userData.length * 0.5 + 2.1 + 2.3 * out, a0 = across(state.x, state.z), s = a0 > 0 ? -1 : 1;
-  const ang = (Math.abs(a0) < RAIL ? roadYaw(state.z) + s * (Math.PI / 2 + 1.1 * Math.cos(crash.t * 0.2)) : state.yaw + Math.PI + 0.75 + crash.t * 0.17) + look.yaw + look.side;      // on the road it sweeps to and fro on the open side
+  const ang = (Math.abs(a0) < RAIL ? yawBeside(state.x, state.z) + s * (Math.PI / 2 + 1.1 * Math.cos(crash.t * 0.2)) : state.yaw + Math.PI + 0.75 + crash.t * 0.17) + look.yaw + look.side;      // on the road it sweeps to and fro on the open side
   const want = new THREE.Vector3(state.x + Math.sin(ang) * dist, car.position.y + 0.75 + 0.95 * out + Math.max(0, look.pitch) * 3, state.z + Math.cos(ang) * dist);
   if (Math.abs(across(state.x, state.z)) < RAIL) {                          // on the road: never behind the barrier or through the tunnel's wall
-    const a = across(want.x, want.z), over = Math.abs(a) - (tunnelAt(want.z, 2) ? Math.min(RAIL, TUBE_W) - 0.8 : RAIL - 0.6), yaw = roadYaw(want.z);
+    const a = across(want.x, want.z), over = Math.abs(a) - (tunnelAt(want.z, 2) ? Math.min(RAIL, TUBE_W) - 0.8 : RAIL - 0.6), yaw = yawBeside(want.x, want.z);
     if (over > 0) { want.x -= Math.sign(a) * over * Math.cos(yaw); want.z += Math.sign(a) * over * Math.sin(yaw); want.y += over * 0.55; }
   }
   want.y = Math.max(want.y, ground(want.x, want.z) + 0.5);
-  if (tunnelAt(want.z, 2)) want.y = Math.min(want.y, roadY(want.z) + TUBE_WALL + 1.5);
+  if (tunnelAt(want.z, 2)) want.y = Math.min(want.y, deckY(want.x, want.z) + TUBE_WALL + 1.5);
   camPos.copy(want); camLook.copy(car.position).y += 0.55;
   camera.position.copy(camPos); camera.lookAt(camLook);
   shakeCamera(0.5);
@@ -3901,9 +4012,9 @@ function poseCamera(dt, snap) {
   const want = car.position.clone().addScaledVector(dir, dist * Math.cos(pitch)).add(new THREE.Vector3(0, rise + dist * Math.sin(pitch), 0));
   want.y = Math.max(want.y, ground(want.x, want.z) + 1.2);
   if (tunnelAt(want.z, 2)) {                                               // stay inside the tube
-    const a = across(want.x, want.z), over = Math.abs(a) - (TUBE_W - 0.8), yaw = roadYaw(want.z);
+    const a = across(want.x, want.z), over = Math.abs(a) - (TUBE_W - 0.8), yaw = yawBeside(want.x, want.z);
     if (over > 0) { want.x -= Math.sign(a) * over * Math.cos(yaw); want.z += Math.sign(a) * over * Math.sin(yaw); }
-    want.y = Math.min(want.y, roadY(want.z) + TUBE_WALL + 1.5);
+    want.y = Math.min(want.y, deckY(want.x, want.z) + TUBE_WALL + 1.5);
   }
   const target = free ? car.position.clone().add(new THREE.Vector3(0, 0.8, 0))
                       : car.position.clone().addScaledVector(dir, -5).add(new THREE.Vector3(0, 1.05, 0));
@@ -4001,11 +4112,11 @@ const DUST = new THREE.Color(1.5, 1.22, 0.9), SMOKE = new THREE.Color(1.05, 1.05
 function updateTyreEffects(dt, onRoad) {
   const sp = Math.abs(state.speed), rear = car.userData.wheels.filter((w) => !w.steer.userData.front);
   const skid = onRoad && sp > 3 && !state.air && (Math.abs(state.slide) > 0.16 || state.skid > 0.15 || state.wheelspin > 0.25 || (keys.has("Space") && sp > 6) || (state.braking && sp > 18));
-  const sandHere = onRoad && sandTrack(state.z) > 0.5, dusty = (!onRoad || sandHere) && sp > 3, wetRoadUnder = onRoad && wx.wet > 0.35, tyres = [];     // (a wet road throws up water instead: see makeSpray in weather.js)
+  const splash = way && onRoad ? way.wet(state.z) : 0, sandHere = onRoad && (sandTrack(state.z) > 0.5 || !!way && way.rough(state.z) > 0.6 && way.wet(state.z) < 0.05 && wx.wet < 0.35 && Math.abs(way.ford(state.z)) > 66), dusty = (!onRoad || sandHere) && sp > 3, wetRoadUnder = onRoad && wx.wet > 0.35, tyres = [];     // (a wet road throws up water instead: see makeSpray in weather.js)
   const p = new THREE.Vector3();
   rear.forEach((w, k) => {
     w.steer.getWorldPosition(p);
-    p.y = roadY(p.z) + 0.03; tyres.push(p.clone());
+    p.y = deckY(p.x, p.z) + 0.03; tyres.push(p.clone());
     const prev = fx.prev[k];
     if (skid && prev && prev.distanceTo(p) > 0.05) {
       const m = new THREE.Matrix4(), q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(p.x - prev.x, p.z - prev.z));
@@ -4023,7 +4134,7 @@ function updateTyreEffects(dt, onRoad) {
         q.life = q.max = (dusty ? 0.7 : 0.4) + Math.random() * 0.45;      // thin and soon gone, so the road and the car stay sharp
         q.pos = p.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.4, dusty ? 0 : 0.15, (Math.random() - 0.5) * 0.4));
         const back = Math.random() * sp * dt; q.pos.x += Math.sin(state.yaw) * back; q.pos.z += Math.cos(state.yaw) * back;      // spread along the way driven since the last picture, not in one heap
-        if (dusty) q.pos.y = (sandHere ? roadY(p.z) : ground(p.x, p.z)) + 0.1;
+        if (dusty) q.pos.y = (sandHere ? deckY(p.x, p.z) : ground(p.x, p.z)) + 0.1;
         q.v.set((Math.random() - 0.5) * 1.5, 0.6 + Math.random() * 1.2, (Math.random() - 0.5) * 1.5)
            .add(new THREE.Vector3(Math.sin(state.yaw), 0, Math.cos(state.yaw)).multiplyScalar(sp * 0.12));
         q.col.copy(dusty ? DUST : SMOKE);
@@ -4031,7 +4142,16 @@ function updateTyreEffects(dt, onRoad) {
       }
     }
   });
-  if (sprayFx && tyres.length) sprayFx.update(state.paused ? 0 : dt, camera, rainO.high || 720, rainO.sky, tyres, new THREE.Vector3(Math.sin(state.yaw), 0, Math.cos(state.yaw)).multiplyScalar(state.speed < 0 ? -1 : 1), sp, onRoad && !tunnelAt(p.z) ? Math.max(wx.wet, wx.settle * 0.8) : 0);
+  if (splash > 0.3 && sp > 2 && !state.paused && fordFx) {      // through the ford: every wheel throws fans of water out to its side, the front ones the higher; mist hangs behind
+    const a = state.yaw, k = Math.min(1, sp / 26), rx = Math.cos(a), rz = -Math.sin(a), fx_ = -Math.sin(a), fz = -Math.cos(a), way_ = Math.sign(state.speed) || 1; fordFx.owed = Math.min(30, (fordFx.owed || 0) + dt * (90 + 330 * k));
+    for (const e of [-1, 1]) for (const h of [-1.4, 1.4]) touch(p.x + rx * e * 0.95 + fx_ * h, p.z + rz * e * 0.95 + fz * h, 0.3, 0.004 + 0.007 * k);      // each wheel ploughs its own waves
+    for (; fordFx.owed >= 1; fordFx.owed--) {
+      const w = car.userData.wheels[Math.floor(Math.random() * car.userData.wheels.length)]; w.steer.getWorldPosition(p); const front = w.steer.userData.front, side = Math.sign((p.x - state.x) * rx + (p.z - state.z) * rz) || 1, mist = Math.random() < 0.06, out = side * (1 + 7.5 * Math.random()) * (0.35 + 0.8 * k) * (mist ? 0.4 : 1), carry = sp * way_ * (mist ? 0.25 : 0.35 + 0.3 * Math.random()), up = mist ? 0.6 : (1 + (front ? 5.6 : 4) * Math.random()) * (0.35 + 0.8 * k), back_ = sp * way_ * dt * Math.random();
+      fordFx.add(p.x + rx * side * 0.16 - fx_ * back_, deckY(p.x, p.z) + 0.12, p.z + rz * side * 0.16 - fz * back_, rx * out + fx_ * carry, up, rz * out + fz * carry, mist ? 1.6 : 0.45 + 0.45 * Math.random(), mist ? 1 : 0);
+    }
+  }
+  if (fordFx && !state.paused) fordFx.tick(dt, mats.waters.spray.uniforms.uSky.value);
+  if (sprayFx && tyres.length) sprayFx.update(state.paused ? 0 : dt, camera, rainO.high || 720, rainO.sky, tyres, new THREE.Vector3(Math.sin(state.yaw), 0, Math.cos(state.yaw)).multiplyScalar(state.speed < 0 ? -1 : 1), sp, onRoad && !tunnelAt(p.z) ? Math.max(wx.wet, wx.settle * 0.8, splash) : 0);
   const pos = fx.dust.geometry.attributes.position, col = fx.dust.geometry.attributes.color;
   fx.parts.forEach((q, i) => {
     if (q.life > 0) {
@@ -4476,15 +4596,16 @@ const WEATHERS = {
 // Each landscape's climate: the weathers "Auto" chooses from there
 const CLIMATE = [["clear", "cloudy", "rain"], ["clear", "fog", "cloudy"], ["clear", "cloudy", "rain"], ["cloudy", "clear", "storm"],
   ["clear", "clear", "cloudy"], ["snow", "clear", "fog"], ["cloudy", "rain", "clear"], ["fog", "rain", "storm"], ["clear", "storm", "clear"], ["clear", "rain", "cloudy"]];
+CLIMATE.push(...PLACES.map((p) => p.climate));
 const wx = { ...WEATHERS.clear, kind: "clear", settle: 0, flash: 0, nextFlash: 0 };
 /* Random (the default): any of the six, changing every couple of minutes and from one stretch of road to the next.
    Auto: only the weathers that suit each landscape's climate. */
 /* Weathers that can happen in each landscape at all: no rain in the desert, no snow where it is warm. */
 const SKIES = [["clear", "cloudy", "rain", "storm", "snow", "fog"], ["clear", "cloudy", "rain", "storm", "fog"], ["clear", "cloudy", "rain", "storm", "snow", "fog"], ["clear", "cloudy", "rain", "storm", "fog"],
   ["clear", "cloudy"], ["clear", "cloudy", "snow", "fog"], ["clear", "cloudy", "rain", "storm", "fog"], ["clear", "cloudy", "rain", "storm", "snow", "fog"], ["clear", "cloudy", "rain", "storm"], ["clear", "cloudy", "rain", "storm"]];
-const DESERT = 4, WARM_LANDS = [3, 4, 8, 9];
+const DESERT = 4, WARM_LANDS = [3, 4, 8, 9]; SKIES.push(...PLACES.map((p) => p.skies)); const DESERTS = [DESERT, ...PLACES.flatMap((p, i) => (p.desert ? [TEN + i] : []))];
 /** A weather someone chose, unless it cannot happen here: then the nearest that can. */
-const possible = (kind, land) => (land === DESERT ? (SKIES[DESERT].includes(kind) ? kind : kind === "fog" ? "clear" : "cloudy") : kind === "snow" && WARM_LANDS.includes(land) ? "cloudy" : kind);
+const possible = (kind, land) => land >= TEN ? (SKIES[land].includes(kind) ? kind : kind === "fog" ? "clear" : "cloudy") : (land === DESERT ? (SKIES[DESERT].includes(kind) ? kind : kind === "fog" ? "clear" : "cloudy") : kind === "snow" && WARM_LANDS.includes(land) ? "cloudy" : kind);
 function weatherWanted() {
   const here = biomeIndex(state.z);
   if (party.sky) return possible(party.sky.weather, here);                        // in a friend's private drive: their weather
@@ -4493,7 +4614,15 @@ function weatherWanted() {
   const slot = Math.floor(state.time / 120), half = Math.floor((-state.z + BIOME_OFFSET) / (BIOME_LEN / 2));   // a new draw every 2 minutes or 750 m
   return list[Math.floor(rng(half * 7 + slot * 13 + 5)() * list.length)];
 }
-let rainFx = null, snowFx = null, sprayFx = null;
+let seaFx = null;
+/** Water thrown up where a big fish leaves the water or falls back (kind 0; size: about its length in m), or a whale's breath (kind 1). */
+function seaSplash(x, y, z, size, kind) {
+  if (kind === 2) return touch(x, z, size * 0.4, 0.012 * Math.sqrt(size)); if (!kind) touch(x, z, Math.max(1.2, size * 0.22), 0.05 * Math.sqrt(size));
+  if (!seaFx || Math.hypot(x - camera.position.x, z - camera.position.z) > 260) return; const R = Math.random;
+  if (kind) { for (let i = 0; i < 26; i++) { const up = (4 + 4.5 * R()) * size; seaFx.add(x + (R() - 0.5) * 0.7, y + R(), z + (R() - 0.5) * 0.7, (R() - 0.5) * 1.6, up, (R() - 0.5) * 1.6, 0.9 + 0.8 * R(), i % 3 ? 0 : 1); } return; }
+  for (let i = 0, n = Math.min(130, 16 + size * 8); i < n; i++) { const a = R() * Math.PI * 2, r = size * (0.08 + 0.2 * R()), out = Math.sqrt(size) * (0.3 + 0.8 * R()), up = Math.sqrt(size) * (0.7 + 1.7 * R()); seaFx.add(x + Math.cos(a) * r, y + 0.1, z + Math.sin(a) * r, Math.cos(a) * out, up, Math.sin(a) * out, 0.7 + Math.sqrt(size) * 0.28 * R(), i % 6 ? 0 : 1); }
+}
+let rainFx = null, snowFx = null, sprayFx = null, fordFx = null;
 function initWeather() {
   const N = 2600, box = (n, sz) => { const a = new Float32Array(n * sz); return a; };
   rainFx = makeRain(); sprayFx = makeSpray();
@@ -4505,11 +4634,11 @@ function initWeather() {
   { const g = flake.getContext("2d"), gr = g.createRadialGradient(16, 16, 0, 16, 16, 16); gr.addColorStop(0, "rgba(255,255,255,1)"); gr.addColorStop(0.5, "rgba(255,255,255,0.6)"); gr.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = gr; g.fillRect(0, 0, 32, 32); }
   snowFx = new THREE.Points(sg, new THREE.PointsMaterial({ map: new THREE.CanvasTexture(flake), color: "#ffffff", size: 0.2, transparent: true, opacity: 0, depthWrite: false, fog: false }));
   snowFx.frustumCulled = false;
-  scene.add(rainFx, snowFx, sprayFx);
+  scene.add(rainFx, snowFx, sprayFx, (fordFx = carSplash()), (seaFx = carSplash(900)));
   wx.kind = weatherWanted(); Object.assign(wx, WEATHERS[wx.kind]); if (wx.kind === "snow") wx.settle = 0.45;
 }
 /** The rain's light: the sky's, and the car's own headlamps at night. */
-const rainO = { sky: new THREE.Color(), lamp: { at: new THREE.Vector3(), to: new THREE.Vector3(), power: 0 }, ground: (x, z) => (Math.abs(x - roadX(z)) < 11.2 ? roadY(z) + 0.02 : null) };
+const rainO = { sky: new THREE.Color(), lamp: { at: new THREE.Vector3(), to: new THREE.Vector3(), power: 0 }, ground: (x, z) => (Math.abs(way ? across(x, z) : x - roadX(z)) < 11.2 ? deckY(x, z) + 0.02 : null) };
 function updateRain(dt) {
   const o = rainO, p = car.userData.places?.[0], L = o.lamp; o.camera = camera; o.dt = state.paused ? 0 : dt; o.amount = wx.rain; o.storm = wx.storm; o.wind = wx.wind; o.hide = tunnelAt(camera.position.z); o.car = car; o.high = composer.world?.height || innerHeight;
   o.sky.copy(skyTone).multiplyScalar(0.95 - 0.3 * wx.storm);
@@ -4521,9 +4650,13 @@ function settleWeather(dt) {
   const roof = tunnelAt(state.z), i0 = Math.floor(-state.z / CHUNK); let near = 1e6, next = 1e6;
   for (let i = i0 - 2; i <= i0 + 9; i++) if (tunnelIn(i)) { const z = -(i + 0.5) * CHUNK; if (Math.abs(z - state.z) < Math.abs(near - state.z)) { next = near; near = z; } else next = z; }
   {      // the stretch of desert nearest to here, where the road is a track of sand
-    const k = Math.floor((-state.z + BIOME_OFFSET) / BIOME_LEN), at = ROUTE.length === 1 ? (ROUTE[0] === DESERT ? 0 : null) : [k, k + 1, k - 1].find((q) => ROUTE[mod(q, ROUTE.length)] === DESERT) ?? null, s = wetRoad.u.uSand.value;
+    const k = Math.floor((-state.z + BIOME_OFFSET) / BIOME_LEN), at = ROUTE.length === 1 ? (DESERTS.includes(ROUTE[0]) ? 0 : null) : [k, k + 1, k - 1].find((q) => DESERTS.includes(ROUTE[mod(q, ROUTE.length)])) ?? null, s = wetRoad.u.uSand.value;
     if (at === null) s.set(-1e6, -1e6); else if (ROUTE.length === 1) s.set(1e6, -1e6); else s.set(BIOME_OFFSET - at * BIOME_LEN, BIOME_OFFSET - (at + 1) * BIOME_LEN);
   }
+  {      // and the pass where the road lies under snow
+    const k = Math.floor((-state.z + BIOME_OFFSET) / BIOME_LEN), at = way && !way.valley ? [k, k + 1, k - 1].find((q) => BIOMES[ROUTE[mod(q, ROUTE.length)]].white > 0.5) ?? null : null, s = wetRoad.u.uWhite.value; if (at === null) s.set(-1e6, -1e6); else s.set(BIOME_OFFSET - at * BIOME_LEN, BIOME_OFFSET - (at + 1) * BIOME_LEN);
+  }
+  if (way) { wetRoad.u.uReach.value = way.REACH; const f = way.nearFord(state.z), a = state.z - f; let b = 1e6; for (const q of way.fords) for (const n of [-1, 0, 1]) { const zf = q + (Math.round((state.z - q) / way.around) + n) * way.around; if (Math.abs(zf - a) > 5 && Math.abs(zf - state.z) < Math.abs(b - state.z)) b = zf; } wetRoad.u.uFord.value.set(a, b); } else wetRoad.u.uFord.value.set(1e6, 1e6);
   const show = !inspect.on, U = wetRoad.u; WXLAND[0] = show ? wx.settle : 0; WXLAND[1] = show ? Math.max(wx.rain, wx.wet * 0.8 * (1 - wx.settle)) : 0; WXLAND[2] = near; WXLAND[3] = next; U.uSnowy.value = WXLAND[0]; U.uTun.value.set(near, next);
   const u = car?.userData; if (!u?.body) return;
   const fast = Math.min(1, Math.abs(state.speed) / 40), snowing = wx.snow > 0.3 && !roof && show, most = 1 - 0.5 * fast;      // the wind of driving blows part of it off again
@@ -4748,7 +4881,7 @@ function roomAt(x, z, f) {
 }
 /** Can an animal stand here? Behind the barrier, on dry, fairly level, open ground. */
 function grazing(x, z, side, a) {
-  if (across(x, z) * side < Math.max(FENCE, RAIL + 0.6 + (a?.reach || 0)) || inHill(x, z) || ground(x, z) < roadY(z) - 1.5 || Math.abs(ground(x + 1, z) - ground(x - 1, z)) > 1.6 || Math.abs(ground(x, z + 1) - ground(x, z - 1)) > 1.6) return false;
+  if (across(x, z) * side < Math.max(FENCE, RAIL + 0.6 + (a?.reach || 0)) || inHill(x, z) || inFall(x, z, a?.reach || 0) || (way ? way.covered(z, 6) || way.inRiver(x, z) || !!lay?.taken(x, z, 0.8 + (a?.reach || 0)) || ground(x, z) < landY(z) - (way.hilly(z) > 0.95 ? 14 : 1.5) : ground(x, z) < roadY(z) - 1.5) || Math.abs(ground(x + 1, z) - ground(x - 1, z)) > 1.6 || Math.abs(ground(x, z + 1) - ground(x, z - 1)) > 1.6) return false;
   let clear = true; solidContacts(x, z, a?.wide || 0.8, () => { clear = false; });
   return clear;
 }
@@ -5089,8 +5222,8 @@ function updateSound() {
   sound.gain.gain.setTargetAtTime(vol * carVol(), t, 0.1);
   const quiet = sound.muted || state.paused || state.photo, k = Math.min(1, sp / 70);
   const onRoad = Math.abs(across(state.x, state.z)) < ROAD_W / 2 + 0.8;
-  sound.roar.gain.setTargetAtTime(quiet ? 0 : k * (onRoad ? 0.05 : 0.14) * carVol(), t, 0.15);       // gravel and grass are much louder
-  sound.roarF.frequency.setTargetAtTime(onRoad ? 260 + k * 200 : 600, t, 0.2);
+  sound.roar.gain.setTargetAtTime(quiet ? 0 : k * (onRoad ? 0.05 : 0.14) * carVol() + (quiet || !way || !onRoad ? 0 : Math.min(1, sp / 12) * (0.09 * way.rough(state.z) + 0.1 * way.wet(state.z)) * carVol()) + (quiet || !way ? 0 : 0.11 * Math.max(0, 1 - Math.abs(way.ford(state.z)) / 170) ** 2 * carVol()), t, 0.15);       // gravel and grass are much louder
+  sound.roarF.frequency.setTargetAtTime(onRoad ? 260 + k * 200 + (way ? 420 * way.rough(state.z) + 900 * way.wet(state.z) : 0) : 600, t, 0.2);
   sound.wind.gain.setTargetAtTime(quiet ? 0 : (k * k * 0.06 + wx.wind * wx.cover * 0.012) * carVol(), t, 0.2);
   if (sound.rain) sound.rain.gain.setTargetAtTime(quiet ? 0 : wx.rain * 0.05 * carVol(), t, 0.4);
   const skid = onRoad && sp > 3 && !state.air && (Math.abs(state.slide) > 0.16 || state.skid > 0.15 || state.wheelspin > 0.25 || (keys.has("Space") && sp > 6) || (state.braking && sp > 18));
@@ -5112,16 +5245,18 @@ function click(f) {
    ===================================================================== */
 const $ = (id) => document.getElementById(id);
 const dial = createDial($("hudDial"), REDLINE), miniMap = createMap($("hudMap"), {
-  state, traffic, get friends() { return friends; }, roadX, roadY, P, ground, biomeMix, route: () => ROUTE.join(), snow: () => wx.settle || 0, places: placesAhead, far: (m) => gapText(Math.max(0, Math.round(m / 10) * 10)) }, $("hudPlaces"));
+  state, traffic, get friends() { return friends; }, roadX, roadY, fine: () => !!way && !way.valley, P, ground, biomeMix, route: () => ROUTE.join(), snow: () => wx.settle || 0, river: (x, z) => !!way && way.inRiver(x, z), places: placesAhead, far: (m) => gapText(Math.max(0, Math.round(m / 10) * 10)) }, $("hudPlaces"));
 /** What comes next along the road: landscapes, tunnels, sights and the finish, nearest first. */
 function placesAhead() {
-  const out = [], n = Math.floor((-state.z + BIOME_OFFSET) / BIOME_LEN), many = ROUTE.length > 1, add = (kind, name, z, x) => { const d = state.z - z; if (d > 0) out.push({ kind, name, z, x, d }); };
+  const out = [], n = Math.floor((-state.z + BIOME_OFFSET) / BIOME_LEN), many = new Set(ROUTE).size > 1, add = (kind, name, z, x) => { const d = state.z - z; if (d > 0) out.push({ kind, name, z, x, d }); };
   for (let k = n; k <= n + 2; k++) {
-    const start = BIOME_OFFSET - k * BIOME_LEN, land = ROUTE[mod(k, ROUTE.length)], s = SCENIC[land];
+    const start = BIOME_OFFSET - k * BIOME_LEN, land = ROUTE[mod(k, ROUTE.length)], s = SCENIC[land] || [land, ...PLACES[land - TEN].see];
     if (many) add("land", BIOMES[land].name, start);
     if (s && !/Tunnel/.test(s[2])) add("view", s[2], start - s[1]);
     const i = Math.floor((-start + BIOME_LEN * 0.7) / CHUNK); for (let j = i - 1; j <= i + 1; j++) if (tunnelIn(j)) { add("tunnel", TUNNEL_NAMES[BIOMES[land].name] || "Tunnel", -(j + 0.5) * CHUNK + TUNNEL); break; }
   }
+  if (way) for (const q of way.fords) add("water", "Water crossing", q + Math.floor((state.z - q) / way.around) * way.around);
+  if (way) for (const b of way.spans) { const q = b.z + b.hb; add("view", b.name, q + Math.floor((state.z - q) / way.around) * way.around); }
   for (const c of chunks.values()) for (const o of c.userData.wonders || []) if (o.type === "waterfall" || o.type === "fountain") add("water", o.type === "fountain" ? "Fountain" : "Waterfall", o.z, o.x);
   const r = race.now(); if (r) add("flag", "Finish", r.end); else if (trial) add("flag", "Finish", -trial.len);
   return out.sort((a, b) => a.d - b.d);
@@ -5168,7 +5303,7 @@ function updateHud(onRoad) {
   if (b !== state.biome) {
     state.biome = b;
     $("hudPlace").textContent = BIOMES[b].name;
-    $("hudNextRow").hidden = ROUTE.length < 2;
+    $("hudNextRow").hidden = new Set(ROUTE).size < 2;
     $("hudNext").textContent = BIOMES[ROUTE[mod(ROUTE.indexOf(b) + 1, ROUTE.length)]].name;
     const el = $("banner");
     el.innerHTML = `<small>${BIOMES[b].tag}</small>${BIOMES[b].name}`;
@@ -5230,8 +5365,27 @@ addEventListener("pagehide", keepDrive);
 function play() { menu.close(); playBtn.click(); }
 /* Places worth starting at: the landscape, how far into it (m), and what is there. */
 const SCENIC = [[0, 860, "Tunnel in the pines"], [1, 520, "Along the lake shore"], [2, 560, "Village street"], [3, 520, "Road above the sea"], [4, 480, "Canyon walls"], [5, 480, "Snow under the peaks"], [6, 480, "Falling leaves"], [7, 520, "Heather hills"], [8, 480, "Golden plain"], [9, 480, "Water on both sides"]];
+/** Runs then() once the two maps' models are here (at once for every other route). */
+function whenHere(route, then) {
+  if (!MAPS[route] || lands.ready) return then();
+  $("menuHelp").textContent = "Loading the map…"; fetchLands().then(then, () => { $("menuHelp").textContent = "The map couldn't be loaded. Check your connection and try again."; });
+}
+/** A new drive on one of the two maps, at landscape i of it. */
+function startMap(i, into = PLACES[i - TEN].see[0] - 170) {
+  if (party.net.status === "on") { $("menuHelp").textContent = "Leave the private drive first: the two maps are for driving alone."; return; }
+  const name = i === TEN + 12 ? "valley" : "india";
+  whenHere(name, () => {
+    if (settings.mode === "journey") { settings.mode = "free"; if (state.running) applyMode(); }
+    const other = settings.route !== name; stopTrial(); race.stop(); settings.route = name; saveSettings();
+    const at = BIOME_OFFSET - into - (name === "india" ? (i - TEN) * BIOME_LEN : 0);
+    if (!state.running) { resumeDrive = { z: at }; if (world_built) setRoute(name); else takeRoute(name); return play(); }
+    if (other) setRoute(name); state.dist = 0; state.time = 0; state.biome = -1; goTo(at); setPaused(false);
+  });
+}
 /** A new drive in landscape i; `into` is how far into it, or nothing for its beginning. */
 function startAt(i, into) {
+  if (i >= TEN) return startMap(i, into);
+  if (MAPS[settings.route]) { settings.route = "all"; saveSettings(); setRoute("all"); }
   if (party.net.status === "on" && settings.route !== "all") { settings.route = "all"; saveSettings(); setRoute("all"); }
   const one = settings.route !== "all"; stopTrial(); race.stop();
   if (one) { settings.route = String(i); saveSettings(); }
@@ -5242,16 +5396,17 @@ function startAt(i, into) {
   goTo(at); setPaused(false);
 }
 /** The drive that was under way when the game was last closed. */
-function lastDrive() { const d = driveBefore; return d && { text: distText(d.dist), go() {
+function lastDrive() { const d = driveBefore; return d && { text: distText(d.dist), go() { whenHere(d.route, () => {
   stopTrial(); race.stop();
   if (settings.route !== (d.route ?? "all")) { settings.route = d.route ?? "all"; saveSettings(); setRoute(settings.route); }
   const i = CARS.findIndex((c) => c.model === d.car); if (i >= 0 && i !== chosenCar() && !(settings.mode === "journey" && journey?.isCarLocked(d.car))) chooseCar(i);
   state.dist = d.dist; state.time = d.time || 0; goTo(d.z); setPaused(false);
-} }; }
+}); } }; }
 
 /* Time trial: a standing start on an empty road, against your own best over the same distance. */
+let world_built = false;
 const trialTime = (t) => Math.floor(t / 60) + ":" + (t % 60).toFixed(1).padStart(4, "0");
-const trialBests = () => stored("rfr-trials") || {};
+const trialBests = () => stored("rfr-trials-2") || {};
 const gapText = (m) => (m >= 1000 ? distText(m) : settings.units === "mph" ? Math.round(m * 1.0936) + " yd" : Math.round(m) + " m");
 function startTrial(len) {
   if (!state.running) { trialNext = len; return play(); }
@@ -5295,7 +5450,7 @@ function updateTrial(dt) {
   else gap.textContent = distText(Math.max(0, trial.len + state.z)) + " to go";
   if (-state.z >= trial.len) {
     const first = !trial.best, won = first || t < trial.best.time, len = trial.len;
-    if (won) localStorage.setItem("rfr-trials", JSON.stringify({ ...trialBests(), [len]: { time: t, car: CARS[state.carIdx].name, splits: trial.splits.map((x) => Math.round(x * 100) / 100) } }));
+    if (won) localStorage.setItem("rfr-trials-2", JSON.stringify({ ...trialBests(), [len]: { time: t, car: CARS[state.carIdx].name, splits: trial.splits.map((x) => Math.round(x * 100) / 100) } }));
     const duel = !r ? "" : r.time !== undefined ? `${r.name} won by ${(t - r.time).toFixed(1)} s · ` : `You beat ${r.name} by ${gapText(r.car.z - state.z)} · `;
     trial.done = true; stopTrial(); party.send({ t: "best", len, time: t });
     const el = $("banner"); el.innerHTML = `<small>${duel}${won ? "New personal best" : `Best ${trialTime(trialBests()[len].time)}`}</small>${trialTime(t)}`;
@@ -5308,13 +5463,13 @@ const placeMe = () => `<small>${place(race.order().findIndex((o) => o.you) + 1)}
 const race = createRace({
   THREE, state, traffic, roadX, roadY, roadYaw, wide, across, rail: RAIL, inTunnel: (z) => !!tunnelAt(z, 4), time: trialTime, dist: distText, get scene() { return scene; },
   friends: () => [...friends.values()], me: () => party.net.id, lane: (row) => LANE + row * LANE_W, grip: () => wx.grip,
-  top: (t) => CARS.find((c) => c.model === t.model)?.max || 80, pull: (t) => (CARS.find((c) => c.model === t.model)?.acc || 18) * 0.5, carName: (t) => (t ? carName(t.model) : CARS[state.carIdx].name),
+  top: (t) => CARS.find((c) => c.model === t.model)?.max || 80, pull: (t) => paceOf(CARS.find((c) => c.model === t.model) || { max: 80, acc: 18 }).rate, carName: (t) => (t ? carName(t.model) : CARS[state.carIdx].name),
   show(small, big, line) { $("trialName").textContent = small; $("trialTime").textContent = big; $("trialGap").textContent = line; $("trialGap").className = ""; $("hudTrial").hidden = false; },
   hide() { $("hudTrial").hidden = true; }, board: showBoard,
   finished(t) {
-    const r = race.now(), won = race.order().findIndex((o) => o.you) + 1, key = r.len + "-" + r.level, all = stored("rfr-races") || {}, was = all[key];
+    const r = race.now(), won = race.order().findIndex((o) => o.you) + 1, key = r.len + "-" + r.level, all = stored("rfr-races-2") || {}, was = all[key];
     if (r.friends) party.send({ t: "fin", time: t });
-    else if (!was || won < was.place || (won === was.place && t < was.time)) localStorage.setItem("rfr-races", JSON.stringify({ ...all, [key]: { place: won, of: race.order().length, time: t, car: CARS[state.carIdx].name } }));
+    else if (!was || won < was.place || (won === was.place && t < was.time)) localStorage.setItem("rfr-races-2", JSON.stringify({ ...all, [key]: { place: won, of: race.order().length, time: t, car: CARS[state.carIdx].name } }));
     showBanner(placeMe() + trialTime(t));
     setTimeout(() => { if (race.now() === r && state.running && !menu.isOpen()) { setPaused(true); menu.open("results"); } }, 2600);
   },
@@ -5496,7 +5651,7 @@ addEventListener("wheel", (e) => {                                   // closer t
 function carFacts(c) {
   const mph = settings.units === "mph", goal = mph ? 26.82 : 27.78;
   const b = bodyOf(c); let v = 0, t = 0, gear = 1, wait = 0;
-  while (v < goal && t < 30) {
+  while (v < goal && t < 90) {
     const top = c.max * GEAR_TOP[gear - 1];
     if (IDLE + (LIMIT - IDLE) * v / top > 7400 && gear < 7) { gear++; wait = 0.18; }
     v += (Math.min(b.muLong * 9.81, enginePush(b, v, 900 + 7600 * v / (c.max * GEAR_TOP[gear - 1]), wait > 0 ? 0.2 : 1)) - b.roll - b.drag * v * v) * 0.02;
@@ -5511,9 +5666,9 @@ const songs = createSongs({ settings, save: saveSettings, audio: () => sound.ctx
 const menu = createMenu({
   songs,
   state, settings, CARS, COLORS: CAR_COLORS, get: getSetting, set: setSetting, canFullScreen: fullScreen.can, fullDetail: FULL_DETAIL, canFullDetail: () => fullHere, carFacts, lastDrive,
-  running: () => state.running, distance: () => distText(state.dist), placeName: () => (state.biome >= 0 ? BIOMES[state.biome].name : ""), landHere: () => (state.running ? biomeIndex(state.z) : 0),
+  running: () => state.running, distance: () => distText(state.dist), placeName: () => (state.biome >= 0 ? BIOMES[state.biome].name : ""), landHere: () => (state.running && !way ? biomeIndex(state.z) : 0),
   isCarLocked: (m) => !!(state.running && journey?.isCarLocked(m)), isColorLocked: (h) => !!(state.running && journey?.isColorLocked(h)),
-  events: { race, party, friends, trialTime, distText, startRace, openParty, inviteLink, cleanCode, cleanName, leaveParty, voice, myName, raceBest: (len, level) => (stored("rfr-races") || {})[len + "-" + level],
+  events: { race, party, friends, trialTime, distText, startRace, openParty, inviteLink, cleanCode, cleanName, leaveParty, voice, myName, raceBest: (len, level) => (stored("rfr-races-2") || {})[len + "-" + level],
     raceTogether(len, land) { const grid = [0, ...[...friends.values()].filter((f) => f.ready).map((f) => f.id)].sort((a, b) => a - b); party.send({ t: "race", len, land, grid }); startRace({ len, land, friends: grid }); },
     gotoFriend(id) { const f = friends.get(id); if (!f) return; race.stop(); goTo(f.z + 14); setPaused(false); }, endRace() { race.stop(); startTraffic(); setPaused(false); } },
   leave() { if (race.now()?.over) { race.stop(); startTraffic(); }
@@ -5528,15 +5683,16 @@ const menu = createMenu({
   onRoad() { goBack(); setPaused(false); },
   restart() { if (trial) return startTrial(trial.len); if (race.on() && !race.now().friends) { const r = race.now(); return startRace({ len: r.len, land: r.land }); } race.stop(); state.dist = 0; state.time = 0; goTo(0); setPaused(false); },
   route() {
-    const heights = []; for (let k = 0; k <= 200; k++) heights.push(roadY(-(k / 200) * BIOME_LEN * 10));
+    const heights = []; for (let k = 0; k <= 200; k++) heights.push(tenY(-(k / 200) * BIOME_LEN * 10));
     const lap = BIOME_LEN * 10;
-    return { heights, at: mod(-state.z, lap) / lap, length: distText(lap), mark: (f) => distText(lap * f).replace(/ .*/, ""), tunnels: BIOMES.map((b, i) => (i * BIOME_LEN + BIOME_LEN * 0.7 - BIOME_OFFSET) / lap), places: BIOMES.map((b, i) => ({ name: b.name, f: -landStart(i) / lap, text: distText(-landStart(i)) })) };
+    return { heights, at: way ? 0 : mod(-state.z, lap) / lap, length: distText(lap), mark: (f) => distText(lap * f).replace(/ .*/, ""), tunnels: BIOMES.slice(0, TEN).map((b, i) => (i * BIOME_LEN + BIOME_LEN * 0.7 - BIOME_OFFSET) / lap), places: BIOMES.slice(0, TEN).map((b, i) => ({ name: b.name, f: -landStart(i) / lap, text: distText(-landStart(i)) })) };
   },
   setRoute(v) { if (party.net.status === "on") return; settings.route = v; saveSettings(); stopTrial(); race.stop(); if (state.running) { setRoute(v); } },
+  maps() { fetchLands().catch(() => {}); return { on: way ? settings.route : "", here: way ? biomeIndex(state.z) : -1, length: distText(BIOME_LEN * 12), india: MAPS.india.map((i) => ({ i, name: BIOMES[i].name, tag: BIOMES[i].tag })), valley: MAPS.valley[0] }; },
   startAt, scenic: () => SCENIC.map(([land, d, name]) => ({ name, land: BIOMES[land].name, text: distText(land * BIOME_LEN + d - BIOME_OFFSET) })), startScenic: (i) => startAt(SCENIC[i][0], SCENIC[i][1]), savedPlace() { const p = stored("rfr-place"); return p && { text: distText(p.dist), place: "Saved in " + p.name + "." }; },
   savePlace() { localStorage.setItem("rfr-place", JSON.stringify({ z: state.z, route: settings.route, dist: state.dist, name: BIOMES[biomeIndex(state.z)].name })); },
   gotoSaved() {
-    const p = stored("rfr-place"); if (!p) return;
+    const p = stored("rfr-place"); if (!p) return; if (MAPS[p.route] && !lands.ready) return whenHere(p.route, () => this.gotoSaved());
     stopTrial(); race.stop(); if (party.net.status === "on" && p.route !== "all") return flashWarn("That place is on another route", 2500); const other = settings.route !== p.route; settings.route = p.route; saveSettings();
     if (!state.running) { resumeDrive = p; return play(); }
     if (other) setRoute(p.route);
@@ -5553,13 +5709,13 @@ $("photoExit").addEventListener("click", () => setPhoto(false));
 
 /** Drive one landscape forever, or all ten in turn ("all"). Rebuilds the world and starts at the beginning of the route. */
 function setRoute(v) {
-  ROUTE = v === "all" || BIOMES[v] === undefined ? BIOMES.map((_, i) => i) : [Number(v)];
+  takeRoute(v);
   if (!state.running) return;
   const shared = SHARED();
   for (const [, g] of chunks) {
     scene.remove(g);
     journey?.forgetChunk(g);
-    g.traverse((o) => { if (o.geometry && !shared.has(o.geometry) && !o.userData.keep) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); if (o.material?.userData?.chunkOwned) o.material.dispose(); });
+    g.traverse((o) => { if (o.geometry && !shared.has(o.geometry) && !o.userData.keep) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); o.userData.loose?.(); if (o.material?.userData?.chunkOwned) o.material.dispose(); });
   }
   chunks.clear();
   resetToRoad(0); state.biome = -1;
@@ -5581,6 +5737,7 @@ function pauseQuiet(p) { if (p) holdBack(); state.paused = p; keys.clear(); upda
 /** Free Ride or Journey: the same drive; Journey adds its goals on top. Can be switched any time in Settings. */
 function applyMode() {
   const on = settings.mode === "journey";
+  if (on && way) { settings.route = "all"; saveSettings(); setRoute("all"); }      // Journey's sights are in the ten landscapes
   journey?.setEnabled(on);
   document.body.classList.toggle("journey", on);
   if (on && journey && car && journey.isCarLocked(CARS[state.carIdx].model)) setCar(journey.starterIndex());
@@ -5868,6 +6025,9 @@ function frame(t) {
   sun.position.copy(sun.target.position).addScaledVector(SUN_DIR, 200);
   if (mats.water) mats.water.normalMap.offset.set(t * 0.00002, t * 0.000035);   // drifting ripples
   if (mats.fall) { mats.fall.map.offset.y = (t * 0.0009) % 1; mats.fallSheet.map.offset.y = (t * 0.0012) % 1; mats.river.map.offset.y = -(t * 0.0004) % 1; } flowTunnels(t);   // falling and flowing water
+  if (way) { const c = Math.floor(-state.z / CHUNK), w = P3(state.z, "water"); mats.terrain.userData.maps.value = 1; lands.tick(t / 1000 % 10000, TIMES[hourNow()]?.lights ? 1 : 0, wx.settle); wetRoad.tone.value.set(...w); if (!state.paused) for (let k = c - 1; k <= c + 2; k++) if (chunks.has(k)) live(way, chunks.get(k), dt, t / 1000, state.z, 0, seaSplash); if (!state.paused) for (const [k, g] of chunks) if (g.userData.sea && k >= c - 3 && k <= c + 5) sail(g.userData.sea, t / 1000 % 10000, seaSplash, camera.position); if (seaFx && !state.paused) seaFx.tick(dt, mats.waters.spray.uniforms.uSky.value); } else if (mats.waters) { lands.u.uTime.value = t / 1000 % 10000; wetRoad.tone.value.set(...P3(state.z, "water")); }
+  if (mats.waters) mats.waters.spray.uniforms.uSky.value = rainO.sky.r !== undefined ? Math.max(0.05, (rainO.sky.r + rainO.sky.g + rainO.sky.b) / 3) : 1;
+  else mats.terrain.userData.maps.value = 0;
   mats.grass.userData.time.value = t / 1000;
   clouds.position.copy(camera.position);
   scene.fog.density += (0.0016 * mistAt(state.z) * (wx.fog - 0.45 * Math.max(0, 1.6 - wx.fog)) - scene.fog.density) * 0.02;   // each landscape's own mist, changing gently
@@ -5878,8 +6038,8 @@ function frame(t) {
     mats.water.color.copy(WATER_BASE).multiply(tmpColor.setRGB(Wt[0], Wt[1], Wt[2]));
   }
   stars.position.copy(camera.position);
-  mountains.position.set(camera.position.x, roadY(state.z), camera.position.z);
-  { const u = mountains.material.userData.u; u.uDust.value = P(state.z, "sandy"); mats.terrain.userData.haze.value = Math.min(0.85, 0.18 + 0.045 * wx.fog * wx.fog); waterU.uFarMost.value = mats.terrain.userData.hazeLow.value = Math.min(1, 0.1 + 0.05 * wx.fog * wx.fog); u.uSnowLine.value = 330 - 240 * P(state.z, "snow") + 130 * u.uDust.value; u.uAir.value = 0.14 + 0.1 * wx.fog * wx.fog; }      // ice caps on every range: far down on the pass, only on the highest tops over the desert
+  mountains.position.set(camera.position.x, roadY(state.z), camera.position.z); mountains.scale.y = way ? 0.22 + 0.78 * way.hilly(state.z) : 1;      // the plains have low hills on the horizon
+  { const u = mountains.material.userData.u; u.uDust.value = P(state.z, "sandy"); mats.terrain.userData.haze.value = Math.min(0.85, 0.18 + 0.045 * wx.fog * wx.fog); waterU.uFarMost.value = mats.terrain.userData.hazeLow.value = Math.min(1, 0.1 + 0.05 * wx.fog * wx.fog); u.uSnowLine.value = 330 - 240 * P(state.z, "snow") + (way ? 700 * (1 - smooth(0, 0.4, P(state.z, "icy"))) - 190 * P(state.z, "icy") : 0) + 130 * u.uDust.value; u.uAir.value = 0.14 + 0.1 * wx.fog * wx.fog; }      // ice caps on every range: far down on the pass, only on the highest tops over the desert
   updateMusic();
   clouds.update(renderer, state.paused ? 0 : dt, wx.wind);
   updateBirds(t / 1000);
@@ -5894,6 +6054,10 @@ function frame(t) {
   updateAir(dt);
   // Each of the extra views (the wet road's mirror image, the mirrors, what the paint reflects) draws the world again: a modest device does one at a time, with a picture free of them between
   const turn = perf.scale < 1 && !inspect.on ? [0, 3, 1, 0, 3, 2][frame.n = ((frame.n || 0) + 1) % 6] : -1;
+  wetRoad.u.uPom.value = settings.quality === "high" || settings.quality === "ultra" ? 1 : 0;
+  if (way && !state.paused && !inspect.on && settings.quality !== "low" && settings.quality !== "verylow") {      // the ripples: round the car at a crossing, and round the middle of a bridge
+    const f = Math.abs(way.ford(state.z)), B = way.span(state.z), at = f < 110 ? { x: car.position.x, z: car.position.z, size: 44, speed: 2.4, fade: 0.985 } : B.b && Math.abs(B.d) < B.b.hb + 260 ? { x: B.b.cx, z: state.z - B.d, size: 300, speed: 6, fade: 0.994 } : null; ripple(renderer, dt, at, f < 110 ? wetRoad.u.uRain.value : 0);
+  } else if (!state.paused) ripple(renderer, dt, null);
   if (turn < 1) updateWetRoad(); else if (turn > 0) camera.updateMatrixWorld();
   if (turn < 0 || turn === 1) updateCarMirrors();
   updateCrowd();
@@ -5967,7 +6131,7 @@ async function build(step) {
   initStars();
   initWeather();
   journey = createJourney({
-    THREE, scene, state, settings, across, BIOMES, SKIES, CARS, CAR_COLORS, wx, foxes, chunks, SUN_DIR, CHUNK, ROAD_W, LANE, BIOME_LEN, BIOME_OFFSET,
+    THREE, scene, state, settings, across, BIOMES: BIOMES.slice(0, TEN), SKIES: SKIES.slice(0, TEN), CARS, CAR_COLORS, wx, foxes, chunks, SUN_DIR, CHUNK, ROAD_W, LANE, BIOME_LEN, BIOME_OFFSET,
     biomeIndex, roadX, roadY, roadYaw, ground: landAt, getRoute: () => ROUTE, getCamera: () => camera, getCar: () => car, getAudio: () => sound.ctx,
     setCar, setColor: setCarColor, renderCarButtons, pauseQuiet, hour: hourNow,
   });
@@ -5979,7 +6143,8 @@ async function build(step) {
   applyQuality();
   applyTime();
   initTouchControls();
-  setRoute(settings.route);
+  if (MAPS[settings.route]) await fetchLands().catch(() => { settings.route = "all"; });
+  world_built = true; setRoute(settings.route);
   let chosen = CARS[state.carIdx] ? state.carIdx : 0;       // picked on the welcome screen (already loaded by then)
   if (settings.mode === "journey" && journey.isCarLocked(CARS[chosen].model)) chosen = journey.starterIndex();
   await step(0.3);
@@ -6032,7 +6197,7 @@ async function begin(step) {
 }
 
 // Testing aid: open the page with #debug to reach the game state from the browser console.
-if (location.hash === "#debug") window.__rfr = { CARS, setCamera, state, hours, applyTime, readHours, mixLight, get nowT() { return nowT; }, physics, keys, updateCrowd, updateReflections, updateChunks, updateTraffic, look, songs, harm, pace, damagePlayer, mend, settleWeather, updateWeather, packPreview, garage, get previews() { return previews; },  get rainFx() { return rainFx; }, get clouds() { return clouds; }, critters, updateCritters, landAt, roadX, roadY, RAIL, get journey() { return journey; }, get car() { return car; }, get composer() { return composer; }, get wild() { return wild; }, packs, BIOMES, renderer, menu, inspect, garage, wetRoad, get railOpen() { return railOpen; }, chooseCar, setCarColor, setCarFinish, startTrial, race, party, friends, startRace, setPhoto, perf, togglePart, updateParts, updateCritters, across, tunnelAt, checkRails, wreckTraffic, resetToRoad, updateChunks, physics, updateTraffic, checkCollisions, repairAll, wreckPlayer, foxes, critters, roadX, roadY, roadYaw, LANE, CARS, wx, WEATHERS, setRoute, setCar, settings, applyTime, applyQuality, mirror, drawCluster, box, lamps, updateHud, updateLamps, signal, fx, updateTyreEffects, physics, keys, state, pieces, resetToRoad, placeCar, placeCamera, updateChunks, updateTraffic, biomeIndex, traffic, chunks,
+if (location.hash === "#debug") window.__rfr = { startAt, fallOf, goTo, settings, across, ground, landAt, roadY, roadX, wx, critters, RAIL, get chunks() { return chunks; }, get way() { return way; }, get lay() { return lay; }, CARS, setCamera, state, hours, applyTime, readHours, mixLight, get nowT() { return nowT; }, physics, keys, updateCrowd, updateReflections, updateChunks, updateTraffic, look, songs, harm, pace, damagePlayer, mend, settleWeather, updateWeather, packPreview, garage, get previews() { return previews; },  get rainFx() { return rainFx; }, get clouds() { return clouds; }, critters, updateCritters, landAt, roadX, roadY, RAIL, get journey() { return journey; }, get car() { return car; }, get composer() { return composer; }, get wild() { return wild; }, packs, BIOMES, renderer, menu, inspect, garage, wetRoad, get railOpen() { return railOpen; }, chooseCar, setCarColor, setCarFinish, startTrial, race, party, friends, startRace, setPhoto, perf, togglePart, updateParts, updateCritters, across, tunnelAt, checkRails, wreckTraffic, resetToRoad, updateChunks, physics, updateTraffic, checkCollisions, repairAll, wreckPlayer, foxes, critters, roadX, roadY, roadYaw, LANE, CARS, wx, WEATHERS, setRoute, setCar, settings, applyTime, applyQuality, mirror, drawCluster, box, lamps, updateHud, updateLamps, signal, fx, updateTyreEffects, physics, keys, state, pieces, resetToRoad, placeCar, placeCamera, updateChunks, updateTraffic, biomeIndex, traffic, chunks,
   get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; } };
 
 applyHud();
@@ -6048,7 +6213,7 @@ function showProgress(p) {
   $("loadPct").textContent = Math.round(p) + "%";
   $("loadText").textContent = share.files < 1 ? "Loading the world…" : p < 100 ? "Building the road…" : "Starting the engine…";
 }
-if (settings.route !== "all" && BIOMES[settings.route]) ROUTE = [Number(settings.route)];      // so the right landscape is loaded first
+if (settings.route !== "all") takeRoute(settings.route);      // so the right landscape is loaded first
 const share = { files: 0, built: 0 };                                                            // never run backwards
 const showShare = () => showProgress(share.files * 60 + share.built * 25);
 /** Lets the screen draw between two steps of the building. */

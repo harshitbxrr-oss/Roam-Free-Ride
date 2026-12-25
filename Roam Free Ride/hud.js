@@ -25,7 +25,8 @@ export function createDial(svg, redline) {
 /** The map turns with the car: up is always the way you are facing. Road and water come from the game's own world. */
 /* The land on the map: each landscape's own ground colour, the hills lit from one side, rock where it is steep and high, woods and water.
    It is worked out a line at a time as you come to it, and kept. */
-const LANDS = ["#4c7046", "#66904c", "#86a35a", "#8fa765", "#c0733f", "#dfe7f0", "#b5722f", "#877a5b", "#c9a853", "#cdbb7d"].map((c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)));
+import { LANDS as MORE_LANDS } from "./lands.js";
+const LANDS = ["#4c7046", "#66904c", "#86a35a", "#8fa765", "#c0733f", "#dfe7f0", "#b5722f", "#877a5b", "#c9a853", "#cdbb7d", ...MORE_LANDS.map((l) => l.map)].map((c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)));
 const CELL = 10, COLS = 128, ROWS = 128, LEFT = -COLS / 2 * CELL;
 function landPicture(w) {
   const c = document.createElement("canvas"); c.width = COLS; c.height = ROWS;
@@ -36,7 +37,8 @@ function landPicture(w) {
     let last = w.ground(LEFT - CELL, z);
     for (let i = 0; i < COLS; i++) {
       const x = LEFT + i * CELL, h = w.ground(x, z), side = x - mid, sea = side < 0 ? Math.max(wet[0], wet[1]) : wet[2], at = i * 4, d = line.data;
-      if (sea > 0.4 && h < y - 5) { const deep = Math.min(1, (y - 5 - h) / 10); d[at] = 74 - 30 * deep; d[at + 1] = 158 - 36 * deep; d[at + 2] = 192 - 22 * deep; }
+      if (w.river(x, z)) { d[at] = 70; d[at + 1] = 150; d[at + 2] = 182; }
+      else if (sea > 0.4 && h < y - 5) { const deep = Math.min(1, (y - 5 - h) / 10); d[at] = 74 - 30 * deep; d[at + 1] = 158 - 36 * deep; d[at + 2] = 192 - 22 * deep; }
       else {
         const lit = Math.max(0.5, Math.min(1.4, 1 + (h - last) / CELL * 0.75)), rock = Math.max(0, Math.min(0.75, (h - y - 45) / 90)), n = Math.sin(i * 127.1 + r * 311.7) * 43758.5453, tree = n - Math.floor(n) < woods && Math.abs(side) > 24 ? 0.66 : 1;
         for (let k = 0; k < 3; k++) d[at + k] = (base[k] * (1 - rock) + [150, 146, 142][k] * rock) * lit * tree;
@@ -91,11 +93,11 @@ export function createMap(canvas, w, list) {
     const page = ROWS * CELL; for (let n = Math.floor(z1 / page); n <= Math.floor(z0 / page); n++) g.drawImage(land, LEFT - CELL / 2, n * page - CELL / 2, COLS * CELL, page + 1);
     g.restore();
     const white = w.snow(); if (white > 0.02) { g.fillStyle = `rgba(236,241,249,${(white * 0.6).toFixed(2)})`; g.fillRect(0, 0, S, S); }
-    const road = (from, till, col, wd) => { g.beginPath(); for (let z = from; z >= till; z -= 12) g.lineTo(...to(w.roadX(z), z)); g.strokeStyle = col; g.lineWidth = wd * dpr; g.stroke(); };
+    const road = (from, till, col, wd) => { g.beginPath(); for (let z = from; z >= till; z -= w.fine?.() ? 5 : 12) g.lineTo(...to(w.roadX(z), z)); g.strokeStyle = col; g.lineWidth = wd * dpr; g.stroke(); };
     g.lineJoin = g.lineCap = "round";
     road(z0, z1, "rgba(8,12,22,.85)", 7.5); road(z0, state.z, "#c9ced8", 3.6); road(state.z, z1, "#f3b43c", 3.6);
     const places = w.places(); tell(places); for (const p of places) if (p.d < 640) { const q = to(p.x ?? w.roadX(p.z), p.z); if (Math.hypot(q[0] - R, q[1] - R) < R - 9 * dpr) pin(g, p.kind, q[0], q[1], 6.5 * dpr); }
-    for (const t of w.traffic) if (!t.idle) { const [x, y] = to(t.x, t.z); g.beginPath(); g.arc(x, y, 2.3 * dpr, 0, TAU); g.fillStyle = t.rival ? "#f6a62a" : t.lane < 0 ? "#ff7a5c" : "#fff"; g.fill(); }
+    for (const t of w.traffic) if (!t.idle) { const [x, y] = to(t.x, t.wz ?? t.z); g.beginPath(); g.arc(x, y, 2.3 * dpr, 0, TAU); g.fillStyle = t.rival ? "#f6a62a" : t.lane < 0 ? "#ff7a5c" : "#fff"; g.fill(); }
     for (const f of w.friends.values()) { const [x, y] = to(f.x, f.z); g.beginPath(); g.arc(x, y, 3.2 * dpr, 0, TAU); g.fillStyle = "#59d0ff"; g.fill(); }
     // you
     g.translate(R, cy); g.scale(dpr, dpr); g.beginPath(); g.moveTo(0, -9); g.lineTo(6.5, 7); g.lineTo(0, 3.6); g.lineTo(-6.5, 7); g.closePath();

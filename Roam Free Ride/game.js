@@ -1930,9 +1930,11 @@ function initWorldMaterials() {
         float clods(vec2 p) { return vn(p * 0.31) * 0.4 + vn(p.yx * 0.93 + 7.0) * 0.32 + vn(p * 2.7 + 3.0) * 0.28; }
         vec3 pebbles(vec2 p, float many) {                                        // loose stones lying in earth: how high the stone is here, its own number, and 1 on it
           p += 0.22 * vec2(vn(p * 2.3) - 0.5, vn(p.yx * 2.3 + 9.0) - 0.5); vec2 c = floor(p), f = fract(p); vec3 best = vec3(0.0);
-          for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+          // no stone is broader than half a square, nor lies nearer than a tenth to its edge: only the squares one can reach from are looked at
+          int i0 = f.x < 0.4 ? -1 : 0, i1 = f.x > 0.6 ? 1 : 0, j0 = f.y < 0.4 ? -1 : 0, j1 = f.y > 0.6 ? 1 : 0;
+          for (int j = j0; j <= j1; j++) for (int i = i0; i <= i1; i++) {
             vec2 g = vec2(float(i), float(j)), o = dice2(c + g); float id = fract(o.x * 7.13 + o.y * 3.7); if (id > many) continue;
-            vec2 d = g + 0.1 + o * 0.8 - f; float an = o.x * 6.28; d = vec2(d.x * cos(an) - d.y * sin(an), (d.x * sin(an) + d.y * cos(an)) * (1.0 + 0.7 * o.y)); float R = 0.2 + 0.3 * fract(id * 17.3), k = 1.0 - length(d) / R; if (k > 0.0 && k * R > best.x) best = vec3(k * R, fract(id * 5.7), smoothstep(0.0, 0.2, k)); }
+            vec2 d = g + 0.1 + o * 0.8 - f; float R = 0.2 + 0.3 * fract(id * 17.3); if (dot(d, d) >= R * R) continue; float an = o.x * 6.28, cs = cos(an), sn_ = sin(an); d = vec2(d.x * cs - d.y * sn_, (d.x * sn_ + d.y * cs) * (1.0 + 0.7 * o.y)); float k = 1.0 - length(d) / R; if (k > 0.0 && k * R > best.x) best = vec3(k * R, fract(id * 5.7), smoothstep(0.0, 0.2, k)); }
           return best; }
         float domed(float x) { x = min(1.0, x * 2.6); return x * (2.0 - x); }      // rounded like a river stone, not a cone`)
       .replace("#include <map_pars_fragment>", `#include <map_pars_fragment>
@@ -1941,11 +1943,12 @@ function initWorldMaterials() {
       .replace("#include <map_fragment>", `
         // parallax occlusion: the line of sight is followed down into the surface until it meets it, so stones stand up and hide what lies behind them, and cracks have depth
         vec2 flat_ = vMapUv, pUv_ = vMapUv, slide_ = vec2(0.0); float pom_ = uPom * (1.0 - smoothstep(10.0, 19.0, length(vViewPosition))), sunk_ = 0.0;
+        bool bare_ = max(stretch(vRoad.z - uFord.x), stretch(vRoad.z - uFord.y)) > 0.985 && uSnowy <= 0.0 && (vRoad.z > uWhite.x + 60.0 || vRoad.z < uWhite.y - 60.0);      // loose stones cover all of the tarmac here: its own cracks needn't be followed
         { vec2 wx = dFdx(vRoad.xz), wy = dFdy(vRoad.xz), ux = dFdx(vMapUv), uy = dFdy(vMapUv); float det = wx.x * wy.y - wy.x * wx.y; vec3 E = cameraPosition - vRoad;
           if (pom_ > 0.01 && abs(det) > 1e-12) { vec2 d = -E.xz / max(E.y, 0.22 * length(E.xz)), c = vec2(d.x * wy.y - wy.x * d.y, wx.x * d.y - d.x * wx.y) / det; slide_ = (ux * c.x + uy * c.y) * 5.0;      // metres across and along the road for every metre down
-            float loose = max(smoothstep(-130.0, 130.0, uSand.x - vRoad.z) * smoothstep(-130.0, 130.0, vRoad.z - uSand.y), max(uSnowy, smoothstep(-60.0, 60.0, uWhite.x - vRoad.z) * smoothstep(-60.0, 60.0, vRoad.z - uWhite.y))), deep = mix(0.024, 0.075, loose) * pom_; vec2 q = pUv_ * 5.0, go = slide_ * deep / 10.0; float lay = 0.0, was = 0.0, h = 1.0 - roadHigh(q, loose);
+            if (!bare_) { float loose = max(smoothstep(-130.0, 130.0, uSand.x - vRoad.z) * smoothstep(-130.0, 130.0, vRoad.z - uSand.y), max(uSnowy, smoothstep(-60.0, 60.0, uWhite.x - vRoad.z) * smoothstep(-60.0, 60.0, vRoad.z - uWhite.y))), deep = mix(0.024, 0.075, loose) * pom_; vec2 q = pUv_ * 5.0, go = slide_ * deep / 10.0; float lay = 0.0, was = 0.0, h = 1.0 - roadHigh(q, loose);
             for (int i = 0; i < 10; i++) { if (lay >= h) break; was = h - lay; q += go; lay += 0.1; h = 1.0 - roadHigh(q, loose); }
-            if (lay > 0.0) { float over = lay - h; q -= go * over / max(over + was, 1e-3); } sunk_ = h * pom_; pUv_ = q / 5.0; } }
+            if (lay > 0.0) { float over = lay - h; q -= go * over / max(over + was, 1e-3); } sunk_ = h * pom_; pUv_ = q / 5.0; } } }
         #define vMapUv pUv_
         #define vRoughnessMapUv pUv_
         #include <map_fragment>
@@ -2174,7 +2177,7 @@ function terrainMaterial() {
         if (cliff > 0.0) { bool sx = side3.x > 0.03, sz = side3.z > 0.03; vec3 rx = sx ? textureGrad(tR, pzy, zdx, zdy).rgb : r, rz = sz ? textureGrad(tR, pxy, xdx, xdy).rgb : r; if (uMaps > 0.5) { if (sx) rx = mix(rx, textureGrad(tR, rot(pzy) * 0.27 + 0.3, rot(zdx) * 0.27, rot(zdy) * 0.27).rgb, 0.35 + 0.5 * k) * (0.7 + 0.75 * big); if (sz) rz = mix(rz, textureGrad(tR, rot(pxy) * 0.27 + 0.3, rot(xdx) * 0.27, rot(xdy) * 0.27).rgb, 0.35 + 0.5 * k) * (0.7 + 0.75 * big); } r = mix(r, r * side3.y + rx * side3.x + rz * side3.z, cliff);
           vec2 ax = vec2(0.0), az = vec2(0.0); if (bumpy > 0.0) { if (sx) ax = (textureGrad(nR, pzy, zdx, zdy).xy * 2.0 - 1.0) * bumpy; if (sz) az = (textureGrad(nR, pxy, xdx, xdy).xy * 2.0 - 1.0) * bumpy; } nSide = (vec3(0.0, ax.y, ax.x) * side3.x + vec3(az.x, az.y, 0.0) * side3.z) * cliff * w.y; }
         r *= mix(1.0, 0.58, smoothstep(8.0, 60.0, vWPos.y - cameraPosition.y));      // the bare rock high above is darker than the stones by the road
-        if (uMaps > 0.5 && onR) { float turn = p.x * 0.7 + p.y * 0.7, beds = sn(vec2(turn / 41.0, vWPos.y / 5.5 + sn(p / 33.0) * 3.0)), gully = sn(vec2(turn / 8.0, vWPos.y / 70.0)) * 0.6 + sn(vec2((p.x - p.y) / 17.0, vWPos.y / 45.0)) * 0.4; r *= mix(1.0, (0.62 + 0.6 * beds) * (0.6 + 0.75 * gully), cliff * 0.85) * (0.8 + 0.4 * sn(p / 27.0)); }      // layers of rock and the dark gullies between its ribs: no two faces alike
+        if (uMaps > 0.5 && onR) { r *= 0.8 + 0.4 * sn(p / 27.0); if (cliff > 0.0) { float turn = p.x * 0.7 + p.y * 0.7, beds = sn(vec2(turn / 41.0, vWPos.y / 5.5 + sn(p / 33.0) * 3.0)), gully = sn(vec2(turn / 8.0, vWPos.y / 70.0)) * 0.6 + sn(vec2((p.x - p.y) / 17.0, vWPos.y / 45.0)) * 0.4; r *= mix(1.0, (0.62 + 0.6 * beds) * (0.6 + 0.75 * gully), cliff * 0.85); } }      // layers of rock and the dark gullies between its ribs: no two faces alike
         vec3 s = onS || snowy > 0.0 ? two(tS, p / 5.0, dx / 5.0, dy / 5.0, k).rgb : vec3(0.0);
         diffuseColor.rgb *= (g * w.x + r * w.y + s * w.z) * (1.0 - 0.32 * sunk_);
         float snowCover = smoothstep(0.05, 0.6, snowy * (0.75 + 0.5 * dot(s, vec3(0.333))));   // the sand photo's grain breaks the snow up
@@ -4786,9 +4789,9 @@ function updateFoxes(dt) {
    they stroll about, stop to look round, and run further off when a car comes close. The files have no skeleton, so the legs are
    swung as the animal is drawn: an easy lope, front legs then hind legs. The legs of a pair are joined in the models, so they go nearly together. */
 const APART = 12;                         // clear metres between any two of them, besides their own size
-const HERD = 100, EACH = 8, FOXES = 6;     // animals beside the road on every map: up to eight of each of your own, a few foxes, and wild animals for all the rest
+const HERD = 100, EXTRA = 60, EACH = 8, FOXES = 6;     // animals beside the road on every map: up to eight of each of your own, a few foxes, and wild animals for all the rest; EXTRA ones on the two great journeys
 let wild = null; const packs = [];
-const critters = []; let critterTurn = 0;
+const critters = []; let critterTurn = 0, herdWay;
 const FENCE = RAIL + 2;                  // the nearest an animal's middle comes to the road's centre (m)
 function walkable(m, inner) {            // one animal's own copy of its surface, with its own stride (the pictures are shared)
   const u = { uStep: { value: 0 }, uGo: { value: 0 }, uTall: { value: 1 } };
@@ -4853,7 +4856,7 @@ function packKind(pack, z) {
 }
 async function initCritters() {
   for (const a of ownAnimals) a.lands ||= HOMES_OF[Object.keys(HOMES_OF).find((k) => new RegExp("\\b" + k + "\\b").test(a.id))];
-  await wildHerd(HERD); await foxHerd(FOXES);      // (as many wild ones are out as it takes to make a hundred, whoever else lives there)
+  await wildHerd(HERD + EXTRA); await foxHerd(FOXES);      // (as many wild ones are out as it takes to make a hundred, whoever else lives there)
   if (!ownAnimals.length) return;
   const { GLTFLoader } = await import("three/addons/loaders/GLTFLoader.js");
   const { loadOwnModel } = await import("./mycars.js");
@@ -4874,14 +4877,14 @@ async function initCritters() {
   } catch (e) { console.warn("Couldn't load " + a.id, e); foxHerd(Math.min(EACH, a.count || 1)); }
 }
 /** How much clear ground there is from here to the nearest other animal (m), counting where that one is walking to. */
-function roomAt(x, z, f) {
+function roomAt(x, z, f, enough = 0) {      // (looks no further once there is less than `enough`)
   let least = 999; const r = f.a.reach || f.a.height;
-  for (const o of critters) if (o !== f && o.ok) { const s = r + (o.a.reach || o.a.height); least = Math.min(least, Math.hypot(o.x - x, o.z - z) - s, o.go ? Math.hypot(o.go[0] - x, o.go[1] - z) - s : 999); }
+  for (const o of critters) if (o !== f && o.ok) { const s = r + (o.a.reach || o.a.height), most = Math.max(0, least) + s; if (Math.abs(o.x - x) > most && (!o.go || Math.abs(o.go[0] - x) > most) || Math.abs(o.z - z) > most && (!o.go || Math.abs(o.go[1] - z) > most)) continue; least = Math.min(least, Math.hypot(o.x - x, o.z - z) - s, o.go ? Math.hypot(o.go[0] - x, o.go[1] - z) - s : 999); if (least < enough) return least; }
   return least;
 }
 /** Can an animal stand here? Behind the barrier, on dry, fairly level, open ground. */
 function grazing(x, z, side, a) {
-  if (across(x, z) * side < Math.max(FENCE, RAIL + 0.6 + (a?.reach || 0)) || inHill(x, z) || inFall(x, z, a?.reach || 0) || (way ? way.covered(z, 6) || way.inRiver(x, z) || !!lay?.taken(x, z, 0.8 + (a?.reach || 0)) || ground(x, z) < landY(z) - (way.hilly(z) > 0.95 ? 14 : 1.5) : ground(x, z) < roadY(z) - 1.5) || Math.abs(ground(x + 1, z) - ground(x - 1, z)) > 1.6 || Math.abs(ground(x, z + 1) - ground(x, z - 1)) > 1.6) return false;
+  if (across(x, z) * side < Math.max(FENCE, RAIL + 0.6 + (a?.reach || 0)) || inHill(x, z) || inFall(x, z, a?.reach || 0) || (way ? way.covered(z, 6) || way.inRiver(x, z) || !!lay?.taken(x, z, 0.8 + (a?.reach || 0)) || ground(x, z) < landY(z) - (way.hilly(z) > 0.95 ? 14 : 1.5) : ground(x, z) < roadY(z) - 1.5) || Math.abs(ground(x + 1, z) - ground(x - 1, z)) > (way ? 2.2 : 1.6) || Math.abs(ground(x, z + 1) - ground(x, z - 1)) > (way ? 2.2 : 1.6)) return false;
   let clear = true; solidContacts(x, z, a?.wide || 0.8, () => { clear = false; });
   return clear;
 }
@@ -4893,9 +4896,10 @@ function overRail(x, z, side, tall) {
 const SEES = { ultra: 1, high: 1, medium: 0.85, low: 0.7, verylow: 0.55 };
 function updateCritters(frame) {
   critterTurn++;
-  const here = BIOMES[biomeIndex(state.z - 60)].name; let wildRoom = HERD; for (const f of critters) if (f.pack ? f.ok : !f.a.lands || f.a.lands.includes(here)) wildRoom--;
+  if (herdWay !== way) { herdWay = way; for (const f of critters) { f.ok = f.seen = f.g.visible = false; f.go = null; f.wait = Math.random() * 0.5; } }      // another map: its road runs elsewhere, so they all find new places
+  const here = BIOMES[biomeIndex(state.z - 60)].name; let wildRoom = way ? HERD + EXTRA : HERD; for (const f of critters) if (f.pack ? f.ok : !f.a.lands || f.a.lands.includes(here)) wildRoom--;
   for (let n = 0; n < critters.length; n++) {
-    const f = critters[n], far = Math.hypot(f.x - state.x, f.z - state.z), view = Math.min(320, 190 + f.a.height * 75) * (SEES[settings.quality] || 1);     // small ones are lost from sight sooner
+    const f = critters[n], far = Math.hypot(f.x - state.x, f.z - state.z), view = Math.min(320, 190 + f.a.height * 75) * (way ? 1.5 : 1) * (SEES[settings.quality] || 1);     // small ones are lost from sight sooner
     let dt = frame;
     if (f.ok && far > 60) { f.late += frame; if ((critterTurn + n) % 3) continue; dt = Math.min(0.15, f.late); f.late = 0; }      // far away they take a step every third frame
     if (far > 700) f.seen = false;                                   // the car was put somewhere else: they are there already
@@ -4904,20 +4908,20 @@ function updateCritters(frame) {
       if ((f.wait -= dt) > 0) continue;
       f.wait = 0.3; if (f.pack && wildRoom <= 0) continue;
       let x, z, side, best = 0; const p = f.pack, mate = p?.all.find((o) => o !== f && o.ok && o.z < state.z - 10 && Math.hypot(o.x - state.x, o.z - state.z) < view + 30);
-      const tries = p ? 14 : 10, spot = [];            // of the places that will do, the one with the most room round it
+      const tries = p ? (way ? 24 : 14) : 10, spot = [];            // of the places that will do, the one with the most room round it
       for (let k = 0; k < tries; k++) {
         z = state.z - (f.seen ? view : 4) - Math.random() * (f.seen ? 35 : view); side = Math.random() < 0.5 ? -1 : 1; x = roadX(z) + side * wide(z) * (FENCE + 1 + (f.a.near || 4) * 0.5 + Math.random() ** 1.2 * (f.a.spread || 6) * 2.4);
         if (p) {
           if (mate && k < 8) { z = mate.z + (Math.random() < 0.5 ? -1 : 1) * (APART + mate.a.reach * 2 + 2 + Math.random() * 22); side = mate.side; }      // within sight of its own kind, never on top of it
           f.a = wild.kinds[mate ? p.kind : (p.kind = packKind(p, z))].a;
-          x = roadX(z) + side * wide(z) * (RAIL + 1 + f.a.reach + Math.random() ** 1.2 * f.a.spread * 2.4);
+          x = roadX(z) + side * wide(z) * (RAIL + 1 + f.a.reach + Math.random() ** 1.2 * f.a.spread * (way ? 4 : 2.4));
         }
         if (f.a.lands && !f.a.lands.includes(BIOMES[biomeMix(z)[0][0]].name)) continue;
-        const room = roomAt(x, z, f); if (room < APART || room <= best || (k < tries - 3 && !overRail(x, z, side, f.a.height)) || !grazing(x, z, side, f.a)) continue;
+        const room = roomAt(x, z, f, Math.max(APART, best)); if (room < APART || room <= best || (k < tries - 3 && !overRail(x, z, side, f.a.height)) || !grazing(x, z, side, f.a)) continue;
         best = room; spot[0] = x; spot[1] = z; spot[2] = side;
       }
       if (best && f.pack) wildRoom--;
-      if (!best) continue;                                             // no room: it waits for the next stretch of road
+      if (!best) { if (way) f.wait = 0.6 + Math.random() * 0.8; continue; }      // no room: it waits for the next stretch of road
       [x, z, side] = spot;
       f.seen = true;
       Object.assign(f, { ok: true, x, z, side, home: [x, z], speed: 0, go: null, rest: Math.random(), yaw: Math.random() * 6.28, run: 1, swing: 0, tries: 0 }); f.y = f.y0 = f.y1 = landAt(x, z);
@@ -4928,13 +4932,13 @@ function updateCritters(frame) {
     const p2 = f.pack, size = f.a.height, scared = far < 16 && Math.abs(state.speed) > 4;
     if (scared && !f.fled) {                                         // off, away from the road
       f.fled = true;
-      for (let k = 0; k < 8; k++) { const z = f.z + (k < 5 ? Math.cos(f.yaw) * (6 + Math.random() * 8) : (Math.random() - 0.5) * 16), x = f.x + f.side * (6 + Math.random() * 8); if (roomAt(x, z, f) > APART * 0.6 && grazing(x, z, f.side, f.a)) { f.go = [x, z]; f.fast = true; f.home = [x, z]; break; } }
+      for (let k = 0; k < 8; k++) { const z = f.z + (k < 5 ? Math.cos(f.yaw) * (6 + Math.random() * 8) : (Math.random() - 0.5) * 16), x = f.x + f.side * (6 + Math.random() * 8); if (roomAt(x, z, f, APART * 0.6) > APART * 0.6 && grazing(x, z, f.side, f.a)) { f.go = [x, z]; f.fast = true; f.home = [x, z]; break; } }
     } else if (far > 40) f.fled = false;
     if (!f.go && (f.rest -= dt) <= 0) {                              // somewhere new to stroll to
       const back = Math.atan2(f.home[0] - f.x, f.home[1] - f.z), off = Math.hypot(f.home[0] - f.x, f.home[1] - f.z), tryN = f.tries = (f.tries || 0) + 1;
       const way = f.yaw + (off > 9 ? Math.max(-1.3, Math.min(1.3, Math.atan2(Math.sin(back - f.yaw), Math.cos(back - f.yaw)))) : 0) + (Math.random() - 0.5) * Math.min(6, 1.1 + tryN * 0.35), step = 5 + Math.random() * 9;      // mostly onwards; further round only when there is no way ahead
       const z = f.z + Math.cos(way) * step, x = f.x + Math.sin(way) * step;
-      if (roomAt(x, z, f) > APART * 0.85 && grazing(x, z, f.side, f.a) && (overRail(x, z, f.side, f.a.height) || Math.random() < 0.2)) { f.go = [x, z]; f.fast = Math.random() < 0.1; f.tries = 0; } else f.rest = 0.15;
+      if (roomAt(x, z, f, APART * 0.85) > APART * 0.85 && grazing(x, z, f.side, f.a) && (overRail(x, z, f.side, f.a.height) || Math.random() < 0.2)) { f.go = [x, z]; f.fast = Math.random() < 0.1; f.tries = 0; } else f.rest = 0.15;
     }
     // It walks in curves, as a real one does: its heading swings round no quicker than its pace and length allow, and starts and stops swinging gently.
     let want = 0, swing = 0; const long = Math.max(0.5, f.a.reach || size * 0.6);

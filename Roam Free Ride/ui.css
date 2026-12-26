@@ -252,6 +252,30 @@ body.photo .photo-bar{display:flex;position:absolute;z-index:5;left:50%;bottom:m
 .photo-bar button:hover{color:var(--amber)}
 .photo-bar button:focus-visible,.hud-tools button:focus-visible{outline:2px solid #fff;outline-offset:-3px}
 
+.ph-panel,.ph-frame{display:none}
+body.photo .ph-panel{display:flex;flex-direction:column;position:absolute;z-index:5;right:max(16px,env(safe-area-inset-right));top:calc(max(14px,env(safe-area-inset-top)) + 56px);bottom:calc(max(3.4cqh,env(safe-area-inset-bottom)) + 66px);width:clamp(300px,29cqw,440px);background:rgba(8,13,27,.8);color:#fff}
+body.ph-folded .ph-panel,body.ph-clean :is(.ph-panel,.photo-top,.photo-bar,.ph-frame){display:none!important}
+body.photo .ph-frame{display:block;position:absolute;z-index:4;pointer-events:none}
+.ph-frame[data-bars="1"]{box-shadow:0 0 0 200vmax rgba(0,0,0,.82)}
+.ph-frame svg{width:100%;height:100%;display:block}.ph-frame line{stroke:rgba(255,255,255,.6);stroke-width:1px;vector-effect:non-scaling-stroke}
+.ph-tabs{display:flex;flex:0 0 auto;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+.ph-tabs button{flex:1 0 auto;min-height:44px;padding:0 .7em;border:0;border-bottom:3px solid transparent;background:none;color:#fff;font-size:clamp(13px,1.8cqh,16px);font-weight:600;cursor:pointer}
+.ph-tabs [aria-selected="true"]{color:var(--amber);border-color:var(--amber)}
+.ph-body{flex:1 1 auto;overflow-y:auto;padding:4px 14px 14px;overscroll-behavior:contain;touch-action:pan-y;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.35) transparent}
+.ph-group{margin:14px 0 8px;font-size:clamp(12.5px,1.7cqh,15px);font-weight:600;color:var(--soft)}
+.ph-chips{display:flex;flex-wrap:wrap;gap:6px}
+.ph-chip{min-height:40px;padding:0 .8em;border:1px solid rgba(255,255,255,.28);border-radius:4px;background:rgba(6,10,22,.42);color:#fff;font-size:clamp(12.5px,1.75cqh,15px);font-weight:600;cursor:pointer}
+.ph-chip:hover{border-color:var(--amber)}.ph-chip[aria-pressed="true"]{background:var(--amber);border-color:var(--amber);color:var(--on-amber)}
+.ph-row{display:flex;align-items:center;gap:8px;min-height:44px;border-bottom:1px solid var(--line);font-size:clamp(13px,1.85cqh,16px);font-weight:600}
+.ph-row.wide{flex-direction:column;align-items:stretch;padding:10px 0}
+.ph-label{flex:1 1 auto;min-width:0}.ph-row .ph-value{color:var(--amber);flex:0 0 auto;min-width:4.6em;text-align:right;font-weight:600}.ph-row b.ph-value{min-width:7em;text-align:center}
+.ph-step{width:40px;height:40px;font-size:24px;line-height:1}
+.ph-row.m-slide input{flex:0 1 40%}
+.ph-end{display:flex;gap:8px;margin-top:14px}.ph-end .ph-chip{flex:1}
+body.photo #hudWarn{display:block}
+@container (max-width:760px){body.photo .ph-panel{left:max(8px,env(safe-area-inset-left));right:max(8px,env(safe-area-inset-right));width:auto;top:auto;height:44cqh}.photo-top .p-strip span{display:none}.photo-bar button{padding:0 10px}.photo-bar svg{display:none}}
+@container (max-height:480px){body.photo .ph-panel{top:max(8px,env(safe-area-inset-top));bottom:62px;width:min(46cqw,360px)}.photo-top .p-lens{display:none}}
+
 /* ---------- Journey: the Atlas and its messages in the same look ---------- */
 .btn{min-height:44px;padding:0 1.2em;border:1px solid rgba(255,255,255,.4);border-radius:4px;background:rgba(6,10,22,.42);color:#fff;font-size:15px;font-weight:600;cursor:pointer;white-space:nowrap}
 .btn:hover{border-color:var(--amber)}

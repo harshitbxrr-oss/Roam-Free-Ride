@@ -345,7 +345,7 @@ export class Picture extends EffectComposer {
     this.world = lightFormat(new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples }));
     this.world.depthTexture = new THREE.DepthTexture(1, 1, THREE.UnsignedIntType);      // how far away everything is, for the air and the shade
     this.small = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false });
-    this.scale = 1; this.out = null; this.drawn = false;      // where the finished picture goes (null: the screen); whether the world is in it already
+    this.scale = 1; this.hold = false; this.out = null; this.drawn = false;      // where the finished picture goes (null: the screen); whether the world is in it already
     this.up = new THREE.ShaderMaterial({ uniforms: { tIn: { value: null }, uSize: { value: new THREE.Vector2() }, uTime: { value: 0 }, uDown: { value: 0 } }, depthTest: false, depthWrite: false, toneMapped: false, vertexShader: VERT, fragmentShader: `
       uniform sampler2D tIn; uniform vec2 uSize; uniform float uTime, uDown; varying vec2 vUv;
       vec2 dir_; float len_; vec2 at_, len2_, turn_; float lob_, clp_, sumW; vec3 sumC;
@@ -411,7 +411,7 @@ export class Picture extends EffectComposer {
     const r = this.renderer, on = this.passes.filter((p, i) => p.enabled && !(i === 0 && this.drawn)), was = r.getRenderTarget();
     let from = this.world, to = this.renderTarget1, spare = this.renderTarget2;
     on.forEach((p, n) => {
-      if (n === on.length - 1) { p.renderToScreen = this.scale === 1 && this.world.samples > 0; p.render(r, this.small, from, 0, false); return; }
+      if (n === on.length - 1) { p.renderToScreen = this.scale === 1 && this.world.samples > 0 && !this.hold; p.render(r, this.small, from, 0, false); return; }
       p.renderToScreen = false; p.render(r, to, from, 0, false);
       if (p.needsSwap) { from = to; to = spare; spare = from; }
     });

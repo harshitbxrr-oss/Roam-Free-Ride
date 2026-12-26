@@ -46,17 +46,17 @@ const BEND = `
 const time = { value: 0 };
 
 function surface(kind, rig, tint) {
-  const u = { uTime: time, uHip: { value: new THREE.Vector4(rig.hipF, rig.zF, rig.hipH, rig.zH) }, uKnee: { value: new THREE.Vector4(rig.knF, rig.knH, rig.h * 0.05, 0) }, uNeck: { value: new THREE.Vector4(rig.neckY, rig.neckZ, rig.graze, rig.tailY) }, uTint: { value: new THREE.Vector4(...(tint || [1, 1, 1, 0])) }, uFur: { value: 1 / rig.h } };
+  const u = { uTime: time, uHip: { value: new THREE.Vector4(rig.hipF, rig.zF, rig.hipH, rig.zH) }, uKnee: { value: new THREE.Vector4(rig.knF, rig.knH, rig.h * 0.05, 0) }, uNeck: { value: new THREE.Vector4(rig.neckY, rig.neckZ, rig.graze, rig.tailY) }, uTint: { value: new THREE.Vector4(...(tint || [1, 1, 1, 0])) }, uFur: { value: 1 / rig.h }, uCoat: { value: Object.keys(COAT).indexOf(kind) } };
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0 }), shade = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, u);
     sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\n" + BEND + "\nattribute float coat; varying float vCoat, vEye;")
       .replace("#include <beginnormal_vertex>", "vec3 objectNormal = normalize(normal); vec3 bent = position; vRest = position; vCoat = coat; vEye = step(7.5, limb.x); bend(bent, objectNormal);").replace("#include <begin_vertex>", "vec3 transformed = bent;");
-    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vRest; varying float vCoat, vEye; uniform vec4 uTint; uniform float uFur; float furry;\n" + NOISE)
+    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vRest; varying float vCoat, vEye; uniform vec4 uTint; uniform float uFur; uniform int uCoat; float furry;\n" + NOISE)
       .replace("#include <color_fragment>", `{
         vec3 p = vRest, tone = pow(vColor.rgb, vec3(2.2)), ink = vec3(0.0); float pat = 0.0;
         tone = mix(tone, uTint.rgb * (0.55 + 0.45 * smoothstep(0.0, 0.1, dot(tone, vec3(0.33)))), uTint.a * step(0.004, dot(tone, vec3(0.33))));
-        ${COAT[kind] || ""}
+        ${Object.values(COAT).map((coat, i) => `if (uCoat == ${i}) { ${coat} }`).join("\n        ")}      // all the patterns in one program: one is made at the start instead of one for each kind
         float close = 1.0 - smoothstep(0.004, 0.02, fwidth(p.z) + fwidth(p.y)), lie = p.y * 1.4 + p.z + n2(p.yz * 9.0) * 0.12;                    // hairs lie back and down
         furry = (n2(vec2(lie * 36.0, (p.y - p.z * 0.6 + p.x) * 210.0)) - 0.5) * close + (n2(p.yz * 6.0 * uFur + p.x * 5.0) - 0.5) * 0.5;
         tone = mix(tone, ink, pat * vCoat) * (1.0 + furry * mix(0.55, 0.2, vEye));
@@ -64,7 +64,7 @@ function surface(kind, rig, tint) {
       .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.12, vEye);")
       .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\n{ vec2 g = vec2(dFdx(furry), dFdy(furry)); normal = normalize(normal - vec3(g, 0.0) * 0.5 * (1.0 - vEye)); }");
   };
-  mat.customProgramCacheKey = () => "wild" + (COAT[kind] ? kind : "");
+  mat.customProgramCacheKey = () => "wild";
   shade.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, u); sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\n" + BEND).replace("#include <begin_vertex>", "vec3 transformed = position, turned = vec3(0.0, 1.0, 0.0); vRest = position; bend(transformed, turned);"); };
   shade.customProgramCacheKey = () => "wildshade";
   return { mat, shade };
@@ -110,7 +110,7 @@ export class Wild {
   static async load(scene, bytes) {
     const raw = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate"))).arrayBuffer(), len = new DataView(raw).getUint32(4, true), specs = JSON.parse(new TextDecoder().decode(new Uint8Array(raw, 8, len))), from = 8 + len + (4 - len % 4) % 4;
     const w = new Wild(scene), by = Object.fromEntries(specs.map((s) => [s.name, s]));
-    for (const [id, k] of Object.entries(WILD)) { const s = by[k.of || id]; if (s) w.make(id, k, s, raw, from); }
+    for (const [id, k] of Object.entries(WILD)) { const s = by[k.of || id]; if (s) { w.make(id, k, s, raw, from); await new Promise((go) => setTimeout(go, 12)); } }
     return w;
   }
   make(id, k, s, raw, from) {

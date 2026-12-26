@@ -57,7 +57,7 @@ import { CRAFTED, isCrafted, craftedFile, craftedPlate } from "./crafted.js";
 }
 import { fitWheel, moveWheel } from "./steering.js";
 import { boom, prepareBoom } from "./boom.js";
-import { makeBeams, makeTail, setTail, setBeams, lampPlaces, otherSide, makeRays, streetPools, carGlow, setGlow } from "./lights.js";
+import { makeBeams, makeTail, setTail, setBeams, lampPlaces, lampSteps, otherSide, makeRays, streetPools, carGlow, setGlow } from "./lights.js";
 import { createJourney } from "./journey.js";
 import { Picture, AirPass, scatterSky, livingWater, waterSheet, waterU, roomU, peelingPaint, tileColours, roomsBehind, sway, fireflies } from "./effects.js";
 import { makeRain, makeSpray, makeClouds } from "./weather.js";
@@ -89,6 +89,7 @@ import { FALL_W, buildFall, carSplash, footOf, sheet, stoneUnder, wander, waterL
 import { CAR as WXCAR, LAND as WXLAND, makeScreen, sheltered, weatherCar } from "./weathered.js";
 import { flowTunnels, tunnelLook, TUNNEL_NAMES } from "./tunnels.js";
 import { bodyOf, drive, enginePush, fall, hitCar, hitWall, noseOf, paceOf, roadLoad, setVelocity, springs, tumble, velocityOf, roadGrain } from "./physics.js";
+import { inTurn, takeTurns } from "./turns.js";
 import { again, canUnpack, pause, askFor, fuller, readModel, readFine, readTexture, readSky, readCards, cardMaterials, forest, Crowd } from "./scenery.js";
 import { thin, thinSteps } from "./shapes.js";
 
@@ -515,11 +516,16 @@ function loadKind(kind) {
       list.forEach((p, n) => { p.card = cardSheet?.list.find((c) => c.id === s.id && c.n === n); });
       all.push(...list);
     }
-    if (mats.grass) { swayKind(kind, all); const ready = warm(kind, all); if (state.running) await ready; }
+    if (mats.grass) { swayKind(kind, all); const ready = warm(kind, all); if (state.running) { await ready; await picturesInTurn(all); } }
     pieces[kind] = all; sharedGeos = null;
     if (!mats.grass) return;                                             // the building hasn't started: build() does the rest
-    for (const g of chunks.values()) { const mine = g.userData.later.filter((l) => l.kind === kind); if (!mine.length) continue; g.userData.later = g.userData.later.filter((l) => l.kind !== kind); for (const l of mine) l.run(); await pause(); }
+    for (const g of chunks.values()) { const mine = g.userData.later.filter((l) => l.kind === kind); if (!mine.length) continue; g.userData.later = g.userData.later.filter((l) => l.kind !== kind); for (const l of mine) { l.run(); if (state.running && perf.between) await breathe(); } await pause(); }
   })().catch((e) => { delete kindJobs[kind]; throw e; });
+}
+/** Its pictures go to the graphics chip one by one before it is put anywhere, not all in the first picture that shows it. */
+async function picturesInTurn(list) {
+  const pics = new Set(); for (const p of list) for (const { mat } of p.parts) for (const v of Object.values(mat)) if (v?.isTexture && v.image && !v.isRenderTargetTexture) pics.add(v);
+  if (perf.between) await inTurn(1, async () => { let t = performance.now(); for (const x of pics) { renderer.initTexture(x); if (performance.now() - t > 5) { await breathe(); t = performance.now(); } } });
 }
 /** The landscapes from just behind z to `ahead` metres in front of it, nearest first. */
 function landsNear(z, ahead) { const out = new Set(); for (let d = -150; d <= ahead; d += 100) for (const [b] of biomeMix(z - d)) out.add(b); return [...out]; }
@@ -1181,8 +1187,9 @@ const BULBS = { Seabreeze: [0.72, 0.575], Nimbus: [0.62, 0.69], "Corvette Sting 
   Cobra: [0.69, 0.638, 0.6, 0.63], Phoenix: [0.69, 0.642, 0.6, 0.638], Orion: [0.657, 0.66, 0.56, 0.653], Titan: [0.728, 0.883, 0.597, 0.883, 0.664, 0.883], Behemoth: [0.8, 0.662, 0.653, 0.58, 0.735, 0.622],
   Hammerhead: [0.825, 0.687, 0.67, 0.655, 0.763, 0.67], "Bugatti Veyron 16.4": [0.657, 0.59, 0.52, 0.585], "Pagani Zonda R": [0.737, 0.59, 0.637, 0.567], "Corvette C1": [0.77, 0.73, 0.597, 0.73], "Buick GSX": [0.835, 0.63, 0.618, 0.63] };
 /** Where another car's two headlamps are: its lamp parts, or else the front of the car at the usual height. */
-function roadPlaces(g, model, size) {
-  const [l, r] = lampPlaces(g, size, [...roadLit.values()].filter((m) => /^(LED|Projector_Glass|Bulb)$/.test(m.name))), flip = (p) => p && otherSide(p);
+const roadPlaces = (g, model, size) => atOnce(roadPlaceSteps(g, model, size));
+function* roadPlaceSteps(g, model, size) {
+  const [l, r] = yield* lampSteps(g, size, [...roadLit.values()].filter((m) => /^(LED|Projector_Glass|Bulb)$/.test(m.name))), flip = (p) => p && otherSide(p);
   return [l || flip(r), r || flip(l)].map((p, i) => {
     if (p) return p;
     const x = (i ? 1 : -1) * size.x * 0.34, y = size.y * 0.47, s = lampSpot(model, -x, y, 1);
@@ -1660,7 +1667,7 @@ function* farCopy(model) {
       c.toArray(col, j * 3);
     }
     const n = (ix || p).count, turn = rel.determinant() < 0 ? 1 : 0;             // a mirrored part's triangles run the other way round
-    for (let i = 0; i < n; i += 3, k += 3) for (let e = 0; e < 3; e++) { const from = turn ? 2 - e : e; idx[k + e] = at + (ix ? ix.getX(i + from) : i + from); }
+    for (let i = 0; i < n; i += 3, k += 3) { if (i && i % 12288 === 0) yield; for (let e = 0; e < 3; e++) { const from = turn ? 2 - e : e; idx[k + e] = at + (ix ? ix.getX(i + from) : i + from); } }
     at += p.count; yield;
   }
   const joined = new THREE.BufferGeometry();
@@ -1704,7 +1711,7 @@ function* trafficCar(i) {
     const { paint } = ownPaintwork(model, {}); if (paint) { const was = paint.color.clone(); paint.color.set(TRAFFIC_PAINT[(i - 4) % TRAFFIC_PAINT.length]); newPaint = [was, paint.color]; }
   }
   const size = kit.size ||= new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
-  g.add(model, blobShadow(size.z, size.x)); const throwRoom = carGlow(g, size, kit.places ||= roadPlaces(g, model, size)); yield;
+  g.add(model, blobShadow(size.z, size.x)); const throwRoom = carGlow(g, size, kit.places ||= yield* roadPlaceSteps(g, model, size)); yield;
   g.userData = { throwRoom, length: size.z, width: size.x, wheels: model.userData.wheels, wheelR: model.userData.wheelR };
   let far;
   if (kit.far && (newPaint || kit.plain)) far = farLike(kit.far, newPaint ? [kit.paint || newPaint[0], newPaint[1]] : null);
@@ -3355,11 +3362,10 @@ const whenGreen = (group, fn) => { if (lands.g.koi) fn(); else (group.userData.g
 /** The models of the plants: fetched when the drive has begun, so that nobody waits for them; the road built before then gets its plants piece by piece. */
 let greenJob = null;
 const fetchGreen = () => (greenJob ||= lands.load(MODEL_DIR + "lands/plants.bin?v=4").then(async () => {
-  const try_ = new THREE.Group(); for (const [name, kind] of [["oak", "leaf"], ["koi", "fish"]]) { const im = lands.many(name, [[0, -999, 0, 0, 1, [1, 1, 1]]], kind); try_.add(im); } await quietly(try_);      // the graphics card gets its instructions ready before the first tree stands
+  const try_ = new THREE.Group(); for (const [name, kind] of [["oak", "leaf"], ["koi", "fish"]]) { const im = lands.many(name, [[0, -999, 0, 0, 1, [1, 1, 1]]], kind); try_.add(im); } await programsInTurn(try_, 1);      // the graphics card gets its instructions ready before the first tree stands
   for (const [, g] of [...chunks].sort((a, b) => a[0] - b[0])) await fillGreen(g);
 }).catch((e) => { greenJob = null; console.warn("The plants will be asked for again:", e.message); setTimeout(fetchGreen, 20000); }));
-const quietly = (g) => { const rt = renderer.getRenderTarget(); let p; renderer.setRenderTarget(composer.world); try { p = renderer.compileAsync(g, camera, scene); } finally { renderer.setRenderTarget(rt); } return p.catch(() => {}); };
-async function fillGreen(g) { const list = g.userData.green; g.userData.green = null; for (const fn of list || []) { const step = fn(); if (step?.next) { let r; do { const end = performance.now() + 4; do r = step.next(); while (!r.done && performance.now() < end); await pause(); } while (!r.done && g.parent); } } }
+async function fillGreen(g) { const list = g.userData.green; g.userData.green = null; for (const fn of list || []) { const step = fn(); if (step?.next) { let r; do { const end = performance.now() + 4; do r = step.next(); while (!r.done && performance.now() < end); await (perf.between && state.running ? breathe() : pause()); } while (!r.done && g.parent); } } }
 function finishChunk(i, g) {
   if (g.userData.green && lands.g.koi) fillGreen(g);
   chunks.set(i, g); scene.add(g);
@@ -3713,7 +3719,7 @@ function initTraffic(until = TRAFFIC_MODELS.length, place = true) {
 async function nextTraffic(i) {
   initTraffic.busy = true;
   try {
-    const mesh = await calmly(trafficCar(i), 3); await breathe(); await calmly(askPrograms(mesh), 3);
+    const rank = i < 6 ? 1 : 3, mesh = await calmly(trafficCar(i), 3); await breathe(); await programsInTurn(mesh, rank);      // the first few take turns with the trees, so the road is never empty
     if (traffic.length !== i) return;                                 // the others were wanted all at once meanwhile
     const t = { model: TRAFFIC_MODELS[i], mesh, lane: i % 2 ? 1 : -1, row: 0, speed: 0, z: 0, x: 0 };
     scene.add(mesh); traffic.push(t);
@@ -5177,7 +5183,7 @@ async function foxHerd(count) {
 async function wildHerd(count) {
   try {
     const got = await again(() => fetch(MODEL_DIR + "wild/animals.bin?v=2").then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }));
-    wild = await Wild.load(scene, got);
+    wild = await inTurn(0, () => Wild.load(scene, got)); const one = new Set(), look = new THREE.Group(); for (const k of Object.values(wild.kinds)) for (const m of k.lods) if (!one.has(m.material)) { one.add(m.material); const t = new THREE.InstancedMesh(m.geometry, m.material, 1); t.receiveShadow = true; look.add(t); } await programsInTurn(look, 0);
   } catch (e) { console.warn("Couldn't load the wild animals", e); wild = null; return foxHerd(count); }
   for (let n = 0, left = 0; n < count; n++, left--) {
     if (!left) { left = 1 + packs.length % 2; packs.push({ n: packs.length, kind: "", all: [] }); }
@@ -5452,8 +5458,9 @@ let lastMove = 0; for (const k of ["pointermove", "pointerdown", "keydown", "whe
 const browsing = () => { const t = performance.now(); return menu.showroom() && (t - clicked < 900 || (t - lastMove < 500 && t - clicked < 6000)); };
 /** Fetches what every car looks like, nearest in the list first, during the drive: by the time the Garage is opened they are all there to be shown at once. */
 function lookAhead() {
-  if (garage.ahead) return; garage.ahead = true; startPreviews().quick(true, OWN_CARS.size > 2);
+  if (garage.ahead) return; garage.ahead = true; startPreviews();
   const n = CARS.length, at = state.carIdx, order = CARS.map((c, i) => [Math.min((i - at + n) % n, (at - i + n) % n), c]).sort((x, y) => x[0] - y[0]).map(([, c]) => c.model);
+  previews.quick(true, OWN_CARS.size > 2, order);
   garage.photos.then(() => previews.ahead(order, carFirst));
 }
 const chosenCar = () => (wantCar >= 0 ? wantCar : state.carIdx);
@@ -6528,6 +6535,16 @@ function* askPrograms(what) {
   const seen = new Set(), all = []; what.traverse((o) => { if (o.isMesh || o.isSprite) for (const m of [].concat(o.material)) if (!seen.has(m)) { seen.add(m); all.push([o, m]); } });
   for (const [o, m] of all) { const was = renderer.getRenderTarget(), one = new o.constructor(o.geometry || m, m); one.receiveShadow = o.receiveShadow; one.castShadow = o.castShadow; if (o.isSprite) one.material = m; renderer.setRenderTarget(composer.world); renderer.compile(one, camera, scene); renderer.setRenderTarget(was); yield; }
 }
+/** And here each one is waited for before the next is asked for, so that making them never takes the whole machine. */
+async function programsInTurn(what, rank) {
+  const seen = new Set(), all = []; what.traverse((o) => { if (o.isMesh || o.isSprite) for (const m of [].concat(o.material)) if (!seen.has(m)) { seen.add(m); all.push([o, m]); } });
+  let t = performance.now();
+  for (const [o, m] of all) {
+    let one = o; if (Array.isArray(o.material) || !o.isInstancedMesh) { one = new o.constructor(o.geometry || m, m); one.receiveShadow = o.receiveShadow; one.castShadow = o.castShadow; if (o.isSprite) one.material = m; }
+    await inTurn(rank, () => { const had = renderer.info.programs.length, made = readyPrograms(one); programs.length = 0; return renderer.info.programs.length > had ? made : null; }, "programs");      // (most of them turn out to be there already)
+    if (performance.now() - t > 5) { await breathe(); t = performance.now(); }
+  }
+}
 /** The programs for one kind of scenery, asked for before it is put anywhere, so nothing stops for them during the drive. */
 function warm(kind, list) {
   if (!composer) return;
@@ -6536,7 +6553,7 @@ function warm(kind, list) {
     const im = new THREE.InstancedMesh(list.flatMap((p) => p.parts).find((x) => x.mat === m).geo, m, 1);
     im.receiveShadow = true; im.setColorAt(0, white); g.add(im);
   }
-  return readyPrograms(g);
+  return state.running && perf.between ? programsInTurn(g, 1) : readyPrograms(g);
 }
 /** Hands the pictures to the graphics chip a few at a time. */
 async function readyPictures(onShare) {
@@ -6627,6 +6644,8 @@ async function begin(step) {
   applyMode(); applyHud();
   $("hud").hidden = false;
   state.running = true;
+  initTraffic.next = performance.now() + (perf.between ? 2500 : 0);      // the first moments belong to the drive alone
+  takeTurns(() => perf.between && state.running && !state.paused && !menu.showroom());
   setTimeout(lookAhead, LOW_MEM ? 8000 : 3000);
   state.paused = false;
   requestAnimationFrame((t) => {

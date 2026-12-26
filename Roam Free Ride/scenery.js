@@ -2,6 +2,8 @@
 import * as THREE from "three";
 import { linked } from "./linked.js";
 import { openPack, unpackShapes } from "./shapes.js";
+import { cutBlack } from "./black.js";
+import { inTurn } from "./turns.js";
 
 const DIR = "models/packed/", utf8 = new TextDecoder();
 export const canUnpack = () => typeof DecompressionStream === "function" && typeof createImageBitmap === "function";
@@ -55,10 +57,10 @@ async function helper() {
   })).catch(() => []);
   const all = await helpers; return all[jobs % (all.length || 1)];
 }
-async function opened(name, skip, cells) {
+async function opened(name, skip, cells, rank = 1) {
   let b = await bytesOf(name); const w = window.RFR_FILES ? null : await helper();
   if (w) try {      // the file itself goes over to the worker, not a second copy of it: the memory is needed for the drive
-    const id = ++jobs; return unpackShapes(await new Promise((ok, no) => { waiting.set(id, { ok, no }); w.postMessage({ id, b, skip, cells }, [b]); }));
+    const id = ++jobs; return await inTurn(rank, async () => unpackShapes(await new Promise((ok, no) => { waiting.set(id, { ok, no }); w.postMessage({ id, b, skip, cells }, [b]); })));
   } catch (e) { console.warn("Opened inside the game instead:", name, e.message); if (!b.byteLength) b = await fetchBytes(name); }
   return openPack(new Uint8Array(b), skip, cells);
 }
@@ -69,8 +71,8 @@ export async function unpack(name) {
 }
 /** The picture is only needed until it is on the graphics chip; letting go of it then frees a few MB each. */
 const letGo = (img) => () => setTimeout(() => img.close?.(), 0);
-async function bitmap(bytes, max, flip) {
-  for (let n = 0; ; n++) try { return await decode(bytes, max, flip); } catch (e) { if (n >= 4) throw e; await nap(500 * 2 ** n); }      // no memory for it just now: a moment later there is
+async function bitmap(bytes, max, flip, rank = 1) {
+  for (let n = 0; ; n++) try { return await inTurn(rank, () => decode(bytes, max, flip)); } catch (e) { if (n >= 4) throw e; await nap(500 * 2 ** n); }      // no memory for it just now: a moment later there is
 }
 async function decode(bytes, max, flip) {
   const o = { premultiplyAlpha: "none", colorSpaceConversion: "none", imageOrientation: flip ? "flipY" : "from-image" };
@@ -81,16 +83,11 @@ async function decode(bytes, max, flip) {
 }
 /** Leaves whose pictures came with black round them instead of clear: that black is cut away. (Measured: these show it on 5 to 72 % of their leaves.) */
 const BLACK = new Set(["celandine_01", "dandelion_01", "fir_sapling_medium", "flower_empodium", "flower_stinkkruid", "flower_ursinia", "jacaranda_tree", "moss_01", "nettle_plant", "othonna_cerarioides", "searsia_burchellii", "searsia_lucida", "wild_rooibos_bush"]);
-function clearBlack(img) {
-  const w = img.width, h = img.height, g = new OffscreenCanvas(w, h).getContext("2d", { willReadFrequently: true }); g.drawImage(img, 0, 0);
-  const all = g.getImageData(0, 0, w, h), d = all.data, sum = [0, 0, 0]; let n = 0;
-  for (let i = 0; i < d.length; i += 4) { const m = Math.max(d[i], d[i + 1], d[i + 2]); if (m > 40) { sum[0] += d[i]; sum[1] += d[i + 1]; sum[2] += d[i + 2]; n++; } }
-  const leaf = sum.map((v) => v / Math.max(n, 1));                       // behind the clear parts: the leaves' own colour, so no dark rim shows from afar
-  for (let i = 0; i < d.length; i += 4) {
-    const a = Math.min(1, Math.max(0, (Math.max(d[i], d[i + 1], d[i + 2]) - 10) / 18)); if (a === 1) continue;
-    for (let k = 0; k < 3; k++) d[i + k] = d[i + k] * a + leaf[k] * (1 - a); d[i + 3] = Math.round(a * 255);
-  }
-  return createImageBitmap(all, { premultiplyAlpha: "none", colorSpaceConversion: "none" });
+/** Done beside the game where possible: every dot of the picture is looked at, which would hold up the drive. */
+async function clearBlack(img) {
+  const w = window.RFR_FILES ? null : await helper();
+  if (w) try { const id = ++jobs; return await new Promise((ok, no) => { waiting.set(id, { ok, no }); w.postMessage({ id, black: img }); }); } catch (e) { console.warn("Cut out inside the game instead:", e.message); }
+  return cutBlack(img);
 }
 const dots = {};
 function dot(r, g, b, colour) {
@@ -103,7 +100,7 @@ function dot(r, g, b, colour) {
 let twoGoes = null;
 const inTwoGoes = () => (twoGoes ||= get("first.json").then((r) => r.json()).then((l) => new Set(l)).catch(() => new Set()));
 export async function readFine(id, pieces) {
-  const all = pieces.flatMap((p) => p.parts), changed = [], { parts } = await opened(id + ".rfr", all.map((p) => !!p.whole), all.map((p) => p.cell || 0));
+  const all = pieces.flatMap((p) => p.parts), changed = [], { parts } = await opened(id + ".rfr", all.map((p) => !!p.whole), all.map((p) => p.cell || 0), 4);
   parts.forEach((x, k) => {
     if (!x) return;
     const part = all[k], cell = part.cell, from = part.shapes;
@@ -117,7 +114,7 @@ export async function readModel(id, { big, small, aniso, glow }) {
   const size = head.images.map(() => small);
   for (const m of head.mats) if (m.map) size[m.map.i] = big;
   const pics = await Promise.all(head.images.map((n, i) => bitmap(b.subarray(at, at += n), size[i])));
-  const cuts = new Map(); if (BLACK.has(id)) for (const m of head.mats) if (m.cut && m.map) { if (!cuts.has(m.map.i)) cuts.set(m.map.i, await clearBlack(pics[m.map.i])); m.solid = 0; }
+  const cuts = new Map(); if (BLACK.has(id)) for (const m of head.mats) if (m.cut && m.map) { if (!cuts.has(m.map.i)) cuts.set(m.map.i, await inTurn(1, () => clearBlack(pics[m.map.i]))); m.solid = 0; }
   const made = new Map(), tex = (t, colour, cut) => {
     if (!t) return null;
     const key = JSON.stringify(t) + !!colour + !!cut; if (made.has(key)) return made.get(key);
@@ -144,7 +141,7 @@ export async function readModel(id, { big, small, aniso, glow }) {
 export function readTexture(name, max) {
   const t = new THREE.Texture(null);                       // usable at once; its picture follows
   t.flipY = false; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 16;
-  const read = async (file) => bitmap(await (await get(file, true)).arrayBuffer(), max, true);
+  const read = async (file) => bitmap(await (await get(file, true)).arrayBuffer(), max, true, 1);
   t.userData.ready = (async () => {
     const first = (await inTwoGoes()).has(name); t.image = await read(name + (first ? "-first.webp" : ".webp")); t.needsUpdate = true;
     if (first && max > t.image.width) fuller.push(async () => { const im = await read(name + ".webp"), was = t.image; t.dispose(); t.image = im; t.needsUpdate = true; was.close?.(); });

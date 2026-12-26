@@ -2,13 +2,14 @@
 // once and turns while the full car is fetched and built out of sight. A car you added yourself is never copied: its photograph stands there instead.
 import * as THREE from "three";
 import { raisePreview } from "./taller.js";
+import { inTurn } from "./turns.js";
 
 const DIR = "models/preview/", kept = new Map(), ready = new Map(), thumbs = new Map();      // ready, thumbs: what can be shown without waiting for anything
 const pics = new Map(), picture = (model) => { if (!pics.has(model)) { const i = new Image(); i.src = DIR + nameOf(model) + ".webp?v=3"; pics.set(model, i); } return pics.get(model); };
 /** A photograph kept unpacked, a little smaller, so that it is on the screen the moment it is asked for; the full one takes its place as soon as it is unpacked too. */
 async function thumb(model) {
   if (thumbs.has(model)) return;
-  const b = await (await fetch(DIR + nameOf(model) + ".webp?v=3")).blob(), i = await createImageBitmap(b, { resizeWidth: 960, resizeQuality: "high" }), c = document.createElement("canvas");
+  const b = await (await fetch(DIR + nameOf(model) + ".webp?v=3")).blob(), i = await inTurn(6, () => createImageBitmap(b, { resizeWidth: 960, resizeQuality: "high" })), c = document.createElement("canvas");
   c.width = i.width; c.height = i.height; c.getContext("bitmaprenderer").transferFromImageBitmap(i); thumbs.set(model, c); if (quick.has(model)) quick.get(model).canvas = null;
 }
 /* One small file with a picture of every one of the game's own cars: fetched as the drive begins, so that even the very first click in the Garage
@@ -21,13 +22,14 @@ const fetchQuick = (mine) => (quickJob ||= (async () => {
   for (const [model, p] of Object.entries(JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n))))) { quick.set(model, { ...p, blob: new Blob([new Uint8Array(b, at, p.size)], { type: "image/webp" }) }); at += p.size; }
   }
 })().catch(() => { quickJob = null; }));
-const openQuick = async (mine) => { await fetchQuick(mine); await Promise.all([...quick].map(async ([model, p]) => { if (p.canvas || ready.has(model) || thumbs.has(model)) return; const i = await createImageBitmap(p.blob, { resizeWidth: 960, resizeQuality: "high" }), c = document.createElement("canvas"); c.width = i.width; c.height = i.height; c.getContext("bitmaprenderer").transferFromImageBitmap(i); if (!ready.has(model)) p.canvas = c; })).catch(() => {}); };
+const openOne = (model) => { const p = quick.get(model); return p.canvas || ready.has(model) || thumbs.has(model) ? null : (p.job ||= createImageBitmap(p.blob, { resizeWidth: 960, resizeQuality: "high" }).then((i) => { const c = document.createElement("canvas"); c.width = i.width; c.height = i.height; c.getContext("bitmaprenderer").transferFromImageBitmap(i); if (!ready.has(model)) p.canvas = c; }).catch(() => {}).finally(() => { p.job = null; })); };
+const openQuick = async (mine, order = []) => { await fetchQuick(mine); await Promise.all([...new Set([...order, ...quick.keys()])].filter((model) => quick.has(model)).map((model) => inTurn(5, () => openOne(model)))); };
 const nameOf = (model) => model.replace(/^own:/, "own-").replace(/[^\w-]/g, "_");
 const ask = (model) => {
   if (!kept.has(model)) kept.set(model, (async () => {
     const r = await fetch(DIR + nameOf(model) + ".rfp?v=13"); if (!r.ok) throw new Error("no preview");
     let b = new Uint8Array(await r.arrayBuffer());
-    if (b[0] === 31 && b[1] === 139) b = new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());
+    if (b[0] === 31 && b[1] === 139) b = await inTurn(6, async () => new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer()));
     const n = new DataView(b.buffer).getUint32(0, true), h = JSON.parse(new TextDecoder().decode(b.subarray(4, 4 + n))); let at = 4 + n;
     const take = (T, k) => { at = (at + 3) & ~3; const a = new T(b.buffer, at, k); at += a.byteLength; return a; }, g = new THREE.BufferGeometry();
     const at3 = take(Uint16Array, h.verts * 3); raisePreview(model, h, at3); g.setAttribute("position", new THREE.BufferAttribute(at3, 3, true)); g.setAttribute("normal", new THREE.BufferAttribute(take(Int8Array, h.verts * 3), 3, true));
@@ -62,7 +64,7 @@ export function makePreviews({ stage, shadow, photos }) {
     wanted = model; clearTimeout(fading);
     if (!own) {
       if (ready.has(model)) return stand(model, ready.get(model));
-      const small = quick.get(model)?.canvas; if (small) hang(model, small);
+      const small = quick.get(model)?.canvas; if (small) hang(model, small); else if (quick.has(model)) openOne(model)?.then(() => { const c = quick.get(model)?.canvas; if (c && wanted === model) hang(model, c); });      // chosen before its picture was unpacked: this one goes first
       return ask(model).then((p) => (wanted !== model ? true : p ? stand(model, p) : small ? true : (all.hide(), false)));
     }
     if (!photos.has(model) && !quick.has(model)) return all.hide(), false;
@@ -80,7 +82,7 @@ export function makePreviews({ stage, shadow, photos }) {
     const left = [...models], one = async () => { for (let x; (x = left.shift()); ) { while (hold?.()) await new Promise((r) => setTimeout(r, 200)); try { if (x.startsWith("own:")) { if (photos.has(x)) await thumb(x); } else await ask(x); } catch { /* asked for again when it is chosen */ } await new Promise((r) => setTimeout(r, 30)); } };
     await Promise.all([one(), one(), one()]);
   };
-  all.quick = (open, mine) => (open ? openQuick(mine) : fetchQuick(mine));
+  all.quick = (open, mine, order) => (open ? openQuick(mine, order) : fetchQuick(mine));
   all.has = (model) => ready.has(model) || thumbs.has(model);
   return all;
 }

@@ -108,21 +108,25 @@ export const otherSide = (p) => Object.assign(p.clone(), { x: -p.x, r: p.r, more
 /** The bulb inside each headlamp, left and right, in the car's own space (the car faces -z), found from the parts that light up. Those parts
     are sorted into separate lamps (a light strip in the bumper is not part of the headlamp above it); the main lamp's middle is where the bulb
     is, a little behind its lens. r: how large that lamp is; more: the bulbs next to it, where a car has two or three headlamps on each side. */
-export function lampPlaces(body, size, mats) {
+export function lampPlaces(body, size, mats) { const steps = lampSteps(body, size, mats); let r; do r = steps.next(); while (!r.done); return r.value; }
+/** The same, a little at a time. */
+export function* lampSteps(body, size, mats) {
   body.updateMatrixWorld(true);
-  const inv = new THREE.Matrix4().copy(body.matrixWorld).invert(), m = new THREE.Matrix4(), v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()], sides = [[], []];
-  body.traverse((o) => {
-    if (!o.isMesh || o.userData.lamp) return;
-    const list = [].concat(o.material); if (!list.some((x) => mats.includes(x))) return;
+  const inv = new THREE.Matrix4().copy(body.matrixWorld).invert(), m = new THREE.Matrix4(), v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()], sides = [[], []], every = []; body.traverse((o) => every.push(o)); let n = 0;
+  for (const o of every) {
+    if (!o.isMesh || o.userData.lamp) continue;
+    const list = [].concat(o.material); if (!list.some((x) => mats.includes(x))) continue;
     const p = o.geometry.attributes.position, ix = o.geometry.index, all = (ix || p).count, parts = Array.isArray(o.material) && o.geometry.groups.length ? o.geometry.groups.filter((g) => mats.includes(o.material[g.materialIndex])) : [{ start: 0, count: all, materialIndex: 0 }];
     m.multiplyMatrices(inv, o.matrixWorld);
     for (const g of parts) for (let t = g.start; t < Math.min(all, g.start + g.count); t += 3) {
+      if (++n % 1500 === 0) yield;
       v.forEach((q, k) => q.fromBufferAttribute(p, ix ? ix.getX(t + k) : t + k).applyMatrix4(m));
       const x = (v[0].x + v[1].x + v[2].x) / 3, y = (v[0].y + v[1].y + v[2].y) / 3, z = (v[0].z + v[1].z + v[2].z) / 3;
       if (z > -size.z * 0.27 || Math.abs(x) < size.x * 0.18 || y > size.y * 0.75 || y < size.y * 0.2) continue;
       sides[x > 0 ? 1 : 0].push({ bulb: /projector|bulb/i.test((list[g.materialIndex] || list[0]).name), v: v.map((q) => q.toArray()) });
     }
-  });
+  }
+  yield;
   const mid = (q) => [(q.lo[0] + q.hi[0]) / 2, (q.lo[1] + q.hi[1]) / 2], apart = (some, least) => {      // the round ones, one for each place, all of about one size
     const kept = [];
     for (const q of some) { const s = Math.max(q.w, q.h); if (Math.min(q.w, q.h) < s * 0.62 || s < Math.max(0.03, least * 0.4)) continue; if (kept.every((o) => Math.hypot(mid(o)[0] - mid(q)[0], mid(o)[1] - mid(q)[1]) > Math.max(o.w, o.h, s) * 0.7) && (!kept.length || s > Math.max(kept[0].w, kept[0].h) * 0.6)) kept.push(q); }

@@ -30,12 +30,14 @@ const LANDS = ["#4c7046", "#66904c", "#86a35a", "#8fa765", "#c0733f", "#dfe7f0",
 const CELL = 10, COLS = 128, ROWS = 128, LEFT = -COLS / 2 * CELL;
 function landPicture(w) {
   const c = document.createElement("canvas"); c.width = COLS; c.height = ROWS;
-  const g = c.getContext("2d"), line = g.createImageData(COLS, 1), known = new Int32Array(ROWS).fill(1e9); let route = "";
-  const draw = (r) => {
+  const g = c.getContext("2d"), line = g.createImageData(COLS, 1), known = new Int32Array(ROWS).fill(1e9); let route = "", half = null;      // half: the line being worked out
+  const go = (until) => { while (half) { if (half.steps.next().done) { known[half.i] = half.r; half = null; } else if (performance.now() > until) return false; } return true; };
+  const draw = function* (r) {
     const z = r * CELL, y = w.roadY(z), mix = w.biomeMix(z), wet = [w.P(z, "lakeL"), w.P(z, "seaL"), w.P(z, "seaR")], woods = Math.min(0.5, w.P(z, "mtnTrees") / 2000), mid = w.roadX(z), base = [0, 0, 0];
     for (const [i, k] of mix) for (let n = 0; n < 3; n++) base[n] += LANDS[i][n] * k;
     let last = w.ground(LEFT - CELL, z);
     for (let i = 0; i < COLS; i++) {
+      if (i % 8 === 7) yield;
       const x = LEFT + i * CELL, h = w.ground(x, z), side = x - mid, sea = side < 0 ? Math.max(wet[0], wet[1]) : wet[2], at = i * 4, d = line.data;
       if (w.river(x, z)) { d[at] = 70; d[at + 1] = 150; d[at + 2] = 182; }
       else if (sea > 0.4 && h < y - 5) { const deep = Math.min(1, (y - 5 - h) / 10); d[at] = 74 - 30 * deep; d[at + 1] = 158 - 36 * deep; d[at + 2] = 192 - 22 * deep; }
@@ -49,9 +51,9 @@ function landPicture(w) {
   };
   /** Lines from z0 (behind) to z1 (ahead); a few new ones each time. */
   c.update = (z0, z1) => {
-    if (w.route() !== route) { route = w.route(); known.fill(1e9); }
-    const a = Math.ceil(z0 / CELL), b = Math.floor(z1 / CELL), me = Math.round((z0 * 0.7 + z1 * 0.3) / CELL); let left = 10; const began = performance.now();
-    for (let k = 0; left && k < a - b; k++) for (const r of [me - k, me + k]) { const i = ((r % ROWS) + ROWS) % ROWS; if (r <= a && r >= b && known[i] !== r && left) { draw(r); known[i] = r; left = performance.now() - began > 2 ? 0 : left - 1; } }
+    if (w.route() !== route) { route = w.route(); known.fill(1e9); half = null; }
+    const a = Math.ceil(z0 / CELL), b = Math.floor(z1 / CELL), me = Math.round((z0 * 0.7 + z1 * 0.3) / CELL); let left = 10; const until = performance.now() + 2; if (!go(until)) return known;
+    for (let k = 0; left && k < a - b; k++) for (const r of [me - k, me + k]) { const i = ((r % ROWS) + ROWS) % ROWS; if (r <= a && r >= b && known[i] !== r && left) { half = { r, i, steps: draw(r) }; left = go(until) && performance.now() < until ? left - 1 : 0; } }
     return known;
   };
   return c;

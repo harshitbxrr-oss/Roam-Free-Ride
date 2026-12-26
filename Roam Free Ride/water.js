@@ -211,6 +211,7 @@ const edgeOf = (F, s, f) => f + Math.max(3, F.top - f) * (1 - (F.fan ? 0.82 * sm
 export const slopeOf = (F, s, d) => { const f = F.foot(s), t = 1 - (d - F.d - 2) / (F.run || 9); return mix(edgeOf(F, s, f), f, Math.min(1, Math.max(0, t))) + Math.max(0, d - F.d - (F.run || 9) - F.back) * 1.2; };
 /** F: { d how far off the road's middle its foot is, at(s, d) → [x, z], foot(s) the ground at its foot, top its height above the sea, noise, seed, tint, snow } → the rock, the water before it, and the spray. */
 export function buildFall(F, mats, rockMat) {
+  { const low = new Map(), foot = F.foot; F = { ...F, foot: (s) => { let y = low.get(s); if (y === undefined) low.set(s, y = foot(s)); return y; } }; }      // the ground at its foot is asked for hundreds of times at the same few places: found out once each
   const group = new THREE.Group(), w = F.noise, half = FALL_W / 2, ROWS = 46, BACK = 5, COLS = 70, REACH = half + 20, mid = F.at(0, 0), midY = F.foot(0) + 4;
   const topAt = (s) => edgeOf(F, s, F.foot(s)), spread = (t) => 0.66 + 0.34 * Math.pow(t, 0.75);      // it spreads as it comes down: broadest where it lands
   const face = (s, t, off = 0) => { const [x, z] = F.at(s, faceD(F, s, t) - off), f = F.foot(s); return [x, mix(topAt(s), f, t), z]; };

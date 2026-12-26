@@ -144,4 +144,6 @@ export function sail(sea, t, splash, eye) {
   }
 }
 /** Dolphins that travel up and down the ordinary river beside the road. */
+/** The big ones of the lakes one can park beside: they leap often, and not far out. */
+export const LAKE_BEASTS = [["humpback", 1, { ...BEASTS.humpback, size: 1.0, leap: 5, rest: 14, long: 14, v: 4 }], ["orca", 2, { ...BEASTS.orca, size: 1.15, leap: 4.2, rest: 8, long: 8.5, v: 5.5 }], ["commondolphin", 5, { ...BEASTS.commondolphin, size: 1.6, leap: 3.2, rest: 4.4, v: 5.5 }], ["bottlenose", 3, { ...BEASTS.bottlenose, size: 1.7, leap: 3.4, rest: 5.2, v: 5.2 }], ["greatwhite", 1, { ...BEASTS.greatwhite, size: 1.15, leap: 3, rest: 11, long: 6.4, v: 4.5 }]];
 export const RIVER_BEASTS = { commondolphin: { ...BEASTS.commondolphin, size: 1.5, leap: 2.6, rest: 6 }, bottlenose: { ...BEASTS.bottlenose, size: 1.4, leap: 2.8, rest: 7.5 } };

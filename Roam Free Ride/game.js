@@ -77,10 +77,10 @@ import { makeHands, glovesReady, skinSteps } from "./gloves.js";
 import { powerAndWeight } from "./carfacts.js";
 import { hold, parts, WHEELS, bang, crunch, flapping, flatSpots, harm, pace, pull, showHarm, sit, strike, towards, weaken, whole } from "./damage.js";
 import { createSongs } from "./music.js";
-import { HOMES, HOMES_OF, Wild } from "./wild.js";
+import { HOMES, HOMES_OF, Wild, WILD } from "./wild.js";
 import { HALF as ROAD_HALF } from "./road.js";
 import { bankNet } from "./canals.js";
-import { lakeGravel, HALF as LAKE_HALF, OUT as LAKE_OUT, buildLake, chooseLake, lakeNear, shape as lakeShape, stockLake, swimLake, topAt } from "./lakeside.js";
+import { lakeGravel, HALF as LAKE_HALF, OUT as LAKE_OUT, buildLake, chooseLake, onPier, pierOf, PIER, lakeNear, shape as lakeShape, stockLake, swimLake, topAt } from "./lakeside.js";
 import { BEDS, GREEN, plantAll, setOut } from "./plants.js";
 import { FLOWER_SET, LANDS, Lands, MORE, PLACES, dress, layOut, live, makeWay } from "./lands.js";
 import { sail } from "./bridges.js";
@@ -105,19 +105,16 @@ THREE.ShaderChunk.opaque_fragment += "\n\tgl_FragColor.rgb = clamp( gl_FragColor
   C.lights_fragment_begin = C.lights_fragment_begin.replace(/directLight\.color \*= \( directLight\.visible && receiveShadow \) \? (get\w*Shadow\(.*\)) : 1\.0;/g, (all, call) => `if ( directLight.visible && receiveShadow${call.includes("spotLightShadow") ? " && spotLightShadow.shadowIntensity > 0.0" : ""} ) directLight.color *= ${call};`);
   swap("lights_fragment_begin", "spotColor = texture2D( spotLightMap[ SPOT_LIGHT_MAP_INDEX ], spotLightCoord.xy );", "spotColor = vec4( 1.0 ); if ( directLight.visible && inSpotLightMap ) spotColor = textureLod( spotLightMap[ SPOT_LIGHT_MAP_INDEX ], spotLightCoord.xy, 0.0 );");
   swap("shadowmap_pars_fragment", "unpackRGBAToDepth( texture2D( depths, uv ) )", "unpackRGBAToDepth( textureLod( depths, uv, 0.0 ) )");       // (reading a plain level lets the graphics chip really skip the readings below)
-  // the soft shadow's edge needs sixteen readings; fully lit and fully shaded places are told from its four corners and its middle
+  // Soft shadows as the sun throws them: crisp where a thing touches the ground, wider and softer the farther off it is. First it is looked how far away
+  // what stands in the light is; then the edge is as broad as that asks for. Fully lit and fully shaded places are told from the first look alone.
   const soft = C.shadowmap_pars_fragment, from = soft.indexOf("shadow = (", soft.indexOf("SHADOWMAP_TYPE_PCF_SOFT")), to = soft.indexOf("#elif", from);
-  if (from > 0 && to > from) C.shadowmap_pars_fragment = soft.slice(0, from) + `float z = shadowCoord.z; vec2 a = uv - texelSize, b = uv + 2.0 * texelSize;
-      vec4 mid = vec4( texture2DCompare( shadowMap, uv, z ), 0.0, 0.0, 0.0 );
-      vec4 far = vec4( texture2DCompare( shadowMap, a, z ), texture2DCompare( shadowMap, vec2( b.x, a.y ), z ), texture2DCompare( shadowMap, vec2( a.x, b.y ), z ), texture2DCompare( shadowMap, b, z ) );
-      float all5 = dot( mid + far, vec4( 1.0 ) );
-      if ( all5 < 0.5 ) shadow = 0.0;
-      else if ( all5 < 4.5 ) {
-        mid = vec4( mid.x, texture2DCompare( shadowMap, uv + vec2( dx, 0.0 ), z ), texture2DCompare( shadowMap, uv + vec2( 0.0, dy ), z ), texture2DCompare( shadowMap, uv + texelSize, z ) );
-        shadow = ( dot( mid, vec4( 1.0 ) ) +
-          mix( texture2DCompare( shadowMap, vec2( a.x, uv.y ), z ) + texture2DCompare( shadowMap, vec2( a.x, uv.y + dy ), z ), texture2DCompare( shadowMap, vec2( b.x, uv.y ), z ) + texture2DCompare( shadowMap, vec2( b.x, uv.y + dy ), z ), f.x ) +
-          mix( texture2DCompare( shadowMap, vec2( uv.x, a.y ), z ) + texture2DCompare( shadowMap, vec2( uv.x + dx, a.y ), z ), texture2DCompare( shadowMap, vec2( uv.x, b.y ), z ) + texture2DCompare( shadowMap, vec2( uv.x + dx, b.y ), z ), f.y ) +
-          mix( mix( far.x, far.y, f.x ), mix( far.z, far.w, f.x ), f.y ) ) / 9.0;
+  if (from > 0 && to > from) C.shadowmap_pars_fragment = soft.slice(0, from) + `float z = shadowCoord.z, met = 0.0, deep = 0.0, spin = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) ) * 6.2831853; vec2 at = shadowCoord.xy;
+      for ( int i = 0; i < 9; i ++ ) { float r = sqrt( ( float( i ) + 0.35 ) / 9.0 ) * 6.5, t = float( i ) * 2.3999632 + spin, d = unpackRGBAToDepth( textureLod( shadowMap, at + vec2( cos( t ), sin( t ) ) * r * texelSize, 0.0 ) ); if ( d < z ) { met += 1.0; deep += d; } }
+      if ( met > 8.5 ) shadow = 0.0;
+      else if ( met > 0.5 ) {
+        float wide = clamp( ( z - deep / met ) * 700.0, 1.4, 7.0 ); shadow = 0.0;
+        for ( int i = 0; i < 16; i ++ ) { float r = sqrt( ( float( i ) + 0.5 ) / 16.0 ) * wide, t = float( i ) * 2.3999632 + spin; shadow += texture2DCompare( shadowMap, at + vec2( cos( t ), sin( t ) ) * r * texelSize, z ); }
+        shadow *= 0.0625;
       }
     ` + soft.slice(to);
 }
@@ -134,8 +131,10 @@ let journey = null;                       // Roam Journey (the goal-giving mode)
 /* =====================================================================
    World shape
    ===================================================================== */
-const ROAD_W = ROAD_HALF * 2;    // road width (m): one lane each way plus edge strips
-const LANE = 2.4;                // a lane's centre, from the road centre (m)
+const ROAD_W = ROAD_HALF * 2;    // road width (m): two narrow lanes each way plus edge strips: a car covers one of them and half of the next
+const LANE_W = 1.6;              // one painted lane
+const LANE = 0.2 + LANE_W;       // the middle of one side of the road, from the road's centre: here the cars drive
+const OWN = LANE;                // where you drive when a drive begins
 const RAIL = ROAD_W / 2 + 0.55;  // the iron barriers, both sides (m from the road centre)
 const CHUNK = 200;               // length of one world chunk (m)
 const AHEAD = 6, BEHIND = 1;     // chunks kept around the car
@@ -185,7 +184,7 @@ BIOMES.push(...LANDS); Object.assign(FLOWERS, FLOWER_SET); PLACES.forEach((p, i)
 let ROUTE = BIOMES.slice(0, TEN).map((_, i) => i);
 const lands = new Lands(), ways = {}; let way = null, lay = null, landsJob = null;      // way: how the road and the land run on one of the two maps; lay: what stands where on it
 /** Fetches the two maps' models, once. */
-const fetchLands = () => (landsJob ||= lands.load(MODEL_DIR + "lands/objects.bin?v=3", MODEL_DIR + "lands/sea.bin?v=1", MODEL_DIR + "lands/plants.bin?v=4").catch((e) => { landsJob = null; throw e; }));
+const fetchLands = () => (landsJob ||= lands.load(MODEL_DIR + "lands/objects.bin?v=3", MODEL_DIR + "lands/sea.bin?v=1", MODEL_DIR + "lands/plants.bin?v=5").catch((e) => { landsJob = null; throw e; }));
 /** The landscapes of a route, and the shape of its world. v: "all", "0" to "9", "india" or "valley". */
 let tookRoute = null;
 function takeRoute(v) {
@@ -208,8 +207,8 @@ function findLakes() {
   if (p) lakes.push(p); way.lakes = lakes;
 }
 /** The lake place whose open ground holds this point (room: metres more on every side), or null. */
-function lakeGround(x, z, room = 0) { if (!lakes.length) return null; const zr = besideZ(x, z), p = lakeNear(lakes, zr, LAKE_HALF + 12 + room); if (!p || Math.abs(zr - p.c) * wide(p.c) > LAKE_HALF + room) return null; const d = across(x, z) * p.side; return d > ROAD_W / 2 && d < LAKE_OUT + 1.2 + room ? p : null; }
-const lakeTop = (p, x, z) => topAt(p, besideZ(x, z), across(x, z) * p.side, roadY);
+function lakeGround(x, z, room = 0) { if (!lakes.length) return null; const zr = besideZ(x, z), p = lakeNear(lakes, zr, LAKE_HALF + 12 + room); if (p && onPier(p, roadSpot, x, z, room)) return p; if (!p || Math.abs(zr - p.c) * wide(p.c) > LAKE_HALF + room) return null; const d = across(x, z) * p.side; return d > ROAD_W / 2 && d < LAKE_OUT + 1.2 + room ? p : null; }
+const lakeTop = (p, x, z) => topAt(p, besideZ(x, z), across(x, z) * p.side, roadY) + (onPier(p, roadSpot, x, z, 0.3) ? 0.05 * smooth(0, 1.2, pierOf(p, roadSpot).at(x, z).l) : 0);      // (the planks lie a little above the gravel)
 /** The ground a car stands on away from the tarmac: the gravel of a lake place, else the land. */
 const footAt = (x, z, land = landAt) => { const p = lakeGround(x, z, 0.5); return p ? lakeTop(p, x, z) : land(x, z); };
 /** In a lake's water, or on its open ground: nothing else belongs there. */
@@ -455,7 +454,7 @@ for (const type of ["fullscreenchange", "webkitfullscreenchange"]) document.addE
   if (!settings.fullscreen) return;
   if (state.photo) setPhoto(false); else if (state.running && !state.paused) setPaused(true);     // the way out of full screen is also the way to the menu
 });
-const LOW_MEM = !FULL_DETAIL && (localStorage.getItem("rfr-lowmem") === "1" || (TOUCH && localStorage.getItem("rfr-lowmem") !== "0"));
+const LOW_MEM = !FULL_DETAIL && (localStorage.getItem("rfr-lowmem") === "1" || (TOUCH && localStorage.getItem("rfr-lowmem") !== "0" && (navigator.deviceMemory || 4) <= 4));      // (a tablet with memory enough gets the full textures; should it run out all the same, the next step down is taken by itself)
 const LITE_IDS = new Set(["pine_tree_01", "fir_tree_01", "pine_sapling_medium", "fir_sapling_medium", "fir_sapling", "pine_sapling_small",
   "island_tree_01", "island_tree_02", "island_tree_03", "jacaranda_tree", "shrub_01",
   "coast_rocks_01", "coast_rocks_02", "coast_land_rocks_02", "coastal_cliff_01", "coastal_cliff_02", "coastal_cliff_04",
@@ -1560,6 +1559,7 @@ function* carSteps(spec) {
   const mirrors = rigMirrors(model, body, size, spec.own, spec.own ? OWN_CARS.get(spec.model)?.mirrors : null);
   yield;
   const wipers = rigWipers(model, spec.own ? OWN_CARS.get(spec.model)?.wipers || [] : undefined, spec.model); yield;
+  if (!spec.own) for (const w of wipers) w.pivot.scale.multiplyScalar(1.14);      // (long enough for the whole view)
   const screen = makeScreen(model, model.userData.screen, wipers); model.userData.screen = null; yield;
   const openings = rigOpenings(model, spec.own ? OWN_CARS.get(spec.model)?.opens : undefined);
   hangMirrors(openings, mirrors);
@@ -1571,14 +1571,14 @@ function* carSteps(spec) {
     body.updateMatrixWorld(true);
     const p = body.worldToLocal(steeringWheel.pivot.getWorldPosition(new THREE.Vector3()));
     if (p.x > -0.15) {
-      eye = new THREE.Vector3(p.x, p.y + 0.25, p.z + 0.5);
+      eye = new THREE.Vector3(p.x, p.y + 0.27, p.z + 0.4);      // near enough to the glass for a broad view of the road
       {                                                    // as tall as the glass above allows, to see the road over the nose
         const roof = new THREE.Raycaster(body.localToWorld(eye.clone()), new THREE.Vector3(0, 1, 0).transformDirection(body.matrixWorld), 0, 0.6).intersectObject(model, true)[0];
         eye.y = Math.max(eye.y, Math.min(p.y + 0.48, eye.y + (roof ? roof.distance : 0.6) - 0.035)); eye.z -= 0.03;
       }
     }
     else {                                                 // these cars have roofs of many heights: sit as tall as the headlining over this very seat allows, so the road shows over the dash
-      eye = new THREE.Vector3(p.x * 0.9, p.y + 0.42, p.z + 0.46);
+      eye = new THREE.Vector3(p.x * 0.9, p.y + 0.43, p.z + 0.36);
       const from = body.localToWorld(new THREE.Vector3(p.x * 0.9, p.y + 0.2, p.z + 0.46)), up = new THREE.Vector3(0, 1, 0).transformDirection(body.matrixWorld), roof = new THREE.Raycaster(from, up, 0, 0.6).intersectObject(model, true)[0];
       if (roof) eye.y = Math.max(p.y + 0.28, Math.min(eye.y, p.y + 0.2 + roof.distance - 0.05 - (TALL[spec.model]?.[2] || 0) * 0.6));      // where the screen was made taller, most of the new height is for looking out
       const less = p.y + 0.42 - eye.y; if (less < 0.1) eye.z -= less * 2.2;                  // under a low roof the driver sits nearer the screen and looks down over the dash
@@ -1705,6 +1705,7 @@ const buildTrafficCar = (i) => atOnce(trafficCar(i));
 function* trafficCar(i) {
   const name = TRAFFIC_MODELS[i % TRAFFIC_MODELS.length], kit = trafficKits[name] ||= {};
   const g = new THREE.Group(), model = modelInstance(trafficTemplates[name]); roadLamps(model); yield;
+  let wipers = []; try { wipers = rigWipers(model, undefined, name); } catch (e) { console.warn("Wipers of", name, e.message); } model.userData.screen = null; yield;      // they work in the rain like our own
   const all = []; model.traverse((o) => all.push(o));
   if (kit.badges) for (const [n, geo, mat] of kit.badges) { const m = new THREE.Mesh(geo, mat); m.userData.badge = true; all[n].add(m); }
   else { yield* badgeSteps(model, carName(name)); const found = []; all.forEach((o, n) => { for (const c of o.children) if (c.userData.badge && !all.includes(c)) found.push([n, c.geometry, c.material]); }); kit.badges = found; }
@@ -1714,7 +1715,7 @@ function* trafficCar(i) {
   }
   const size = kit.size ||= new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3());
   g.add(model, blobShadow(size.z, size.x)); const throwRoom = carGlow(g, size, kit.places ||= yield* roadPlaceSteps(g, model, size)); yield;
-  g.userData = { throwRoom, length: size.z, width: size.x, wheels: model.userData.wheels, wheelR: model.userData.wheelR };
+  g.userData = { throwRoom, wipers, wipe: i * 1.7, length: size.z, width: size.x, wheels: model.userData.wheels, wheelR: model.userData.wheelR };
   let far;
   if (kit.far && (newPaint || kit.plain)) far = farLike(kit.far, newPaint ? [kit.paint || newPaint[0], newPaint[1]] : null);
   else { far = yield* farCopy(model); kit.far = far; kit.plain = !newPaint; kit.paint = newPaint && newPaint[1].clone(); }
@@ -1857,7 +1858,7 @@ function initScene() {
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   patient(renderer); bothSides(renderer);
   {                                                                 // only while the shadows are drawn, lighter shapes stand in for the scenery and the traffic
-    const map = renderer.shadowMap, draw = map.render;
+    const map = renderer.shadowMap, draw = map.raw = map.render;
     map.render = function (lights, s, cam) {
       if (s !== scene || !map.autoUpdate && !map.needsUpdate) return draw.call(map, lights, s, cam);
       const near = traffic.filter((t) => t.mesh.visible && !t.wrecked && t.mesh.userData.far && !t.mesh.userData.isFar);
@@ -1956,7 +1957,11 @@ function initLens() {
   composer = new Picture(renderer, 4); between = new Between(); goes = new InGoes(renderer, scene);
   composer.addPass(new RenderPass(scene, camera));
   composer.addPass(air = new AirPass(camera, sun));
-  composer.addPass(new UnrealBloomPass(new THREE.Vector2(viewW() / 2, viewH() / 2), 0.32, 0.55, 3.2));
+  {      // the glow round bright things is soft all through: worked out on a quarter as many dots with half the reach it is just the same
+    const glow = new UnrealBloomPass(new THREE.Vector2(viewW() / 2, viewH() / 2), 0.32, 0.55, 3.2), size = glow.setSize;
+    glow.separableBlurMaterials.forEach((m, i) => { m.dispose(); glow.separableBlurMaterials[i] = glow.getSeperableBlurMaterial([2, 3, 4, 5, 6][i]); });
+    glow.setSize = function (w, h) { size.call(this, w / 2, h / 2); }; composer.addPass(glow);
+  }
   lensPass = new ShaderPass({
     uniforms: { tDiffuse: { value: null }, uOn: { value: 1 }, uGrain: { value: 0.03 }, uSharp: { value: 0.17 }, uTime: { value: 0 }, uBlur: { value: 0 }, uShade: { value: new THREE.Color(1, 1, 1) }, uLit: { value: new THREE.Color(1, 1, 1) }, uTone: { value: new THREE.Vector2(1.06, 1) }, uPx: { value: new THREE.Vector2(1 / (viewW() * renderer.getPixelRatio()), 1 / (viewH() * renderer.getPixelRatio())) } },
     vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
@@ -2018,8 +2023,8 @@ function updateAir(dt) {
     if (glowFlies.visible) { const c = camera.position; u.uC.value.set(c.x, 0, c.z); u.uRoad.value.set(roadX(c.z), (roadX(c.z + 30) - roadX(c.z - 30)) / 60, roadY(c.z), (roadY(c.z + 30) - roadY(c.z - 30)) / 60); u.uH.value = renderer.domElement.height; }
   }
   if (cabin && car) {                                       // the light in the car: in the dark when you sit in it or a door is open
-    const u = car.userData, open = (u.openings || []).some((p) => p.kind === "door" && p.a > 0.05), dark = TIMES[hourNow()]?.lights || tunnelAt(state.z, 0), want = settings.cabin === "off" || state.wrecked ? 0 : settings.cabin === "on" || (dark && (open || state.cam === "cockpit" && !state.photo)) ? 1 : 0;
-    cabin.intensity += (want * (state.cam === "cockpit" ? 0.35 : 1.1) - cabin.intensity) * Math.min(1, dt * 4 + 0.02);
+    const u = car.userData, open = (u.openings || []).some((p) => p.kind === "door" && p.a > 0.05), dark = TIMES[hourNow()]?.lights || tunnelAt(state.z, 0), want = settings.cabin === "off" || state.wrecked ? 0 : settings.cabin === "on" || dark ? (open ? 1.2 : 1) : 0.12;      // (by day only as much as the bright road throws up into the car)
+    cabin.intensity += (want * (state.cam === "cockpit" ? 3.2 : 4) - cabin.intensity) * Math.min(1, dt * 4 + 0.02);
     if (cabin.intensity > 0.002 && u.body) { cabin.position.copy(u.eye || cabinAt.set(-0.36, u.height * 0.83, u.length * 0.06)); cabin.position.x = 0; cabin.position.y += 0.1; cabin.position.z -= 0.12; u.body.localToWorld(cabin.position); }
   }
 }
@@ -2096,8 +2101,8 @@ function initWorldMaterials() {
         bool bare_ = max(stretch(vRoad.z - uFord.x), stretch(vRoad.z - uFord.y)) > 0.985 && uSnowy <= 0.0 && (vRoad.z > uWhite.x + 60.0 || vRoad.z < uWhite.y - 60.0);      // loose stones cover all of the tarmac here: its own cracks needn't be followed
         { vec2 wx = dFdx(vRoad.xz), wy = dFdy(vRoad.xz), ux = dFdx(vMapUv), uy = dFdy(vMapUv); float det = wx.x * wy.y - wy.x * wx.y; vec3 E = cameraPosition - vRoad;
           if (pom_ > 0.01 && abs(det) > 1e-12) { vec2 d = -E.xz / max(E.y, 0.22 * length(E.xz)), c = vec2(d.x * wy.y - wy.x * d.y, wx.x * d.y - d.x * wx.y) / det; slide_ = (ux * c.x + uy * c.y) * 5.0;      // metres across and along the road for every metre down
-            if (!bare_) { float loose = max(smoothstep(-130.0, 130.0, uSand.x - vRoad.z) * smoothstep(-130.0, 130.0, vRoad.z - uSand.y), max(uSnowy, smoothstep(-60.0, 60.0, uWhite.x - vRoad.z) * smoothstep(-60.0, 60.0, vRoad.z - uWhite.y))), deep = mix(0.024, 0.075, loose) * pom_; vec2 q = pUv_ * 5.0, go = slide_ * deep / 10.0; float crackd = smoothstep(0.42, 0.62, textureLod(uMarks, q / 71.0 + 0.2, 0.0).b), lay = 0.0, was = 0.0, h = 1.0 - roadHigh(q, loose, crackd);
-            for (int i = 0; i < 10; i++) { if (lay >= h) break; was = h - lay; q += go; lay += 0.1; h = 1.0 - roadHigh(q, loose, crackd); }
+            if (!bare_) { float loose = max(smoothstep(-130.0, 130.0, uSand.x - vRoad.z) * smoothstep(-130.0, 130.0, vRoad.z - uSand.y), max(uSnowy, smoothstep(-60.0, 60.0, uWhite.x - vRoad.z) * smoothstep(-60.0, 60.0, vRoad.z - uWhite.y))), deep = mix(0.024, 0.075, loose) * pom_; vec2 q = pUv_ * 5.0, go = slide_ * deep; float n_ = clamp(ceil(length(c) * deep * 1.25), 2.0, 10.0), by_ = 1.0 / n_; go *= by_; float crackd = smoothstep(0.42, 0.62, textureLod(uMarks, q / 71.0 + 0.2, 0.0).b), lay = 0.0, was = 0.0, h = 1.0 - roadHigh(q, loose, crackd);
+            for (int i = 0; i < 10; i++) { if (lay >= h || i >= int(n_)) break; was = h - lay; q += go; lay += by_; h = 1.0 - roadHigh(q, loose, crackd); }      // (as many steps as the slide has dots on the screen: finer ones could not be seen)
             if (lay > 0.0) { float over = lay - h; q -= go * over / max(over + was, 1e-3); } sunk_ = h * pom_; pUv_ = q / 5.0; } } }
         #define vMapUv pUv_
         #define vRoughnessMapUv pUv_
@@ -2105,12 +2110,12 @@ function initWorldMaterials() {
         diffuseColor.rgb *= 1.0 - 0.3 * sunk_;
         vec2 own_ = pUv_ * 5.0;
         float lat = flat_.x * 5.0, along = flat_.y * 5.0, al = abs(lat);
-        float inLane = al - 0.6;                                                  // metres across this lane (its middle is at 1.8)
-        float tracks = smoothstep(0.42, 0.0, abs(inLane - 1.05)) + smoothstep(0.42, 0.0, abs(inLane - 2.55));
+        float inLane = mod(al - 0.2, 1.6) * 2.25;                                      // across this lane, 0 to 3.6 (its middle is at 1.8)
+        float tracks = smoothstep(0.32, 0.0, abs(al - 1.02)) + smoothstep(0.32, 0.0, abs(al - 2.58));      // (where the wheels run)
         float drip = smoothstep(0.35, 0.0, abs(inLane - 1.8)) * 0.6;
-        float edge = smoothstep(4.1, 4.95, al);
-        float slab = floor(along / 9.0), lane = lat < 0.0 ? 0.0 : 7.0;
-        float patchOn = step(0.86, rh(slab * 2.0 + lane)) * step(abs(fract(along / 9.0) - 0.5), 0.27) * step(0.2, inLane) * step(inLane, 3.4);
+        float edge = smoothstep(3.35, 3.85, al);
+        float slab = floor(along / 9.0), lane = floor((al - 0.2) / 1.6) + (lat < 0.0 ? 0.0 : 7.0);
+        float patchOn = step(0.86, rh(slab * 2.0 + lane)) * step(abs(fract(along / 9.0) - 0.5), 0.27) * step(0.2, inLane) * step(inLane, 3.4) * step(al, 3.4);
         float wash = 0.88 + 0.24 * texture2D(map, vMapUv * 0.071 + 0.31).g;       // slow light/dark wash over hundreds of metres
         diffuseColor.rgb *= wash * (1.0 - 0.16 * tracks - 0.08 * drip - 0.28 * patchOn);
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.18, 1.12, 1.02) + 0.02, edge * 0.6);
@@ -2135,7 +2140,7 @@ function initWorldMaterials() {
         float whiteOn = smoothstep(-60.0, 60.0, uWhite.x - vRoad.z) * smoothstep(-60.0, 60.0, vRoad.z - uWhite.y) * smoothstep(72.0, 90.0, min(abs(vRoad.z - uTun.x), abs(vRoad.z - uTun.y))) * (1.0 - 0.86 * max(stretch(vRoad.z - uFord.x), stretch(vRoad.z - uFord.y)));      // (only a little of it on the loose stones by the water)
         if (whiteOn > 0.004) {
           float g1 = tg(uMarks, rp, rx, ry, 1.0 / 7.0, 0.0).b, g2 = tg(uMarks, rp.yx, rx.yx, ry.yx, 1.0 / 2.1, 0.0).r, g3 = tg(uMarks, rp, rx, ry, 1.0 / 29.0, 0.0).r, sway = 0.35 * sin(along * 0.07) + 0.2 * sin(along * 0.19 + 2.0) + 0.5 * (g3 - 0.5);
-          float il = al - 0.6 + sway, run = max(smoothstep(0.52, 0.12, abs(il - 1.05)), smoothstep(0.52, 0.12, abs(il - 2.55))), slick = run * smoothstep(0.22, 0.62, g1 * 0.5 + g3 * 0.6 + 0.12);
+          float il = al + sway, run = max(smoothstep(0.42, 0.1, abs(il - 1.02)), smoothstep(0.42, 0.1, abs(il - 2.58))), slick = run * smoothstep(0.22, 0.62, g1 * 0.5 + g3 * 0.6 + 0.12);
           float on = smoothstep(0.1, 0.4, whiteOn * 1.4 - (g1 * 0.5 + g2 * 0.4) * 0.5); vec3 pack = mix(vec3(0.6, 0.65, 0.72), vec3(0.8, 0.83, 0.87), g1) * (0.84 + 0.24 * g2) * (0.9 + 0.2 * g3);
           pack = mix(pack, vec3(0.46, 0.465, 0.47), run * 0.7); pack = mix(pack, vec3(0.2, 0.19, 0.175) * (0.7 + 0.6 * g2), slick * 0.75); pack *= 1.0 - 0.12 * smoothstep(0.55, 0.9, sin(along * 9.0 + g1 * 5.0)) * run;
           diffuseColor.rgb = mix(diffuseColor.rgb, pack, on); puddle *= 1.0 - on; damp *= 1.0 - on; snowy = max(snowy, on);
@@ -2158,7 +2163,7 @@ function initWorldMaterials() {
           vec2 bigAt = rp; float sink_ = 0.0; if (pom_ > 0.01) { vec2 go = slide_ * 0.065 * pom_ / 9.0, q = rp; float lay = 0.0, was = 0.0, h = 1.0 - domed(pebbles(q * 3.3 + 5.0, 0.34).x); for (int i = 0; i < 9; i++) { if (lay >= h) break; was = h - lay; q += go; lay += 1.0 / 9.0; h = 1.0 - domed(pebbles(q * 3.3 + 5.0, 0.34).x); } if (lay > 0.0) { float over = lay - h; q -= go * over / max(over + was, 1e-3); } bigAt = q; sink_ = lay; }      // the big stones really stand up out of the bed
           float l2 = clods(rp), far_ = smoothstep(22.0, 90.0, length(vViewPosition)); rocky = smoothstep(0.0, 0.22, rocky * 1.25 - l2 * 0.25);
           vec3 big = pebbles(bigAt * 3.3 + 5.0, 0.34), small = pebbles(rp * 8.0, 0.8), fine_ = pebbles(rp * 19.0, 0.95);
-          float sway_ = 0.5 * sin(along * 0.09) + 0.3 * sin(along * 0.23 + 1.0) + 0.5 * (l2 - 0.5), worn = max(smoothstep(0.75, 0.22, abs(al - 1.65 + sway_ * 0.5)), smoothstep(0.75, 0.22, abs(al - 3.15 + sway_ * 0.5)));      // two tracks each way, worn by wheels, with melt water standing and running in them
+          float sway_ = 0.5 * sin(along * 0.09) + 0.3 * sin(along * 0.23 + 1.0) + 0.5 * (l2 - 0.5), worn = max(smoothstep(0.75, 0.22, abs(al + sway_ * 0.4 - 1.02)), smoothstep(0.75, 0.22, abs(al + sway_ * 0.4 - 2.58)));      // two tracks each way, worn by wheels, with melt water standing and running in them
           worn *= 0.55 + 0.45 * smoothstep(0.3, 0.6, vn(vec2(lat * 0.5, along * 0.13))); big.xz *= 1.0 - 0.85 * worn; small.xz *= 1.0 - 0.45 * worn;
           soaked = 1.0 - smoothstep(50.0, 58.0 + 8.0 * l2, min(abs(vRoad.z - uFord.x), abs(vRoad.z - uFord.y)));
           vec3 photo = tg(uBed, rp, rx, ry, 1.0 / 5.3, 0.0).rgb, photo2 = tg(uBed, rp.yx, rx.yx, ry.yx, 1.0 / 13.7, 0.37).rgb; float lum = dot(photo, vec3(0.5)) * 1.1 + dot(photo2, vec3(0.3));
@@ -2202,6 +2207,7 @@ function initWorldMaterials() {
   mats.tubeGlow = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.075, 0.056, 0.034), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
   mats.water = new THREE.MeshPhysicalMaterial({ color: "#0f2a33", roughness: 0.04, metalness: 0, normalMap: waveNormalMap(),
                                                 normalScale: new THREE.Vector2(0.12, 0.12), envMapIntensity: 0.75 });
+  Object.assign(waterU, { uRefl: wetRoad.u.uRefl, uReflM: wetRoad.u.uReflM, uReflOn: wetRoad.u.uReflOn, uLake: wetRoad.lake });      // the lakes and the seas mirror the real world round them
   mats.riverBed = mats.water.clone();               // the river: lake water drawn over the land it lies on
   Object.assign(mats.riverBed, { side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -40 });
   mats.trunk = new THREE.MeshStandardMaterial({ color: "#3a2a22", roughness: 0.9 });
@@ -2221,12 +2227,12 @@ function initWorldMaterials() {
   mats.bulb = new THREE.MeshBasicMaterial({ color: "#ffd8a0" });
 
   mats.portal = mats.stone.clone(); mats.portal.side = THREE.DoubleSide; mats.portal.color.setScalar(1.7);
-  geos.railPost = new THREE.BoxGeometry(0.1, 0.8, 0.14).translate(0, 0.38, 0);
+  geos.railPost = new THREE.BoxGeometry(0.08, 0.44, 0.1).translate(0, 0.19, 0);
   geos.tubeLamp = new THREE.BoxGeometry(0.35, 0.1, 2.6); tunnelParts();
   geos.trunk = new THREE.CylinderGeometry(0.25, 0.35, 2.4, 5).translate(0, 1.2, 0);
   geos.leaf = new THREE.ConeGeometry(2.2, 7, 7).translate(0, 5.6, 0);
-  geos.post = new THREE.BoxGeometry(0.18, 1.0, 0.18).translate(0, 0.5, 0);
-  geos.refl = new THREE.BoxGeometry(0.2, 0.16, 0.2).translate(0, 0.9, 0);
+  geos.post = new THREE.BoxGeometry(0.12, 0.6, 0.12).translate(0, 0.3, 0);
+  geos.refl = new THREE.BoxGeometry(0.135, 0.11, 0.135).translate(0, 0.54, 0);
   geos.rock = new THREE.DodecahedronGeometry(1.6, 0);
   geos.wall = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
   geos.grass = grassClump(); geos.grassFar = grassClump([0, 1]);         // from 45 m a blade is thinner than a dot of the screen: its bend can't be seen
@@ -2274,7 +2280,7 @@ function initWorldMaterials() {
     mats.fallSheet = new THREE.MeshBasicMaterial({ map: t2, transparent: true, depthWrite: false, side: THREE.DoubleSide, color: "#e6f2f8" });
   }
   mats.peak = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, flatShading: true });
-  mats.hill = mats.peak.clone(); mats.hill.side = THREE.DoubleSide;
+  mats.hill = mats.peak.clone(); mats.hill.side = THREE.DoubleSide; mats.peak.flatShading = false; mats.peak.side = THREE.DoubleSide;
   geos.fountain = fountainParts();
   mats.grass = grassMaterial();
   geos.roof = hipRoof();
@@ -2314,9 +2320,9 @@ function terrainMaterial() {
         float snowy = max(vSnow, uSnowAll); bool onG = w.x > 0.0, onR = w.y > 0.0, onS = w.z > 0.0; float sunk_ = 0.0;
         { vec3 E = cameraPosition - vWPos; float pom = uPom * (1.0 - smoothstep(16.0, 34.0, length(E))) * smoothstep(0.6, 0.85, normalize((vec4(vNormal, 0.0) * viewMatrix).xyz).y) * (1.0 - snowy);
           if (pom > 0.02 && w.x + w.y > 0.2) {      // parallax occlusion: the line of sight goes down between the stones until it meets one
-            bool rocks = w.y > w.x * 0.6; float deep = (rocks ? 0.30 : 0.10) * pom; vec2 q = p, go = -E.xz / max(E.y, 0.25 * length(E.xz)) * deep / 10.0; float lay = 0.0, was = 0.0;
+            bool rocks = w.y > w.x * 0.6; float deep = (rocks ? 0.30 : 0.10) * pom; vec2 q = p, go = -E.xz / max(E.y, 0.25 * length(E.xz)) * deep; float n_ = clamp(ceil(length(go) / max(max(length(dx), length(dy)) * 0.5, 1e-4)), 3.0, 10.0), by_ = 1.0 / n_; go *= by_; float lay = 0.0, was = 0.0;
             #define HIGH(q) highAt(q, rocks)
-            float h = HIGH(q); for (int i = 0; i < 10; i++) { if (lay >= h) break; was = h - lay; q += go; lay += 0.1; h = HIGH(q); }
+            float h = HIGH(q); for (int i = 0; i < 10; i++) { if (lay >= h || i >= int(n_)) break; was = h - lay; q += go; lay += by_; h = HIGH(q); }
             if (lay > 0.0) { float over = lay - h; q -= go * over / max(over + was, 1e-3); } sunk_ = h * pom; p = q; } }
         float big = dot(texture2D(tG, p / 61.0).rgb, vec3(0.333));            // large-scale variation hides tiling
         float k = clamp((smoothstep(0.25, 0.75, dot(texture2D(tR, p / 97.0).rgb, vec3(0.333))) - 0.05) / 0.9, 0.0, 1.0);
@@ -2545,7 +2551,7 @@ function ribbon(z0, z1, a, b, lift, keep, step = 2) {
 // too low beside the road to show in a puddle: left out of the mirrored picture, which saves about half its work
 const LEANS = new Set(["rock", "boulder", "log", "stump"]), leanQ = new THREE.Quaternion(), leanV = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
 const LOW_LYING = new Set(["rock", "boulder", "log", "fern", "wildflower", "moss", "succulent", "stump", "shrub2", "sapling"]);
-const wetRoad = { tone: { value: new THREE.Vector3(1, 1, 1) }, show: 0, rt: null, cam: null, turn: 0, u: { uRefl: { value: null }, uReflM: { value: new THREE.Matrix4() }, uReflOn: { value: 0 }, uWater: { value: 0 }, uSnowy: { value: 0 }, uSand: { value: new THREE.Vector2(-1e6, -1e6) }, uWhite: { value: new THREE.Vector2(-1e6, -1e6) }, uFord: { value: new THREE.Vector2(1e6, 1e6) }, uReach: { value: 350 }, uBed: { value: null }, tSand: { value: null }, uTun: { value: new THREE.Vector2(1e6, 1e6) }, uMarks: { value: null }, uRain: { value: 0 }, uNow: { value: 0 }, uPom: { value: 0 } } };
+const wetRoad = { lake: { value: new THREE.Vector4(0, 0, 0, 0) }, tone: { value: new THREE.Vector3(1, 1, 1) }, show: 0, rt: null, cam: null, turn: 0, u: { uRefl: { value: null }, uReflM: { value: new THREE.Matrix4() }, uReflOn: { value: 0 }, uWater: { value: 0 }, uSnowy: { value: 0 }, uSand: { value: new THREE.Vector2(-1e6, -1e6) }, uWhite: { value: new THREE.Vector2(-1e6, -1e6) }, uFord: { value: new THREE.Vector2(1e6, 1e6) }, uReach: { value: 350 }, uBed: { value: null }, tSand: { value: null }, uTun: { value: new THREE.Vector2(1e6, 1e6) }, uMarks: { value: null }, uRain: { value: 0 }, uNow: { value: 0 }, uPom: { value: 0 } } };
 const mirrorsRoad = () => inspect.on || settings.reflections && !LOW_MEM && (settings.quality === "high" || settings.quality === "ultra");
 /** One tiling picture holding everything uneven about the road: hollows where water stays (red), cracks (green) and stains (blue). */
 function roadMarks() {
@@ -2579,9 +2585,15 @@ function initWetRoad() {
   wetRoad.u.uRefl.value = wetRoad.rt.texture;
 }
 const vA = new THREE.Vector3(), vB = new THREE.Vector3(), vN = new THREE.Vector3(), vP = new THREE.Vector3(), mR = new THREE.Matrix4(), mirrorPlane = new THREE.Plane(), clipV = new THREE.Vector4(), qV = new THREE.Vector4();
+/** The still water beside the road at z: [its height, how it falls along z], or null where there is none. */
+function stillWater(z) {
+  if (way || inspect.on) { const p = way && !inspect.on && lakes.length ? lakeNear(lakes, z, 150) : null; return p?.own ? [roadY(p.c) - 3, 0] : null; }
+  if (Math.max(P(z, "lakeL"), P(z, "seaR"), P(z, "seaL")) < 0.35) return null; return [landY(z) - (P(z, "lakeL") > 0.35 ? 3 : 4), (landY(z + 30) - landY(z - 30)) / 60];
+}
 function updateWetRoad() {
-  const ford = !!way && !inspect.on && Math.abs(way.ford(state.z)) < 95, on = mirrorsRoad() && (wetRoad.u.uWater.value > 0.24 || ford) && (inspect.on || !tunnelAt(state.z, 10));      // (the water over the road mirrors the world in any weather)
+  const ford = !!way && !inspect.on && Math.abs(way.ford(state.z)) < 95, still = wetRoad.u.uWater.value > 0.24 || ford ? null : stillWater(state.z), on = mirrorsRoad() && (wetRoad.u.uWater.value > 0.24 || ford || still) && (inspect.on || !tunnelAt(state.z, 10));      // (the water over the road mirrors the world in any weather)
   wetRoad.show += ((on && wetRoad.drawn ? (inspect.on ? 1.9 : 1.15) : 0) - wetRoad.show) * 0.12;
+  if (!on || !still || inspect.on) wetRoad.lake.value.w = 0;
   if (!on) return;
   wetRoad.turn = (wetRoad.turn + 1) % (ford && wetRoad.u.uWater.value <= 0.24 ? (perf.scale < 1 ? 2 : 4) : perf.scale < 1 && !inspect.on ? 1 : 2);         // a slow device draws it less often
   if (wetRoad.turn && wetRoad.drawn) return;
@@ -2593,6 +2605,7 @@ function updateWetRoad() {
   vA.set(roadX(z - dz) - roadX(z + dz), roadY(z - dz) - roadY(z + dz), -2 * dz).normalize();
   vB.set(-vA.z, 0, vA.x); vN.crossVectors(vB, vA).normalize(); if (vN.y < 0) vN.negate();
   if (inspect.on) { vN.set(0, 1, 0).applyQuaternion(car.quaternion); vP.copy(car.position); }      // the Garage floor lies as the car stands
+  if (still && !inspect.on) { vP.set(state.x, still[0], state.z); vN.set(0, 1, -still[1]).normalize(); wetRoad.lake.value.set(still[0], still[1], state.z, 1); wetRoad.level.value = -1e4; }      // a lake or the sea: its own level
   const eye = vA.copy(vP).sub(camera.position); if (eye.dot(vN) > 0) return;                     // the camera is under the road's plane
   const c = wetRoad.cam; c.layers.mask = inspect.on ? 3 : 1; mR.extractRotation(camera.matrixWorld);
   eye.reflect(vN).negate().add(vP); c.position.copy(eye);
@@ -2610,7 +2623,7 @@ function updateWetRoad() {
   e[2] = clipV.x; e[6] = clipV.y; e[10] = clipV.z + 1; e[14] = clipV.w;
   c.projectionMatrixInverse.copy(c.projectionMatrix).invert();
   const auto = renderer.shadowMap.autoUpdate, was = renderer.getRenderTarget(), roads = [], rains = rainFx?.visible; if (rains) rainFx.visible = false;      // (falling drops are too fine to show in it)
-  scene.traverse((o) => { if ((o.userData.roadFlat || o.material === mats.waters.flow) && o.visible) { o.visible = false; roads.push(o); } }); updateCrowd(c, wetRoad.rt.height, 0);
+  scene.traverse((o) => { if ((o.userData.roadFlat || o.material === mats.waters.flow || o.material === mats.water || o.material === mats.riverBed) && o.visible) { o.visible = false; roads.push(o); } }); updateCrowd(c, wetRoad.rt.height, 0);
   renderer.shadowMap.autoUpdate = false; renderer.setRenderTarget(wetRoad.rt); renderer.clear(); renderer.render(scene, c); renderer.setRenderTarget(was); renderer.shadowMap.autoUpdate = auto;
   for (const o of roads) o.visible = true; if (rains) rainFx.visible = true;
   wetRoad.drawn = true;
@@ -2664,7 +2677,7 @@ function paintedStone(kind) {
 /** Is the barrier open here, for the way to a lake place? */
 const openAt = (z, side, room = 0) => { const p = lakes.length ? lakeNear(lakes, z, LAKE_HALF + 10) : null; return !!p && p.side === side && Math.abs(z - p.c) * wide(p.c) < LAKE_HALF - 0.1 + room; };
 function buildRails(group, z0, z1) {
-  const shape = [[0.07, 0.42], [-0.02, 0.48], [-0.02, 0.54], [0.07, 0.6], [-0.02, 0.66], [-0.02, 0.72], [0.07, 0.78]], pos = [], idx = [];
+  const shape = [[0.05, 0.2], [-0.015, 0.235], [-0.015, 0.27], [0.05, 0.305], [-0.015, 0.34], [-0.015, 0.375], [0.05, 0.41]], pos = [], idx = [];
   const posts = new THREE.InstancedMesh(geos.railPost, mats.ironMany, 320), m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
   let n = 0;
   for (const side of [-1, 1]) {
@@ -2701,7 +2714,7 @@ function openRail(side) {
 }
 
 /* One tunnel in every stretch of scenery: the road runs through a rocky hill, lit by two rows of lamps. */
-const TUNNEL = 78, HILL_W = 34, TUBE_W = 9.6, TUBE_WALL = 3.6, TUBE_ARCH = 6.4;      // half length, half width of the hill and of the tube, wall and arch heights (m)
+const TUNNEL = 78, HILL_W = 34, TUBE_W = 8.5, TUBE_WALL = 3.6, TUBE_ARCH = 6.4;      // half length, half width of the hill and of the tube, wall and arch heights (m)
 function tunnelIn(i) { if (ROUTE[0] >= TEN) { const l = BIOMES[biomeIndex(-(i + 0.5) * CHUNK)]; if (l.straight || !l.hillroad && !(l.hill >= 0.5)) return false; } const d = mod((i + 0.5) * CHUNK + BIOME_OFFSET, BIOME_LEN) - BIOME_LEN * 0.7; return d >= -CHUNK / 2 && d < CHUNK / 2; }
 function tunnelAt(z, pad = 0) { const i = Math.floor(-z / CHUNK); return tunnelIn(i) && Math.abs(z + (i + 0.5) * CHUNK) < TUNNEL + pad; }
 const inHill = (x, z) => tunnelAt(z, 8) && Math.abs(across(x, z)) < HILL_W + 3 || lakeKept(x, z);      // (or on the ground of a lake place)
@@ -2986,7 +2999,8 @@ function* buildChunk(i) {
   yield; const lines = [], dashes = [];                                                        // every painted line of one stretch goes into one shape
   lines.push(ribbon(z0, z1, -ROAD_W / 2 + 0.25, -ROAD_W / 2 + 0.4, 0.04));
   lines.push(ribbon(z0, z1, ROAD_W / 2 - 0.4, ROAD_W / 2 - 0.25, 0.04));
-  for (const a of [-0.18, 0.06]) dashes.push(ribbon(z0, z1, a, a + 0.12, 0.04));                  // double line between the two directions
+  for (const a of [-0.15, 0.05]) dashes.push(ribbon(z0, z1, a, a + 0.1, 0.04));                  // double line between the two directions
+  for (const e of [-1, 1]) { const a = e * LANE; lines.push(ribbon(z0, z1, a - 0.045, a + 0.045, 0.04, (z) => Math.floor((way ? way.along(z) + 0.05 : -z) / 4) % 3 === 0)); }      // broken white lines between the two lanes of each side
   group.add(new THREE.Mesh(mergeGeometries(lines), mats.line), new THREE.Mesh(mergeGeometries(dashes), mats.dash));
   yield; buildRails(group, z0, z1); yield;
   if (tunnelIn(i)) { buildTunnel(group, zMid); yield; }
@@ -3102,7 +3116,7 @@ function* buildChunk(i) {
   yield; for (let t = 0; t < nTrees; t++) {                           // woods near the road
     if (t % 24 === 23) yield;
     const z = z0 - r() * CHUNK, side = r() < 0.5 ? -1 : 1;
-    const x = roadX(z) + side * wide(z) * (ROAD_W / 2 + 14 + Math.pow(r(), 1.5) * 180);
+    const x = roadX(z) + side * wide(z) * (ROAD_W / 2 + 40 + Math.pow(r(), 1.4) * 160);
     if (underwater(x, z) || inSquare(x, z) || way && Math.abs(across(x, z)) < RAIL + 5) { r(); continue; }
     plant(x, z, false);
   }
@@ -3255,19 +3269,17 @@ function* buildChunk(i) {
   for (let k = 0, nPk = Math.round(P(zMid, "peaks") * (0.5 + r())); k < nPk; k++) {
     const z = z0 - r() * CHUNK, side = r() < 0.5 ? -1 : 1, d = 220 + r() * 160, x = roadX(z) + side * d;
     const tall = 110 + r() * 110, R = 70 + r() * 60, low = Math.min(ground(x, z) - 25, roadY(z) - 22);          // it stands on the lowest land about it: on a falling slope it would hang in the air
-    const H = Math.max(tall, (ground(x, z) - 25 + tall - low) * 0.78), cone = new THREE.ConeGeometry(R, H, 14, 7);
-    const pp = cone.attributes.position, cc = [], c = new THREE.Color();
-    for (let j = 0; j < pp.count; j++) {
-      const y = pp.getY(j), rel = (y + H / 2) / H, ang = Math.atan2(pp.getZ(j), pp.getX(j));
-      const bump = 1 + 0.18 * Math.sin(ang * 3 + k) + 0.1 * Math.sin(ang * 7 + y * 0.05);
-      pp.setX(j, pp.getX(j) * bump); pp.setZ(j, pp.getZ(j) * bump); pp.setY(j, y + (rel > 0.02 && rel < 0.98 ? (Math.sin(ang * 5 + y) * 4) : 0));
-      if (rel > 0.62) c.set(rel > 0.8 ? "#f4f7fb" : (Math.sin(ang * 4) > 0.2 ? "#bfe0f2" : "#e9eef5"));        // snow cap and blue ice
-      else if (rel > 0.5) c.set(Math.sin(ang * 9 + y) > 0 ? "#dde4ee" : "#6d6f78");                          // snow streaks on rock
-      else c.set("#5e6069").multiplyScalar(0.85 + 0.3 * Math.sin(ang * 6));
-      cc.push(c.r, c.g, c.b);
+    const H = Math.max(tall, (ground(x, z) - 25 + tall - low) * 0.78), cone = new THREE.PlaneGeometry(1, 1, 88, 40), own = r() * 900, snowy = P(zMid, "snow") > 0.4;
+    const pp = cone.attributes.position, cc = [], c = new THREE.Color(), snowC = new THREE.Color("#eef3f9"), iceC = new THREE.Color("#c3dcec"), rockC = new THREE.Color(), span = 89;
+    for (let j = 0; j < pp.count; j++) {                                    // round it (u), and from its top to its foot (v)
+      const u = (j % span) / 88, v = Math.floor(j / span) / 40, ang = u * Math.PI * 2, cx = Math.cos(ang), cz = Math.sin(ang), rib = ridged(cx * 1.7 + own, cz * 1.7 + v * 0.5, 4), fine = ridged(cx * 5.5 + own, cz * 5.5 + v * 2.6, 3);
+      const out = R * (0.02 + Math.pow(v, 0.86) * (0.74 + 0.62 * rib)) + 5 * (fine - 0.3) * Math.min(1, v * 5), down = H * (1 - v) - H / 2 + (rib - 0.4) * 0.16 * H * Math.sin(v * Math.PI) + (v < 0.06 ? 0 : (fine - 0.3) * 6);
+      pp.setXYZ(j, cx * out, down, cz * out);
+      const high = 1 - v, lies = smooth(0.36, 0.6, high + (rib - 0.4) * 0.5 + (fine - 0.35) * 0.35 + (snowy ? 0.24 : 0)); rockC.set("#5e6069").multiplyScalar(0.62 + 0.75 * fine);
+      c.copy(rockC).lerp(fine < 0.24 && high > 0.45 ? iceC : snowC, lies); cc.push(c.r, c.g, c.b);
     }
-    cone.setAttribute("color", new THREE.Float32BufferAttribute(cc, 3));
-    cone.computeVertexNormals();
+    cone.setAttribute("color", new THREE.Float32BufferAttribute(cc, 3)); if (k === 0 || k % 2) yield;
+    cone.computeVertexNormals(); { const nn = cone.attributes.normal; for (let q = 0; q <= 40; q++) { const a = q * span, b = a + 88, x_ = nn.getX(a) + nn.getX(b), y_ = nn.getY(a) + nn.getY(b), z_ = nn.getZ(a) + nn.getZ(b), l_ = Math.hypot(x_, y_, z_) || 1; nn.setXYZ(a, x_ / l_, y_ / l_, z_ / l_); nn.setXYZ(b, x_ / l_, y_ / l_, z_ / l_); } }      // (no seam where it closes)
     const peak = new THREE.Mesh(cone, mats.peak);
     peak.position.set(x, low + H / 2, z);
     wonders.push({ type: "peak", x, y: peak.position.y + H * 0.2, z, r: R });
@@ -3363,9 +3375,10 @@ const lodOf = (im, near, far) => { im.userData.lod = { near, far, c: im.bounding
 const whenGreen = (group, fn) => { if (lands.g.koi) fn(); else (group.userData.green ||= []).push(fn); };
 /** The models of the plants: fetched when the drive has begun, so that nobody waits for them; the road built before then gets its plants piece by piece. */
 let greenJob = null;
-const fetchGreen = () => (greenJob ||= lands.load(MODEL_DIR + "lands/plants.bin?v=4").then(async () => {
+const fetchGreen = () => (greenJob ||= lands.load(MODEL_DIR + "lands/plants.bin?v=5").then(async () => {
   const try_ = new THREE.Group(); for (const [name, kind] of [["oak", "leaf"], ["koi", "fish"]]) { const im = lands.many(name, [[0, -999, 0, 0, 1, [1, 1, 1]]], kind); try_.add(im); } await programsInTurn(try_, 1);      // the graphics card gets its instructions ready before the first tree stands
   for (const [, g] of [...chunks].sort((a, b) => a[0] - b[0])) await fillGreen(g);
+  if (!lands.g.orca) await lands.load(MODEL_DIR + "lands/sea.bin?v=1").catch(() => {});      // the big fish of the lakes, last of all
 }).catch((e) => { greenJob = null; console.warn("The plants will be asked for again:", e.message); setTimeout(fetchGreen, 20000); }));
 async function fillGreen(g) { const list = g.userData.green; g.userData.green = null; for (const fn of list || []) { const step = fn(); if (step?.next) { let r; do { const end = performance.now() + 4; do r = step.next(); while (!r.done && performance.now() < end); await (perf.between && state.running ? breathe() : pause()); } while (!r.done && g.parent); } } }
 function finishChunk(i, g) {
@@ -3476,6 +3489,16 @@ function lakeHold(side, d, half, rel, ry) {
   const p = lakes.length ? lakeNear(lakes, besideZ(state.x, state.z), LAKE_HALF + 14) : null; if (!p || p.side !== side || d + half < RAIL - 0.05) return false;
   const s = (besideZ(state.x, state.z) - p.c) * wide(p.c), long = car.userData.width / 2 * Math.abs(Math.sin(rel)) + car.userData.length / 2 * Math.abs(Math.cos(rel)), out = d > RAIL + 0.4; if (!out) return Math.abs(s) < LAKE_HALF;      // on its way in or out: the posts at both ends are solid
   const push = (nx, nz, over) => { const by = Math.min(over, 0.3), [vx, vz] = velocityOf(state), into = -(vx * nx + vz * nz); state.x += nx * by; state.z += nz * by; if (into <= 0.02) return; hitWall(state, nx, nz, 0.12, 0.35); if (into > 3 && !state.wrecked && bumpCooldown <= 0) { damagePlayer(Math.min(0.18, 0.02 + into / 70), -nx, -nz); flashWarn("LAKE'S EDGE", 1300); bumpCooldown = 1; } };
+  {                                                               // the wooden drive: through the gap in the fence, out over the water and back
+    const D = pierOf(p, roadSpot), { l, w } = D.at(state.x, state.z), turn = Math.atan2(-Math.sin(state.yaw) * D.ux - Math.cos(state.yaw) * D.uz, -Math.sin(state.yaw) * -D.uz - Math.cos(state.yaw) * D.ux), cw = car.userData.width / 2, cl = car.userData.length / 2, side_ = cw * Math.abs(Math.sin(turn)) + cl * Math.abs(Math.cos(turn)), ahead = cw * Math.abs(Math.cos(turn)) + cl * Math.abs(Math.sin(turn)), wide_ = D.len - PIER.endLong;
+    const shove = (a, b, over) => { if (over > 0) push(a * D.ux - b * D.uz, a * D.uz + b * D.ux, over); };      // a: along it, b: sideways
+    if (l + ahead > 1.1 && (l > 1.6 || Math.abs(w) + side_ < PIER.half + 0.5)) {
+      const t_ = Math.sign(w) || 1, over = Math.abs(w) + side_ - (PIER.half - 0.12);
+      if (l - ahead > wide_ || l > wide_ && over > 0.6) { shove(0, -t_, Math.abs(w) + side_ - (PIER.endHalf - 0.12)); shove(-1, 0, l + ahead - (D.len - 0.12)); if (over > 0.6) shove(1, 0, wide_ + 0.1 - (l - ahead)); }
+      else { shove(0, -t_, over); shove(-1, 0, l + ahead - (D.len - 0.12)); }
+      return true;
+    }
+  }
   const deep = d + half - (LAKE_OUT - 0.1), wideBy = Math.abs(s) + long - (LAKE_HALF - 0.15), t = Math.sign(s) || 1;
   if (deep > 0) push(-side * Math.cos(ry), side * Math.sin(ry), deep); if (wideBy > 0) push(-t * Math.sin(ry), -t * Math.cos(ry), wideBy);
   return true;
@@ -3609,6 +3632,17 @@ function damagePlayer(k, x = 0, z = 0) {
 }
 /** The player's car is whole again. */
 function mend() { state.wrecked = false; state.damage = 0; whole(); if (car) { wreckLook(car, false); applyDirt(car); showHarm(car, noseOf(state), 0, 0); } }
+/** After a repair the car rolls by itself onto its own side of the road and points the right way. */
+function goHome() {
+  const a = across(state.x, state.z), zr = besideZ(state.x, state.z), off = Math.atan2(Math.sin(state.yaw - roadYaw(zr)), Math.cos(state.yaw - roadYaw(zr)));
+  state.home = Math.abs(a) > RAIL || (a > 0.9 && Math.abs(off) < 0.25) ? null : { t: 0, z: zr, a, yaw: off, time: 1.2 + Math.abs(a - OWN) * 0.16 + Math.abs(off) * 0.4 };
+}
+function rollHome(dt) {
+  const h = state.home; h.t += dt; const k = Math.min(1, h.t / h.time), e = k * k * (3 - 2 * k), a = h.a + (OWN - h.a) * e, long = 5 + Math.abs(OWN - h.a) * 0.9;
+  const z = h.z - long * e, was = [state.x, state.z]; [state.x, state.z] = roadSpot(z, a); state.y = deckY(state.x, state.z);
+  const lean = Math.atan2(h.a - OWN, long) * 4 * k * (1 - k) * 1.2; state.yaw = roadYaw(z) + h.yaw * (1 - e) + lean; state.speed = Math.hypot(state.x - was[0], state.z - was[1]) / Math.max(dt, 1e-3); state.slide = state.lat = 0;
+  if (k >= 1) { state.home = null; state.speed = 0; state.yaw = roadYaw(z); settle(); }
+}
 /** K: everything back as it was, right where it stands. */
 function repairAll() {
   if (!state.running || state.paused || state.photo) return;
@@ -3619,6 +3653,7 @@ function repairAll() {
     if (state.wrecked) state.yaw = yawBeside(state.x, state.z);                 // a crash spins the car: it sets off again the right way
     mend(); state.speed = 0; state.slide = 0; state.steer = 0; state.lat = 0; settle(); box.gear = 1;
     const body = car.userData.body; body.rotation.set(0, 0, 0); if (car.userData.bodyY !== undefined) body.position.y = car.userData.bodyY;
+    goHome();
   }
   for (const t of traffic) {
     if (!t.wrecked) continue;
@@ -3705,7 +3740,7 @@ function updateWrecks(dt) {
    Traffic
    ===================================================================== */
 const traffic = [];
-/** Where a traffic car drives: in the one lane of its own side. */
+/** Where a traffic car drives: in the middle of its own side. */
 const laneAt = (t) => t.lane * LANE;
 /** Builds the traffic, up to `until` cars. The first few come with the loading, the rest one by one while you are in the menu or driving. */
 function initTraffic(until = TRAFFIC_MODELS.length, place = true) {
@@ -3878,7 +3913,7 @@ let camTurn = 0;                          // how far the camera still has to com
 function settle() { state.whirl = state.held = null; camTurn = 0; state.spin = state.ax = state.lat = state.vy = state.air = state.skid = state.wheelspin = 0; state.groundY = undefined; if (car) car.userData.springs = {}; }
 function resetToRoad(atZ = besideZ(state.x, state.z)) {
   state.z = atZ; state.yaw = roadYaw(atZ);
-  [state.x, state.z] = roadSpot(atZ, LANE);                          // the lane on your side
+  [state.x, state.z] = roadSpot(atZ, OWN);                           // the outer lane on your side
   state.y = roadY(atZ);
   state.speed = 0; state.slide = 0; settle();
   box.gear = 1; box.rpm = IDLE; box.shiftLeft = 0;
@@ -3959,17 +3994,18 @@ function togglePart(kind) {
     damaged or being looked at, its parts throw their own shadows again. */
 function shadowInOne(u) {
   if (!u.shade) {
-    const inv = new THREE.Matrix4(), rel = new THREE.Matrix4(), v = new THREE.Vector3(), parts = []; let corners = 0;
+    const inv = new THREE.Matrix4(), rel = new THREE.Matrix4(), v = new THREE.Vector3(), parts = []; let corners = 0, points = 0;
     car.updateMatrixWorld(true); inv.copy(u.body.matrixWorld).invert();
-    car.traverse((o) => { if (o.isMesh && !o.isInstancedMesh && !o.isSkinnedMesh && o.castShadow && !Array.isArray(o.material)) { parts.push(o); corners += (o.geometry.index || o.geometry.attributes.position).count * (o.material.side === THREE.DoubleSide ? 2 : 1); } });
+    car.traverse((o) => { if (o.isMesh && !o.isInstancedMesh && !o.isSkinnedMesh && o.castShadow && !Array.isArray(o.material)) { parts.push(o); points += o.geometry.attributes.position.count; corners += (o.geometry.index || o.geometry.attributes.position).count * (o.material.side === THREE.DoubleSide ? 2 : 1); } });
     u.shade = { parts, mesh: null, on: false };
     if (!corners || corners > 3e6) return;
-    const pos = new Float32Array(corners * 3); let k = 0;
+    const pos = new Float32Array(points * 3), tris = new Uint32Array(corners); let k = 0, from = 0;      // every point once, however many triangles meet in it: a third of the work for the same shadow
     for (const o of parts) {
       rel.multiplyMatrices(inv, o.matrixWorld); const p = o.geometry.attributes.position, ix = o.geometry.index, n = (ix || p).count, both = o.material.side === THREE.DoubleSide, flip = rel.determinant() < 0 !== (o.material.side === THREE.BackSide);
-      for (const turn of both ? [false, true] : [flip]) for (let i = 0; i < n; i += 3) for (let e = 0; e < 3; e++) { const c = i + (turn ? 2 - e : e); v.fromBufferAttribute(p, ix ? ix.getX(c) : c).applyMatrix4(rel).toArray(pos, k); k += 3; }
+      for (const turn of both ? [false, true] : [flip]) for (let i = 0; i < n; i += 3) for (let e = 0; e < 3; e++) { const c = i + (turn ? 2 - e : e); tris[k++] = from + (ix ? ix.getX(c) : c); }
+      for (let i = 0; i < p.count; i++) v.fromBufferAttribute(p, i).applyMatrix4(rel).toArray(pos, (from + i) * 3); from += p.count;
     }
-    const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(pos, 3)); g.setIndex(new THREE.BufferAttribute(tris, 1));
     u.shade.mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false })); u.shade.mesh.castShadow = true; u.shade.mesh.visible = false; u.shade.mesh.name = "shadow"; u.shade.mesh.userData.lamp = true; u.body.add(u.shade.mesh);
     g.setDrawRange(0, 0); u.shade.mesh.onBeforeShadow = () => g.setDrawRange(0, Infinity); u.shade.mesh.onAfterShadow = () => g.setDrawRange(0, 0);      // it is there for the shadows only: the view itself needn't go through it
   }
@@ -4029,7 +4065,7 @@ function updateParts(dt) {
   if (Math.abs(state.speed) > 2) for (const p of u.openings) p.want = 0;
   moveOpenings(u.openings, dt);
   for (const m of u.mirrors) if (m.side !== "C") m.mesh.visible = state.cam !== "bumper";
-  const on = wiperMode === "on" || (wiperMode === "auto" && ((wx.rain > 0.15 || wx.snow > 0.2) && !tunnelAt(state.z) || wash > 0.12));      // (and for the water of a crossing)
+  const on = wiperMode === "on" || (wiperMode === "auto" && ((wx.rain > 0.15 || wx.snow > 0.2) && !tunnelAt(state.z) || wash > 0.12 || u.screen?.userData.left > 0.05));      // (and for the water of a crossing)
   if (on || u.wipe % (Math.PI * 2) > 0.05) {
     const before = Math.floor(u.wipe / (Math.PI * 2));
     u.wipe += dt * (wx.rain > 0.75 || wash > 0.3 ? 7.5 : wx.rain > 0.15 ? 5 : 3.4);
@@ -4039,6 +4075,7 @@ function updateParts(dt) {
 }
 
 function physics(dt) {
+  if (state.home) { if (state.wrecked || keys.has("KeyW") && state.home.t > 0.9 * state.home.time) state.home = null; else { rollHome(dt); return true; } }
   const spec = CARS[state.carIdx];
   const keyGas = keys.has("KeyW") || keys.has("ArrowUp");
   const up = keyGas || pad.gas > 0.08;
@@ -4132,6 +4169,8 @@ const whiteRoad = (z) => (way && !tunnelAt(z) ? way.white(z) * (1 - way.rough(z)
 const sandTrack = (z) => { const s = wetRoad.u.uSand.value; return smooth(-130, 130, s.x - z) * smooth(-130, 130, z - s.y); };
 /* Loose ground rises and falls in long, gentle waves, slanting across the track. The road's picture has the same waves (swell in its shader), so what you see is what the tyres run over. */
 const bumpAt = (x, z) => 0.034 * Math.sin(z * 0.21 + x * 0.27) + 0.02 * Math.sin(z * 0.37 - x * 0.6 + 1.3) + 0.008 * Math.sin(z * 0.83 + x * 0.9);
+/** How much of the small unevenness of plain tarmac comes through: next to nothing. A car is shaken only where the road is really rough: sand, stones, packed snow. */
+const EVEN = 0.12;
 /** How a car lies on the steep hill roads: the road rises along z, whichever way the car faces on it. */
 const lieOf = (z) => Math.atan2(roadY(z - 1) - roadY(z + 1), 2 * wide(z));
 /** How much of the road comes through to the driver just now (0..1): it trembles in the picture, the sound and the controller. */
@@ -4146,7 +4185,7 @@ function rideRoad(m, v, dt, still) {
   const u = m.userData; if (!u.wheels?.length || !(dt > 0)) return;
   if (!u.ride) { let top = u.wheels[0].steer; while (top.parent && top.parent !== m) top = top.parent; if (!top.parent) return; u.ride = new THREE.Group(); m.add(u.ride); u.ride.add(top); }
   if (still) { u.ride.rotation.set(0, 0, 0); u.ride.position.y = 0; for (const w of u.wheels) if (w.restY !== undefined) w.steer.position.y = w.restY; return; }
-  const { x: X, z: Z } = m.position, sp = Math.abs(v), sin = Math.sin(m.rotation.y), cos = Math.cos(m.rotation.y), rocks = way ? way.rough(Z) : 0, loose = Math.max(sandTrack(Z), Math.max(whiteRoad(Z), tunnelAt(Z) ? 0 : wx.settle) * 0.35) * Math.min(1, sp / 4), grain = rocks ? 0 : (1 - 0.7 * wx.settle) * (1 - loose);
+  const { x: X, z: Z } = m.position, sp = Math.abs(v), sin = Math.sin(m.rotation.y), cos = Math.cos(m.rotation.y), rocks = way ? way.rough(Z) : 0, loose = Math.max(sandTrack(Z), Math.max(whiteRoad(Z), tunnelAt(Z) ? 0 : wx.settle) * 0.35) * Math.min(1, sp / 4), grain = rocks ? 0 : EVEN * (1 - 0.7 * wx.settle) * (1 - loose);
   let mean = 0, roll = 0, pitch = 0; const n = u.wheels.length;
   for (const w of u.wheels) {
     if (!w.spot) { m.updateWorldMatrix(true, true); w.spot = u.ride.worldToLocal(w.steer.getWorldPosition(new THREE.Vector3())); w.tall = w.steer.parent.getWorldScale(new THREE.Vector3()).y || 1; w.restY ??= w.steer.position.y; }
@@ -4159,7 +4198,16 @@ function rideRoad(m, v, dt, still) {
   u.ride.rotation.set(q.dip, 0, q.lean); u.ride.position.y = lift;
   for (const w of u.wheels) w.steer.position.y = w.restY + Math.max(-0.11, Math.min(0.11, w.up - lift - w.spot.x * q.lean + w.spot.z * q.dip)) / w.tall;
 }
+/** The wipers of the other cars: in rain and snow, each in its own time; they finish the stroke when it stops. */
+function wipeOthers(dt) {
+  for (const t of traffic) {
+    const u = t.mesh.userData, turn = Math.PI * 2; if (!u.wipers?.length || t.idle || t.wrecked || u.isFar) continue;
+    const on = (wx.rain > 0.15 || wx.snow > 0.2) && !tunnelAt(t.z); if (!on && u.wipe % turn < 0.05) continue;
+    const before = Math.floor(u.wipe / turn); u.wipe += dt * (wx.rain > 0.75 ? 7.2 : 4.6); if (!on && Math.floor(u.wipe / turn) > before) u.wipe = 0; moveWipers(u.wipers, u.wipe);
+  }
+}
 function rideAll(dt) {
+  wipeOthers(dt);
   const near = (m) => m.visible && Math.abs(m.position.z - state.z) < 170;
   for (const t of traffic) if (!t.idle && near(t.mesh)) rideRoad(t.mesh, t.speed, dt, t.wrecked);
   for (const f of friends.values()) if (f.mesh && near(f.mesh)) rideRoad(f.mesh, f.speed || 0, dt, f.wrecked);
@@ -4184,7 +4232,7 @@ function placeCar(dt) {
   const rocks = way && onIt && !inspect.on && !(state.air > 0.05) ? way.rough(state.z) : 0; if (rocks > 0.1) crashShake = Math.max(crashShake, Math.min(0.16, Math.abs(state.speed) * 0.007) * rocks);
   const under = Math.min(1, Math.abs(state.speed) / 4) * loose * (state.air > 0.05 ? 0 : 1); u.under = (u.under || 0) + (under - (u.under || 0)) * Math.min(1, dt * 3);
   const sin = Math.sin(state.yaw + state.slide), cos = Math.cos(state.yaw + state.slide); let mean = 0, roll = 0, pitch = 0;
-  const step = Math.abs(state.speed) * dt, grain = onIt && !rocks && !(state.air > 0.05) ? (1 - 0.7 * wx.settle) * (1 - loose) : 0, tipX = Math.sin(car.rotation.x), tipZ = Math.sin(car.rotation.z); let below, most = 0;
+  const step = Math.abs(state.speed) * dt, grain = onIt && !rocks && !(state.air > 0.05) ? EVEN * (1 - 0.7 * wx.settle) * (1 - loose) : 0, tipX = Math.sin(car.rotation.x), tipZ = Math.sin(car.rotation.z); let below, most = 0;
   for (const w of wheels) {                                // how high the ground is under each tyre
     if (!w.spot) { w.steer.updateWorldMatrix(true, false); w.spot = body.worldToLocal(w.steer.getWorldPosition(new THREE.Vector3())); w.tall = w.steer.parent.getWorldScale(new THREE.Vector3()).y || 1; w.restY ??= w.steer.position.y; }
     const { x, z } = w.spot, wx_ = state.x + x * cos + z * sin, wz_ = state.z - x * sin + z * cos; w.up = inspect.on ? 0 : grain ? roadGrain(wx_, wz_, grain, step) : 0;
@@ -4251,6 +4299,7 @@ function moveHands() {
   }
   if (!want || !u.steeringWheel) return;
   if (u.hands === undefined) u.hands = makeHands(u.steeringWheel, u.body, settings.gloves);
+  if (u.hands && !u.hands.indoors) { u.hands.indoors = true; u.hands.frame.traverse((o) => { if (o.isMesh) sheltered(...[].concat(o.material)); }); }      // no snow and no rain on them: they are in the car
   u.hands?.move(state.steer * 2.4);
 }
 /* Changing the view: the camera glides from where it is to the new place, along with the car, instead of jumping there. Changing again on the
@@ -4318,7 +4367,7 @@ function poseCamera(dt, snap) {
   const drone = mode === "drone" || mode === "top", quick = Math.min(1, Math.abs(state.speed) / 60);
   if (drone) aloft += ((tunnelAt(state.z, 30) ? 0 : 1) - aloft) * (snap ? 1 : Math.min(1, dt * 2.2));
   const back = mode === "top" ? 11 + quick * 3 : 19 + quick * 5, up = mode === "top" ? 23 + quick * 5 : 9.5 + quick * 2.5;      // the drone follows far behind and above; the top view looks down on the car and all that lies round it
-  const dist = free ? look.dist : drone ? 6.4 + (back - 6.4) * aloft : mode === "far" ? 9.5 : 6.4, rise = free ? 0 : drone ? 1.85 + (up - 1.85) * aloft : mode === "far" ? 2.8 : 1.85;
+  const dist = free ? look.dist : drone ? 6.4 + (back - 6.4) * aloft : mode === "far" ? 8.4 : 5.5, rise = free ? 0 : drone ? 1.85 + (up - 1.85) * aloft : mode === "far" ? 2.6 : 1.62;
   const ang = state.yaw + (free ? 0 : camTurn) + (free ? look.yaw : look.yaw + look.side), pitch = free ? 0.25 + look.pitch : look.pitch * 0.6;
   const dir = new THREE.Vector3(Math.sin(ang), 0, Math.cos(ang));          // from the car back towards the camera
   const want = car.position.clone().addScaledVector(dir, dist * Math.cos(pitch)).add(new THREE.Vector3(0, rise + dist * Math.sin(pitch), 0));
@@ -4400,7 +4449,7 @@ function initTyreEffects() {
   const MARKS = 600;
   const plane = new THREE.PlaneGeometry(0.22, 1).rotateX(-Math.PI / 2);
   fx.marks = new THREE.InstancedMesh(plane, new THREE.MeshBasicMaterial({ color: "#050505", transparent: true, opacity: 0.45, depthWrite: false,
-    polygonOffset: true, polygonOffsetFactor: -3 }), MARKS);
+    polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -12 }), MARKS);
   fx.marks.count = 0; fx.marks.frustumCulled = false;
   scene.add(fx.marks);
 
@@ -4420,7 +4469,7 @@ function initTyreEffects() {
   scene.add(fx.dust);
   for (let i = 0; i < N; i++) fx.parts.push({ life: 0, max: 1, v: new THREE.Vector3(), col: new THREE.Color() });
 }
-const DUST = new THREE.Color(1.5, 1.22, 0.9), SMOKE = new THREE.Color(1.05, 1.05, 1.1);
+const DUST = new THREE.Color(0.62, 0.5, 0.36), SMOKE = new THREE.Color(1.05, 1.05, 1.1);
 /* Water crossings. Faster than 30 km/h the water stands up high beside the car and comes over the bonnet. */
 const FAST_WATER = 30 / 3.6; let wash = 0;      // wash: how much of it is running down our own bonnet and windscreen (0 to 1)
 /** A car at x, z, pointing along yaw with v m/s, in the water: every wheel throws fans to its side; fast, the nose throws up a high wave as well. owner keeps count. */
@@ -4448,14 +4497,15 @@ function fordWave(owner, x, z, yaw, v, size, dt) {
 function updateTyreEffects(dt, onRoad) {
   const sp = Math.abs(state.speed), rear = car.userData.wheels.filter((w) => !w.steer.userData.front);
   const skid = onRoad && sp > 3 && !state.air && (Math.abs(state.slide) > 0.16 || state.skid > 0.15 || state.wheelspin > 0.25 || (keys.has("Space") && sp > 6) || (state.braking && sp > 18));
+  const timber = lakes.length > 0 && ((p) => !!p && onPier(p, roadSpot, state.x, state.z, 0.5))(lakeNear(lakes, besideZ(state.x, state.z), LAKE_HALF + 14));      // planks take no tyre marks
   const splash = way && onRoad ? way.wet(state.z) : 0, sandHere = onRoad && (sandTrack(state.z) > 0.5 || !!way && way.rough(state.z) > 0.6 && way.wet(state.z) < 0.05 && wx.wet < 0.35 && Math.abs(way.ford(state.z)) > 66), dusty = (!onRoad || sandHere) && sp > 3, wetRoadUnder = onRoad && wx.wet > 0.35, tyres = [];     // (a wet road throws up water instead: see makeSpray in weather.js)
   const p = new THREE.Vector3();
   rear.forEach((w, k) => {
     w.steer.getWorldPosition(p);
-    p.y = deckY(p.x, p.z) + 0.03; tyres.push(p.clone());
+    p.y += 0.035 - car.userData.wheelR; tyres.push(p.clone());
     const prev = fx.prev[k];
-    if (skid && prev && prev.distanceTo(p) > 0.05) {
-      const m = new THREE.Matrix4(), q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(p.x - prev.x, p.z - prev.z));
+    if (skid && prev && prev.distanceTo(p) > 0.05 && prev.distanceTo(p) < 3 && !timber) {
+      const m = new THREE.Matrix4(), q = new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.atan2(p.y - prev.y, Math.hypot(p.x - prev.x, p.z - prev.z)), Math.atan2(p.x - prev.x, p.z - prev.z), 0, "YXZ"));
       m.compose(prev.clone().add(p).multiplyScalar(0.5), q, new THREE.Vector3(1, 1, prev.distanceTo(p) + 0.04));
       fx.marks.setMatrixAt(fx.markI, m);
       fx.markI = (fx.markI + 1) % 600;
@@ -4469,12 +4519,12 @@ function updateTyreEffects(dt, onRoad) {
         const q = fx.parts[fx.next]; fx.next = (fx.next + 1) % fx.parts.length;
         q.life = q.max = (dusty ? 0.7 : 0.4) + Math.random() * 0.45;      // thin and soon gone, so the road and the car stay sharp
         q.pos = p.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.4, dusty ? 0 : 0.15, (Math.random() - 0.5) * 0.4));
-        const back = Math.random() * sp * dt; q.pos.x += Math.sin(state.yaw) * back; q.pos.z += Math.cos(state.yaw) * back;      // spread along the way driven since the last picture, not in one heap
+        const back = (dusty ? 2.6 : 1.2) + Math.random() * sp * dt; q.pos.x += Math.sin(state.yaw) * back; q.pos.z += Math.cos(state.yaw) * back;      // spread along the way driven since the last picture, not in one heap
         if (dusty) q.pos.y = (sandHere ? deckY(p.x, p.z) : ground(p.x, p.z)) + 0.1;
         q.v.set((Math.random() - 0.5) * 1.5, 0.6 + Math.random() * 1.2, (Math.random() - 0.5) * 1.5)
            .add(new THREE.Vector3(Math.sin(state.yaw), 0, Math.cos(state.yaw)).multiplyScalar(sp * 0.12));
         q.col.copy(dusty ? DUST : SMOKE);
-        q.a = dusty ? Math.min(0.2, 0.06 + sp / 160) : 0.055;
+        q.a = dusty ? Math.min(0.1, 0.03 + sp / 420) : 0.055;
       }
     }
   });
@@ -4577,11 +4627,13 @@ function updateMusic() {
 /* =====================================================================
    Settings (kept between visits): time of day, speed units, picture quality, mirror, volumes
    ===================================================================== */
-const settings = Object.assign({ mode: "free", weather: "random", route: "all", time: "auto", units: "kmh", quality: "ultra", mirror: true, carVol: 1, musicVol: 1, track: "evening", fpsLimit: 0, handling: "tour", vibration: true, showFps: false, autoRes: true, between: true, air: true, cabin: "auto", fullscreen: true, reflections: true, motionBlur: false, traffic: "normal", instruments: "full", minimap: true, wheelSide: "right", touchSize: "normal", touchSee: 1, touchSteer: "wheel", tiltSens: 0.4, touchTravel: "normal", crashCam: true, gloves: "black", trialRival: "normal", raceLen: 5000, raceRivals: 5, raceLevel: "normal", raceLand: 0, partyLand: 0, driver: "", song: null, songOn: false, songMix: false, songRepeat: "all" },
+const settings = Object.assign({ mode: "free", weather: "random", route: "all", time: "auto", units: "kmh", quality: "ultra", mirror: true, carVol: 1, musicVol: 1, track: "evening", fpsLimit: 0, handling: "tour", vibration: true, showFps: false, autoRes: true, between: false, grade: "cinema", air: true, cabin: "auto", fullscreen: true, reflections: true, motionBlur: false, traffic: "normal", instruments: "full", minimap: true, wheelSide: "right", touchSize: "normal", touchSee: 1, touchSteer: "wheel", tiltSens: 0.4, touchTravel: "normal", crashCam: true, gloves: "black", trialRival: "normal", raceLen: 5000, raceRivals: 5, raceLevel: "normal", raceLand: 0, partyLand: 0, driver: "", song: null, songOn: false, songMix: false, songRepeat: "all" },
   JSON.parse(localStorage.getItem("rfr-settings") || "{}"));
 // Older saved choices -> the 5 resolutions (Sharpest was the full device resolution)
 if (!localStorage.getItem("rfr-res5")) settings.quality = { auto: "ultra", high: "ultra", balanced: "medium", fast: "low" }[settings.quality] ?? settings.quality;
-if (!JSON.parse(localStorage.getItem("rfr-settings") || "{}").quality && TOUCH) settings.quality = "medium";   // phones and tablets start at Medium
+if (!JSON.parse(localStorage.getItem("rfr-settings") || "{}").quality && TOUCH) settings.quality = "high";   // phones and tablets start at High
+if (!localStorage.getItem("rfr-true")) { settings.between = false; if (TOUCH && settings.quality === "medium") settings.quality = "high"; }      // once, for everybody: only pictures drawn in full, and the sharper ones on a tablet; both settings stay
+localStorage.setItem("rfr-true", "1");
 localStorage.setItem("rfr-res5", "1");
 if (settings.weather === "auto" && !localStorage.getItem("rfr-wx-random")) settings.weather = "random";   // the new default, once
 localStorage.setItem("rfr-wx-random", "1");
@@ -4615,7 +4667,7 @@ function adaptResolution() {
   if (perf.slow >= 2 && n < PACES.length - 1) { if (now < (perf.raised || 0) + 30000) perf.top = n + 1; perf.scale = PACES[n + 1]; perf.slow = 0; applyQuality(); }      // a step up that didn't hold isn't tried again
   else if (perf.fast >= 10 && n > (perf.top || 0)) { perf.raised = now; perf.scale = PACES[n - 1]; perf.fast = 0; applyQuality(); }
 }
-const PACES = [1, 0.9, 0.8, 0.72, 0.64];                   // how much of the picture's width a device that can't keep up draws itself; the rest is worked out along the edges
+const PACES = [1, 0.9, 0.8];                   // how much of the picture's width a device that can't keep up draws itself; the rest is worked out along the edges
 /** Before the drive opens, one picture is timed, so a modest device starts at a pace that suits it instead of finding out on the road. */
 function findPace() {
   if (!settings.autoRes || perf.scale < 1 || inspect.on) return;
@@ -4633,7 +4685,7 @@ function applyQuality() {
   k = Math.max(least, k * (settings.autoRes && !inspect.on ? perf.scale : 1)); if (k > 0.97) k = 1; if (inspect.on) k = Math.max(1, Math.min(1.6, Math.sqrt((LOW_MEM ? 2.1e6 : 3.3e6) / dots)));      // the Garage: finer than the screen, so that thin lines never break up
   if (renderer.getPixelRatio() !== full) renderer.setPixelRatio(full);
   renderer.setSize(viewW(), viewH());
-  composer.smooth(!inspect.on && (perf.scale < 0.9 || LOW_MEM) ? 0 : 4);
+  composer.smooth(!inspect.on && LOW_MEM ? 0 : 4);      // (smooth edges at every resolution: without them the thin gaps between panels and the leaves break up into dots)
   if (sun?.shadow && !FULL_DETAIL && !LOW_MEM) {                       // a modest device: a smaller shadow square, just as fine
     const slow = perf.scale < 0.9 && !inspect.on, half = slow ? 36 : 45, c = sun.shadow.camera;
     if (c.right !== half) { Object.assign(c, { left: -half, right: half, top: half, bottom: -half }); c.updateProjectionMatrix(); sun.shadow.mapSize.setScalar(slow ? 1640 : 2048); sun.shadow.map?.dispose(); sun.shadow.map = null; }
@@ -4641,7 +4693,7 @@ function applyQuality() {
   composer.scale = k; composer._pixelRatio = full * k;
   composer.setSize(viewW(), viewH());
   lensPass.uniforms.uPx.value.set(1 / composer.world.width, 1 / composer.world.height);
-  lensPass.uniforms.uSharp.value = !composer.world.samples ? 0.1 : k < 1 ? 0.2 : 0.17; lensPass.uniforms.uGrain.value = k < 1 ? 0 : 0.03;
+  lensPass.uniforms.uSharp.value = !composer.world.samples ? 0.08 : 0.07; lensPass.uniforms.uGrain.value = k < 1 ? 0 : 0.03;
 }
 
 /* Time of day. The sky photo is a dusk; later times dim it, cool the light, bring out stars and switch the lamps on. */
@@ -4658,6 +4710,15 @@ const TIMES = {
 const GRADES = { day: [[0.98, 1, 1.03], [1.02, 1, 0.98], 1.1, 1.04], golden: [[0.99, 0.97, 0.98], [1.14, 1.02, 0.8], 1.14, 1.06], sunset: [[0.92, 0.84, 1.16], [1.42, 0.86, 0.66], 1.32, 1.08], dusk: [[0.97, 0.98, 1.06], [1.05, 1, 0.95], 1.12, 1.03],
   blue: [[0.9, 0.97, 1.12], [1.08, 1, 0.94], 0.98, 1.05],
   late: [[0.95, 0.97, 1.08], [1.05, 1, 0.96], 1.08, 1], night: [[0.95, 0.98, 1.06], [1, 1, 1], 1.02, 1] };
+/* Colour grading, on top of the hour's own colours: the look chosen in Settings, and a touch of each landscape's own. [the shade, the light, how rich the colours are, contrast] */
+const LOOKS = { natural: [[1, 1, 1], [1, 1, 1], 1, 1], cinema: [[0.9, 1.0, 1.1], [1.07, 1.01, 0.92], 1.05, 1.07], vivid: [[0.98, 1, 1.02], [1.02, 1.01, 0.99], 1.22, 1.05], warm: [[1.03, 0.99, 0.93], [1.1, 1.02, 0.86], 1.05, 1.02], cool: [[0.92, 0.98, 1.12], [0.95, 1, 1.07], 0.98, 1.04], film: [[1.02, 1.02, 0.98], [1.05, 1.0, 0.93], 0.86, 0.96] };
+const LAND_LOOKS = { "Pine Forest": [[0.97, 1.01, 1], [1.01, 1.01, 0.98], 1.02, 1.01], Lakeside: [[0.97, 1, 1.04], [1.01, 1, 0.99], 1.04, 1], "Coast Road": [[0.96, 1, 1.05], [1.03, 1.01, 0.97], 1.05, 1], "Desert Canyon": [[1.02, 0.98, 0.97], [1.06, 1.01, 0.93], 1.03, 1.03], "Snowy Pass": [[0.95, 0.99, 1.06], [0.99, 1, 1.02], 1, 1.03], "Autumn Woods": [[1.0, 0.98, 1], [1.05, 1.01, 0.94], 1.05, 1.02], "Highland Moor": [[0.97, 0.99, 1.04], [1, 1, 0.99], 0.96, 1.03], Savanna: [[1, 0.99, 0.98], [1.05, 1.02, 0.93], 1.03, 1.01], "Island Causeway": [[0.96, 1.01, 1.05], [1.02, 1.01, 0.98], 1.06, 1] };
+const gradeNow = [1, 1, 1, 1, 1, 1, 1, 1];
+function gradeColours(dt) {
+  if (!lensPass || !scene.userData.look3) return; const dark = nowT.lights ? 0.45 : 1, l = LOOKS[settings.grade] || LOOKS.cinema, p = LAND_LOOKS[BIOMES[biomeIndex(state.z)].name] || LOOKS.natural, k = Math.min(1, dt * 0.9), L3 = lensPass.uniforms, u = scene.userData.look3;
+  [...l[0].map((v, i) => v * p[0][i]), ...l[1].map((v, i) => v * p[1][i]), l[2] * p[2], l[3] * p[3]].forEach((v, i) => { gradeNow[i] += (1 + (v - 1) * dark - gradeNow[i]) * k; });      // it passes slowly from one land's colours to the next
+  const g = gradeNow, s = L3.uShade.value, t = L3.uLit.value; s.r *= g[0]; s.g *= g[1]; s.b *= g[2]; t.r *= g[3]; t.g *= g[4]; t.b *= g[5]; L3.uTone.value.set(u[2] * g[6], u[3] * g[7]);
+}
 let hemi = null, stars = null;
 const FOG0 = new THREE.Color(), FOG_RAW0 = new THREE.Color();
 let fogSaved = false;                                    // the sky photo's own horizon colours, kept before any dimming
@@ -5020,7 +5081,7 @@ function settleWeather(dt) {
   if (u.screen) {
     let about = 0; const sp = Math.abs(state.speed);
     if (wx.wet > 0.35 && !roof && wx.settle < 0.4) { for (const t of traffic) if (!t.idle) { const dz = state.z - t.z, dx = Math.abs(t.x - state.x); if (dz > 0 && dz < 26 && dx < 5 && t.speed + sp > 14) about = Math.max(about, (1 - dz / 26) * (1 - dx / 7)); } if (sp > 20) about = Math.max(about, 0.25); }      // spray from the car in front, or from one coming past
-    u.screen.userData.update({ dt: state.paused ? 0 : dt, rain: show ? Math.max(roof ? 0 : wx.rain, wash > 0.12 ? 0.35 + 0.65 * wash : 0) : 0, snow: show && !roof ? wx.snow : 0, sky: rainO.sky, speed: sp, splash: show ? Math.max(about, wash) : 0, wave: show && wash > 0.35 });
+    u.screen.userData.update({ dt: state.paused ? 0 : dt, rain: show ? Math.max(roof || (!WEATHERS[wx.kind].rain && wx.rain < 0.3) ? 0 : wx.rain, wash > 0.3 ? 0.35 + 0.65 * wash : 0) : 0, snow: show && !roof && (WEATHERS[wx.kind].snow || wx.snow > 0.4) ? wx.snow : 0, sky: rainO.sky, speed: sp, splash: show ? Math.max(about, wash) : 0, wave: show && wash > 0.35 });
   }
 }
 function updateWeather(dt) {
@@ -5050,7 +5111,7 @@ function updateWeather(dt) {
   skyDome.material.uniforms.uVeil.value = wx.veil; skyDome.material.uniforms.uGrey.value.copy(skyTone);
   if (hours.pair) { const v = shut(); if (v > 0 || hours.shut) scene.environment = mixLight(...hours.pair, v); hours.shut = v; }      // what the wet road, the water and the cars mirror is the closed sky too
   if (hemi && scene.userData.baseHemi !== undefined) hemi.intensity = scene.userData.baseHemi * (1 + (nowT.lights ? 3.6 : 2.8) * wx.veil);      // under a closed sky the light comes softly from everywhere
-  if (lensPass && scene.userData.look3) { const [a, b] = scene.userData.look3, L3 = lensPass.uniforms, v = wx.veil * 0.8; L3.uShade.value.setRGB(...a).lerp(tmpColor.setRGB(0.97, 0.99, 1.04), v); L3.uLit.value.setRGB(...b).lerp(tmpColor.setRGB(1, 1, 1.01), v); }
+  if (lensPass && scene.userData.look3) { const [a, b] = scene.userData.look3, L3 = lensPass.uniforms, v = wx.veil * 0.8; L3.uShade.value.setRGB(...a).lerp(tmpColor.setRGB(0.97, 0.99, 1.04), v); L3.uLit.value.setRGB(...b).lerp(tmpColor.setRGB(1, 1, 1.01), v); gradeColours(dt || 0.016); }
   if (sun.userData.baseI !== undefined) sun.intensity = sun.userData.baseI * wx.sun * (1 - shut());      // behind a closed sky no sun glints on a wet road
   scene.fog.color.copy(FOG_RAW).multiplyScalar(0.15 + 0.85 * wx.sky); greyed(scene.fog.color, wx.veil * 0.85); scene.fog.color.multiplyScalar(1 - 0.22 * smooth(1.6, 3, wx.fog)); greyed(skyTone.copy(FOG_RAW), wx.veil * 0.85);      // under dark clouds the mist is dark too, never a pale patch before the mountains
   if (scene.userData.baseSky !== undefined) { skyDome.material.uniforms.uAmount.value = scene.userData.baseSky * wx.sky; scene.environmentIntensity = scene.userData.baseEnv * (0.4 + 0.6 * wx.sky) * (1 - 0.35 * wx.veil); }
@@ -5143,6 +5204,8 @@ function updateFoxes(dt) {
 const APART = 12;                         // clear metres between any two of them, besides their own size
 const HERD = 100, EXTRA = 60, EACH = 8, FOXES = 6;     // animals beside the road on every map: up to eight of each of your own, a few foxes, and wild animals for all the rest; EXTRA ones on the two great journeys
 let wild = null; const packs = [];
+/** The tall animals are drawn smaller than life, so that none of them towers over the cars. */
+const trims = {}, trim = (id) => (trims[id] ??= ((h) => (h > 0.9 ? (0.9 + (h - 0.9) * 0.45) / h : 1))(WILD[id]?.height || 1));
 const critters = []; let critterTurn = 0, herdWay;
 const FENCE = RAIL + 2;                  // the nearest an animal's middle comes to the road's centre (m)
 function walkable(m, inner) {            // one animal's own copy of its surface, with its own stride (the pictures are shared)
@@ -5258,7 +5321,7 @@ function overRail(x, z, side, tall) {
 const SEES = { ultra: 1, high: 1, medium: 0.85, low: 0.7, verylow: 0.55 };
 function updateCritters(frame) {
   critterTurn++; let placing = 0, thinking = 0;
-  if (herdWay !== way) { herdWay = way; for (const f of critters) { f.ok = f.seen = f.g.visible = false; f.go = null; f.wait = Math.random() * 0.5; } }      // another map: its road runs elsewhere, so they all find new places
+  if (herdWay !== tookRoute) { herdWay = tookRoute; for (const f of critters) { f.ok = f.seen = f.g.visible = false; f.go = null; f.wait = Math.random() * 0.5; } }      // another map or another landscape: its land lies otherwise, so they all find new places
   const here = BIOMES[biomeIndex(state.z - 60)].name; let wildRoom = way ? HERD + EXTRA : HERD; for (const f of critters) if (f.pack ? f.ok : !f.a.lands || f.a.lands.includes(here)) wildRoom--;
   for (let n = 0; n < critters.length; n++) {
     const f = critters[n], far = Math.hypot(f.x - state.x, f.z - state.z), view = Math.min(320, 190 + f.a.height * 75) * (way ? 1.5 : 1) * (SEES[settings.quality] || 1);     // small ones are lost from sight sooner
@@ -5327,7 +5390,7 @@ function updateCritters(frame) {
     f.x += sx * f.speed * dt; f.z += cz * f.speed * dt; f.run += f.speed * dt; f.y = f.y0 + (f.y1 - f.y0) * Math.min(1, f.run * 2);
     if (p2) {                                                        // a wild one: wild.js draws it from these numbers
       const R = wild.kinds[f.a.id].rig, run = Math.max(0, Math.min(1, (f.speed / R.h - 1.6) / 1.6)), l = (R.zF - R.zH) / 2;
-      f.gallop = run; f.step = (f.step + dt * (f.speed + Math.abs(f.swing) * long * 0.5) / (R.h * f.big) * (8.4 - 5.6 * run)) % 628.318; f.go2 += (Math.min(1, (f.speed + Math.abs(f.swing) * long * 0.7) / (0.25 + R.h * 0.25)) - f.go2) * Math.min(1, dt * 5);
+      f.gallop = run; f.step = (f.step + dt * (f.speed + Math.abs(f.swing) * long * 0.5) / (R.h * f.big * trim(f.a.id)) * (8.4 - 5.6 * run)) % 628.318; f.go2 += (Math.min(1, (f.speed + Math.abs(f.swing) * long * 0.7) / (0.25 + R.h * 0.25)) - f.go2) * Math.min(1, dt * 5);
       f.graze += ((!f.go && f.rest > 0.8 && !f.fled ? 1 : 0) - f.graze) * Math.min(1, dt * 1.6);
       if (f.speed > 0.01 || f.turnedAt !== f.yaw) { f.turnedAt = f.yaw; f.lean = Math.max(-0.45, Math.min(0.45, Math.atan2(landAt(f.x + sx * l, f.z + cz * l) - landAt(f.x - sx * l, f.z - cz * l), 2 * l))); }
       f.tilt += ((f.lean || 0) - f.tilt) * Math.min(1, dt * 4); continue;
@@ -5345,7 +5408,7 @@ function updateCritters(frame) {
     const close = 26 * (SEES[settings.quality] || 1); wild.begin(state.time);
     for (const p of packs) for (const f of p.all) if (f.ok && f.g.visible) {
       const R = wild.kinds[f.a.id].rig, bob = Math.sin(f.step * (f.gallop > 0.5 ? 1 : 2)) * f.go2;
-      wild.put(f.a.id, f.x, f.y + bob * R.h * (0.012 + 0.04 * f.gallop), f.z, f.yaw, -f.tilt - bob * f.gallop * 0.07, Math.sin(f.step) * 0.015 * f.go2, f.big, f.step, f.go2, f.graze, f.gallop, Math.hypot(f.x - state.x, f.z - state.z) < close + R.h * 6);
+      wild.put(f.a.id, f.x, f.y + bob * R.h * trim(f.a.id) * (0.012 + 0.04 * f.gallop), f.z, f.yaw, -f.tilt - bob * f.gallop * 0.07, Math.sin(f.step) * 0.015 * f.go2, f.big * trim(f.a.id), f.step, f.go2, f.graze, f.gallop, Math.hypot(f.x - state.x, f.z - state.z) < close + R.h * 6);
     }
     wild.end();
   }
@@ -5855,7 +5918,7 @@ function updateTrial(dt) {
 const placeMe = () => `<small>${place(race.order().findIndex((o) => o.you) + 1)} of ${race.order().length}</small>`;
 const race = createRace({
   THREE, state, traffic, roadX, roadY, roadYaw, fordSpeed, wide, across, along: (z) => (way ? way.along(z) : -z), past: pastBy, beside: besideZ, spot: roadSpot, rail: RAIL, inTunnel: (z) => !!tunnelAt(z, 4), time: trialTime, dist: distText, get scene() { return scene; },
-  friends: () => [...friends.values()], me: () => party.net.id, lane: (row) => (row - 1) * 2.6, grip: () => wx.grip,
+  friends: () => [...friends.values()], me: () => party.net.id, lane: (row) => (row - 1) * 2.5, grip: () => wx.grip,
   top: (t) => CARS.find((c) => c.model === t.model)?.max || 80, pull: (t) => paceOf(CARS.find((c) => c.model === t.model) || { max: 80, acc: 18 }).rate, carName: (t) => (t ? carName(t.model) : CARS[state.carIdx].name),
   show(small, big, line) { $("trialName").textContent = small; $("trialTime").textContent = big; $("trialGap").textContent = line; $("trialGap").className = ""; $("hudTrial").hidden = false; },
   hide() { $("hudTrial").hidden = true; }, board: showBoard,
@@ -6488,12 +6551,13 @@ function* fullPicture(t, dt, pose, cars) {
   camera.updateMatrixWorld(); scene.updateMatrixWorld(); wetRoad.u.uPom.value = settings.quality === "high" || settings.quality === "ultra" ? 1 : 0;
   ripplesNow(dt);
   if (turn < 1) { updateWetRoad(); yield; }
-  updateCrowd(); wetRoad.u.uReflOn.value = wetRoad.show; goes.begin(composer.world, camera); wetRoad.u.uReflOn.value = 0; yield;
+  updateCrowd(); wetRoad.u.uReflOn.value = wetRoad.show; { const W = composer.world, S = renderer.getDrawingBufferSize(tmpSize); between.setSize(S.x, S.y, W.width, W.height); between.has = false; goes.sun = sun; goes.dark = () => cars.slice(0, 3).map((c) => (c.mesh.userData.blob ??= (() => { let b = null; c.mesh.traverse((o) => { if (o.material === carMats.shadow) b = o; }); return b; })())).filter((o) => o?.visible); goes.last = new Set(cars.slice(0, 3).map((c) => c.mesh)); goes.between = () => between.putBy(renderer, W, camera, pose, cars); } goes.begin(composer.world, camera); between.shade(sun, goes.maps, pose, cars); wetRoad.u.uReflOn.value = 0; yield;
   const half = Math.ceil(goes.left * perf.first); let end = false;
   while (!end) { wetRoad.u.uReflOn.value = wetRoad.show; end = goes.go(composer.world, camera, half === goes.left || goes.at ? 1e5 : half); wetRoad.u.uReflOn.value = 0; yield; }
   const w = composer.world, full = renderer.getDrawingBufferSize(tmpSize); between.setSize(full.x, full.y, w.width, w.height);
   lensPass.uniforms.uTime.value = t / 1000; lensPass.uniforms.uBlur.value = !settings.motionBlur ? 0 : Math.max(0, Math.abs(state.speed) - 25) / 50;
   composer.drawn = true; composer.out = between.picture; try { composer.render(); } finally { composer.drawn = false; composer.out = null; }
+  if (between.has) composer.finish(between.raw, between.under, (t) => between.part(t));
   between.keep(renderer, w, camera, pose, cars, SUN_DIR, drawn); perf.full++;
   setLife(t, dt); yield;
   if (turn === 1) { updateCarMirrors(); renderMirror(1); yield; } else if (turn === 2) { updateReflections(); yield; }

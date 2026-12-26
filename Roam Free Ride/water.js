@@ -156,14 +156,27 @@ function sprayMaterial(car = false) {
       #ifdef CAR
         uniform vec4 uGlass; uniform vec3 uRoom; varying vec3 vIn;
       #endif
+      #ifdef CAR
+        float dH(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+        vec3 drops(vec2 p, float n, float s, float t) {      // x how much water is here, y the light in it, z its bright spot
+          vec2 g = p * n, c = floor(g), f = fract(g) - 0.5; float h = dH(c + s), k = dH(c + s + 17.0), r = 0.1 + 0.26 * k * k; if (h > 0.78 - 0.34 * t) return vec3(0.0); vec2 q = (f - (vec2(k, dH(c + s + 5.0)) - 0.5) * 0.5) / r; float d = length(q), w = fwidth(g.x) / r;
+          return vec3(1.0 - smoothstep(1.0 - min(0.8, w + 0.15), 1.0, d), 0.45 + 0.55 * smoothstep(-0.9, 0.9, q.y) - 0.3 * smoothstep(0.6, 1.0, d), smoothstep(0.42, 0.1, length(q - vec2(-0.25, 0.35)))); }
+      #endif
       void main() {
         #ifdef CAR
           float in_ = dot(uGlass.xyz, vIn) + uGlass.w; if (in_ < 0.0 && in_ > -uRoom.z && abs(vIn.x) < uRoom.x && vIn.y < uRoom.y) discard;      // the water stays outside: none behind the windscreen, in the cabin
         #endif
-        float d = length(vQ - 0.5) * 2.0, a; if (d > 1.0) discard; vec2 own = vec2(vOwn * 7.31, vOwn * 3.17);
+        float d = length(vQ - 0.5) * 2.0, a, lit = 1.0; if (d > 1.0) discard; vec2 own = vec2(vOwn * 7.31, vOwn * 3.17);
         if (vKind > 0.5) a = (1.0 - smoothstep(0.1, 1.0, d)) * smoothstep(0.2, 0.75, texture2D(uFroth, vQ * 0.24 + own + vec2(0.0, -vT * 0.05)).a);
+        #ifdef CAR
+        else {
+          vec3 A = drops(vQ, 9.0, vOwn * 91.0, vT), B = drops(vQ + 0.37, 19.0, vOwn * 47.0, vT); if (B.x > A.x) A = B; float soft = 1.0 - smoothstep(0.3, 1.0, d), veil = texture2D(uFroth, vQ * 0.2 + own).a;
+          a = soft * max(A.x * (0.42 + 0.5 * A.z), 0.5 * veil * soft * (1.0 - vT)); lit = mix(1.0, A.y + 0.75 * A.z, A.x);
+        }
+        #else
         else { float drop = max(texture2D(uFroth, vQ * 0.34 + own).b, 0.8 * texture2D(uFroth, vQ * 0.17 + own.yx).b), soft = 1.0 - smoothstep(0.35, 1.0, d); a = soft * smoothstep(0.12 + 0.4 * vT, 0.6 + 0.4 * vT, drop) + 0.2 * soft * soft * (1.0 - vT); }
-        a *= vA; if (a < 0.004) discard; gl_FragColor = vec4(vec3(0.80, 0.86, 0.885) * uSky, a);
+        #endif
+        a *= vA; if (a < 0.004) discard; gl_FragColor = vec4(vec3(0.80, 0.86, 0.885) * uSky * lit, a);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }` });

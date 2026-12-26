@@ -175,7 +175,7 @@ export function livingWater(m, river = false) {
         transformed.y += sea.y * (0.6 + 0.4 * uGale) * (sin(wp0.x * 0.42 + wp0.y * 0.18 + uT * 1.15) * 0.07 + sin(wp0.x * 0.13 - wp0.y * 0.34 + uT * 0.9) * 0.08);      // the surface itself is lifted: displacement
         vWP = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
     sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>
-        uniform sampler2D uFlow; uniform float uT, uGlowSea, uDay, uFarMost, uHills; varying vec3 vSea, vWP; varying vec2 vRiver; ${NOISE}
+        uniform sampler2D uFlow, uRefl; uniform mat4 uReflM; uniform vec4 uLake; uniform float uReflOn, uT, uGlowSea, uDay, uFarMost, uHills; varying vec3 vSea, vWP; varying vec2 vRiver; ${NOISE}
         float spark(vec2 p) { vec2 c = floor(p); float s = eh(c); return smoothstep(0.16, 0.0, length(fract(p) - 0.25 - 0.5 * vec2(s, eh(c + 7.0)))) * smoothstep(0.75, 1.0, sin(uT * (0.7 + s) + s * 60.0)) * 2.0; }
         float caustic(vec2 p) { vec2 q = p; float c = 0.0; for (int i = 0; i < 3; i++) { float k = uT * 0.7 + float(i) * 2.1; q = p + vec2(cos(k - q.x * 1.3) + sin(k + q.y * 1.1), sin(k - q.y * 1.2) + cos(k + q.x * 1.4)) * 0.55; c += 1.0 / max(0.12, length(vec2(sin(q.x * 1.6 + k), cos(q.y * 1.6 + k)))); } return pow(clamp(c / 3.0 / 2.6, 0.0, 1.6), 3.0); }`)
       .replace("#include <normalmap_pars_fragment>", `#include <normalmap_pars_fragment>
@@ -200,9 +200,12 @@ export function livingWater(m, river = false) {
           vec3 nw = normalize((vec4(normal, 0.0) * viewMatrix).xyz); nw = normalize(nw + vec3(b.x, 0.0, b.y) * normalScale.x * ${river ? "1.8" : "1.0"});
           normal = normalize((viewMatrix * vec4(nw, 0.0)).xyz); }`)
       .replace("#include <fog_fragment>", THREE.ShaderChunk.fog_fragment.replace("fogColor, fogFactor );", "fogColor, min( fogFactor, uFarMost ) );"))      // far water stays water
-      .replace("#include <opaque_fragment>", `if (uHills > 0.0) {      // the mountains round a lake lie mirrored in it: what the low sky would light, they darken, broken up by the ripples
+      .replace("#include <opaque_fragment>", `float real_ = uReflOn * uLake.w * (1.0 - smoothstep(6.0, 16.0, abs(vWP.y - uLake.x - (vWP.z - uLake.z) * uLake.y))); vec3 mirrored_ = vec3(0.0);
+          if (real_ > 0.01) { vec4 r_ = uReflM * vec4(vWP, 1.0); vec3 upR = normalize((vec4(normal, 0.0) * viewMatrix).xyz); vec2 at_ = r_.xy / max(r_.w, 0.001) + upR.xz * vec2(0.5, 0.9) * min(1.0, 6.0 / length(vViewPosition) + 0.12); real_ *= step(0.0, r_.w) * (1.0 - foam); mirrored_ = textureLod(uRefl, clamp(at_, 0.002, 0.998), 0.6).rgb; }
+          if (uHills > 0.0) {      // the mountains round a lake lie mirrored in it: what the low sky would light, they darken, broken up by the ripples
           vec3 lookW = normalize(vWP - cameraPosition), upW = normalize((vec4(normal, 0.0) * viewMatrix).xyz), off_ = reflect(lookW, upW); float ridge = 0.2 + 0.1 * en(vec2(atan(off_.x, off_.z) * 7.0, 1.0)) + 0.05 * en(vec2(atan(off_.x, off_.z) * 23.0, 4.0)), hill = smoothstep(ridge + 0.05, ridge - 0.05, off_.y) * (1.0 - foam); vec3 shade_ = mix(vec3(0.17, 0.27, 0.22), vec3(0.36, 0.4, 0.43), smoothstep(0.03, 0.17, off_.y));
-          outgoingLight *= mix(vec3(1.0), shade_, hill * uHills); }
+          outgoingLight *= mix(vec3(1.0), shade_, hill * uHills * (1.0 - min(real_, 1.0))); }
+          if (real_ > 0.01) { float f_ = 0.04 + 0.96 * pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0), k_ = clamp(f_ * real_, 0.0, 0.92); outgoingLight = mix(outgoingLight, mirrored_ * vec3(0.86, 0.95, 1.0), k_); diffuseColor.a = max(diffuseColor.a, k_); }
         #include <opaque_fragment>`)
       .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\n        roughnessFactor = mix(roughnessFactor, 0.8, foam);")
       .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\n        totalEmissiveRadiance += vec3(0.02, 0.62, 0.9) * burn * uGlowSea;");
@@ -212,7 +215,8 @@ export function livingWater(m, river = false) {
 export function waterSheet(z0, z1, side, near, far, lift, at, depthAt) {
   const outs = [near, near + 2, near + 4, near + 6, near + 9, near + 12, near + 16, near + 21, near + 27, near + 35, near + 46, near + 62, near + 90, near + 150, far], step = 4, rows = Math.round((z0 - z1) / step), pos = [], sea = [], uv = [], idx = [], W = outs.length;
   for (let k = 0; k <= rows; k++) { const z = z0 - k * step, c = at(z);
-    for (const o of outs) { const x = c.x + c.nx * o * side, zz = z + c.nz * o * side, y = c.y + lift, d = depthAt(x, zz, y), calm = 1 - Math.min(1, Math.max(0, (o - near - 60) / 90));
+    for (const o of outs) { const far_ = Math.min(1, Math.max(0, (o - near - 21) / 69)), x = c.x + (c.nx + (1 - c.nx) * far_) * o * side, zz = z + c.nz * (1 - far_) * o * side,      // (straight out from there on, so that its rows never cross in a bend)
+      y = c.y + lift, d = depthAt(x, zz, y), calm = 1 - Math.min(1, Math.max(0, (o - near - 60) / 90));
       pos.push(x, y, zz); uv.push(o * side / 5, -z / 5); sea.push(Math.max(0, Math.min(1.5, 1 - d / 4)) * calm, Math.max(0, Math.min(1, d * 0.8)) * calm, 0); } }
   for (let k = 0; k < rows; k++) for (let i = 0; i < W - 1; i++) { const a = k * W + i, b = a + 1, c = a + W, d = c + 1; side > 0 ? idx.push(a, b, c, b, d, c) : idx.push(a, c, b, b, c, d); }
   const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute("sea", new THREE.Float32BufferAttribute(sea, 3)); g.setIndex(idx); g.computeVertexNormals(); return g;
@@ -415,6 +419,12 @@ export class Picture extends EffectComposer {
     if (!this.world.samples) { const u = this.calm.uniforms; u.tIn.value = last.texture; u.uMark.value = this.scale === 1 ? 0 : 1; u.uPx.value.set(1 / last.width, 1 / last.height); this.quad.material = this.calm; last = this.even; r.setRenderTarget(this.scale === 1 ? this.out : last); this.quad.render(r); this.quad.material = this.up; }
     if (this.scale !== 1) { const u = this.up.uniforms; u.tIn.value = last.texture; u.uSize.value.set(this.small.width, this.small.height); u.uDown.value = this.scale > 1 ? this.scale : 0; u.uTime.value = performance.now() / 1000; r.setRenderTarget(this.out); this.quad.render(r); }
     r.setRenderTarget(was);
+  }
+  /** Finishes a part of another picture just as the last one was finished (the lens only). part(rt): keeps to that part. */
+  finish(from, out, part) {
+    const was = [this.world, this.out, this.drawn], on = this.passes.map((p) => p.enabled), all = [this.renderTarget1, this.renderTarget2, this.small, this.even, out];
+    this.passes.forEach((p, i) => { p.enabled = i === this.passes.length - 1; }); this.world = from; this.out = out; this.drawn = true; for (const t of all) part(t);
+    try { this.render(); } finally { [this.world, this.out, this.drawn] = was; this.passes.forEach((p, i) => { p.enabled = on[i]; }); for (const t of all) { t.scissorTest = false; t.scissor.set(0, 0, t.width, t.height); } }
   }
   setSize(w, h) { super.setSize(w, h); const x = Math.floor(w * this._pixelRatio), y = Math.floor(h * this._pixelRatio); this.world.setSize(x, y); this.small.setSize(x, y); this.even.setSize(x, y); }
   smooth(samples) { if (samples !== this.world.samples) { this.world.samples = samples; this.world.dispose(); } }

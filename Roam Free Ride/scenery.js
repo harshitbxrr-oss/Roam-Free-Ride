@@ -239,8 +239,8 @@ const POS = [-1, 1, 0, 1, 1, 0, -1, 0, 0, 1, 0, 0, 0, 1, 1, 0, 1, -1, 0, 0, 1, 0
 THREE.ShaderChunk.color_fragment = `
 #ifdef USE_COLOR
   if ( vColor.r >= 3.9 ) {
-    vec3 own = diffuseColor.rgb; float lum = dot( own, vec3( 0.3, 0.6, 0.1 ) ), green = smoothstep( -0.02, 0.16, min( own.g - own.b * 1.05, own.g - own.r * 0.94 ) / max( own.g, 0.002 ) );
-    diffuseColor.rgb = mix( own, ( vColor.rgb - 4.0 ) * min( 1.25, 0.3 + lum * 7.0 ), green );
+    vec3 own = diffuseColor.rgb; float day = min( 1.0, max( diffuse.r, max( diffuse.g, diffuse.b ) ) ), lum = dot( own, vec3( 0.3, 0.6, 0.1 ) ), green = smoothstep( -0.06, 0.05, min( own.g - own.b * 1.05, own.g - own.r * 0.94 ) / max( own.g, 0.002 ) );
+    diffuseColor.rgb = mix( own, ( vColor.rgb - 4.0 ) * min( 1.25 * day, 0.3 * day + lum * 7.0 ), green );      // (day: how light it is, so that they don't shine in the dark)
   } else {
 ` + THREE.ShaderChunk.color_fragment + `
   }

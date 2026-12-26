@@ -46,7 +46,11 @@ def foot(s, R, h, c, r, n=9):
         for j in range(n): a, b = k * n + j, k * n + (j + 1) % n; fs.append((a, b, b + n, a + n))
     s.add(vs, fs, c, WOOD)
 def farcrown(s, trunk, H, lumps, cols, bark, dark=None):
-    s.cyl(trunk, H, bark, WOOD, (0, 0, -0.2), 5, trunk * 0.5); s.now = (7, 0.4); crown(s, lumps, random.Random(3), cols, dark or [shaded(c) for c in cols[:2]], many=8, core=0.74, size=1.25, n=6, m=3)
+    H = max(H, min(p[2] for p, R, sq in lumps) + 0.5)      # the trunk always reaches up into the leaves
+    s.cyl(trunk, H, bark, WOOD, (0, 0, -0.2), 7, trunk * 0.5)
+    for p, R, sq in lumps[:6]:
+        if math.hypot(p[0], p[1]) > 0.7: limb(s, [(0, 0, H * 0.62), (p[0] * 0.5, p[1] * 0.5, H * 0.62 + (p[2] - H * 0.62) * 0.6), p], trunk * 0.45, trunk * 0.12, bark, 4)
+    s.now = (7, 0.4); crown(s, lumps, random.Random(3), cols, dark or [shaded(c) for c in cols[:2]], many=8, core=0.74, size=1.25, n=6, m=3)
 def shaded(c): return "#" + "".join("%02x" % int(int(c[i:i + 2], 16) * 0.55) for i in (1, 3, 5))
 def tree(name, bark, lumps, cols, dark, trunk=0.26, top=3.0, bend=0.25, limbs=True, far=None, farcols=None, **o):
     """A leafy tree: a trunk, a limb to every mass of leaves, the masses and the sprays round them."""
@@ -63,8 +67,8 @@ def ringof(n, d, z, R, sq=(1, 1, 0.75), turn=0.0, wave=0.0): return [((math.cos(
 tree("oak", "#57483a", ringof(6, 2.5, 4.4, 1.75, wave=0.4) + ringof(4, 1.4, 6.1, 1.7, turn=0.5) + [((0, 0, 7.2), 1.5, (1, 1, 0.8))], ["#4d6a26", "#5b7a2e", "#3f5a20", "#6c8a36"], ["#26381a", "#2c401c"], 0.42, 2.6, 0.2, each=62)
 tree("maple", "#665548", ringof(5, 1.7, 4.5, 1.55, wave=0.3) + ringof(4, 1.1, 6.1, 1.4, turn=0.4) + [((0, 0, 7.4), 1.15, (0.9, 0.9, 1.1))], ["#d9622a", "#e8862c", "#c8421e", "#f0a838"], ["#7a2c14", "#8a3a16"], 0.24, 2.8, 0.15, each=78, L=0.4, w=0.36)
 tree("greenmaple", "#6b5a4a", ringof(5, 1.6, 4.3, 1.5, wave=0.4) + ringof(4, 1.0, 5.9, 1.35, turn=0.4) + [((0.1, 0, 7.1), 1.1, (0.9, 0.9, 1.1))], ["#86a838", "#9bbd44", "#74962e", "#b2cc58"], ["#3c5420", "#465e24"], 0.24, 2.7, 0.3, each=74, L=0.4, w=0.36)
-tree("poplar", "#7d7466", [((0.1 * math.sin(i), 0.1 * math.cos(i), 2.0 + i * 1.45), 1.12 - 0.045 * i * (i > 3) - 0.2 * (i == 0), (0.92, 0.92, 1.15)) for i in range(8)], ["#6f9438", "#83a846", "#5e8230", "#98b856"], ["#34491f", "#3c5422"], 0.2, 1.8, 0.05, limbs=False, each=84, L=0.32, w=0.26,
-     far=[((0, 0, 3.2), 1.35, (0.9, 0.9, 1.5)), ((0, 0, 6.6), 1.35, (0.9, 0.9, 1.8)), ((0, 0, 10.2), 1.0, (0.85, 0.85, 1.9))])
+tree("poplar", "#7d7466", [((0.1 * math.sin(i), 0.1 * math.cos(i), 1.9 + i * 0.95), 1.18 - 0.05 * max(0, i - 5) - 0.22 * (i == 0), (0.9, 0.9, 1.25)) for i in range(12)], ["#6f9438", "#83a846", "#5e8230", "#98b856"], ["#34491f", "#3c5422"], 0.2, 9.0, 0.05, limbs=False, each=60, L=0.32, w=0.26,
+     far=[((0, 0, 2.7), 1.25, (0.9, 0.9, 1.5)), ((0, 0, 4.7), 1.35, (0.9, 0.9, 1.6)), ((0, 0, 7.0), 1.35, (0.9, 0.9, 1.6)), ((0, 0, 9.2), 1.25, (0.88, 0.88, 1.6)), ((0, 0, 11.2), 0.95, (0.85, 0.85, 1.7))])
 tree("flame", "#7a6a5a", ringof(7, 3.0, 5.2, 1.35, (1.25, 1.25, 0.45), wave=0.25) + ringof(4, 1.4, 5.8, 1.5, (1.2, 1.2, 0.45), turn=0.3), ["#e8421c", "#f05a24", "#d8341a", "#f27a2c", "#5e8a34"], ["#41581f", "#5a2a14"], 0.3, 3.0, 0.4, each=88, L=0.36, w=0.32, flat=0.5)      # a gulmohar, all in red flower
 tree("jacarandas", "#6e6052", ringof(6, 2.3, 5.0, 1.45, (1.1, 1.1, 0.7), wave=0.4) + ringof(3, 1.0, 6.3, 1.4, turn=0.5), ["#8a6fd8", "#9d84e4", "#7a5cc8", "#b4a0ee"], ["#4a3a80", "#54448c"], 0.26, 2.9, 0.4, each=84, L=0.36, w=0.3)
 tree("rowan", "#6a5c50", ringof(5, 1.25, 3.9, 1.2, wave=0.3) + [((0.1, 0, 5.4), 1.25, (1, 1, 1))], ["#6e8c34", "#86a23e", "#5c7a2c", "#d8341c", "#e04824"], ["#34491f", "#3e5422"], 0.16, 2.3, 0.2, each=96, L=0.32, w=0.2)

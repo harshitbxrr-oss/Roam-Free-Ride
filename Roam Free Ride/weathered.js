@@ -115,7 +115,7 @@ export function makeScreen(model, glass, arms) {
   list.forEach((w, i) => {
     const hinge = flat(w.pivot.position), m = new THREE.Matrix4(); let far = 0, dir = 0;
     w.pivot.traverse((o) => { if (!o.isMesh) return; const p = o.geometry.attributes.position; m.multiplyMatrices(inv, o.matrixWorld); for (let k = 0; k < p.count; k += p.count > 3000 ? 5 : 1) { const q = flat(v.fromBufferAttribute(p, k).applyMatrix4(m).clone()), x = q[0] - hinge[0], y = q[1] - hinge[1], r = Math.hypot(x, y); if (r > far) { far = r; dir = Math.atan2(y, x); } } });
-    u.uArm.value[i].set(hinge[0], hinge[1], far * 0.3, far); u.uSweep.value[i].set(dir, w.sweep * (w.axis.dot(glass.n) < 0 ? -1 : 1), w.upright ? w.back.max : 0.001, w.go.max);
+    u.uArm.value[i].set(hinge[0], hinge[1], far * 0.1, far * 1.12); u.uSweep.value[i].set(dir, w.sweep * (w.axis.dot(glass.n) < 0 ? -1 : 1), (w.upright ? w.back.max : 0.001) + 0.05, w.go.max + 0.14);
   });
   u.uArms.value = list.length;
   const mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: u, vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false }));
@@ -126,13 +126,15 @@ export function makeScreen(model, glass, arms) {
   mesh.name = "Weather_on_glass"; mesh.renderOrder = 6; mesh.visible = false; mesh.userData.lamp = true; mesh.castShadow = false; model.add(mesh);
   const last = list.map((w) => w.now || 0); let clear = 9, nextHit = 1;
   /** o: dt, rain, snow (0 to 1, none under a roof), sky, speed, splash (0 to 1: how much road water is about), now */
+  mesh.userData.left = 0;      // how much is still on the glass now that nothing more falls: the wipers go on until it is gone
   mesh.userData.update = (o) => {
-    const wet = o.rain > 0.05 || o.snow > 0.05; clear = wet ? 0 : clear + o.dt;
+    const wet = o.rain > 0.12 || o.snow > 0.12; mesh.userData.left = !wet && mesh.visible ? Math.max(u.uRain.value, u.uSnow.value) : 0; clear = wet ? 0 : clear + o.dt;
     mesh.visible = clear < 25 && (wet || u.uRain.value + u.uSnow.value > 0.03); if (!mesh.visible) { u.uAge.value = 0; u.uHit.value = 0; data.fill(0); return; }
-    const k = Math.min(1, o.dt * (o.wave ? 8 : wet ? 1.5 : 0.12)); u.uRain.value += (o.rain - u.uRain.value) * k; u.uSnow.value += (o.snow - u.uSnow.value) * k;
+    const k = Math.min(1, o.dt * (o.wave ? 8 : wet ? 1.5 : 0.45)); u.uRain.value += (o.rain - u.uRain.value) * k; u.uSnow.value += (o.snow - u.uSnow.value) * k;
+    if (!wet) { const off = o.dt / 2.6; u.uRain.value = Math.max(0, u.uRain.value - off); u.uSnow.value = Math.max(0, u.uSnow.value - off); u.uHit.value = Math.max(0, u.uHit.value - off); }      // it has stopped: within five seconds the glass is clear, with the wipers or without
     u.uSky.value.copy(o.sky); u.uNow.value = (u.uNow.value + o.dt) % 900; u.uFlow.value += (Math.min(1, Math.max(0, o.speed - 9) / 30) - u.uFlow.value) * Math.min(1, o.dt * 2); u.uAge.value = Math.min(60, u.uAge.value + (wet ? o.dt : 0));
     for (let i = 0; i < data.length; i++) data[i] = Math.min(60, data[i] + (wet ? o.dt : 0));
-    list.forEach((w, i) => { const s = u.uSweep.value[i], b = (a) => Math.round((a + s.z) / (s.z + s.w) * (BINS - 1)), now = w.now || 0; if (Math.abs(now - last[i]) > 1e-4) { const a = b(last[i]), c = b(now); for (let j = Math.max(0, Math.min(a, c)); j <= Math.min(BINS - 1, Math.max(a, c)); j++) data[i * BINS + j] = 0; } last[i] = now; });
+    list.forEach((w, i) => { const s = u.uSweep.value[i], b = (a) => Math.round((a + s.z) / (s.z + s.w) * (BINS - 1)), now = w.now || 0; if (Math.abs(now - last[i]) > 1e-4) { const a = b(last[i]), end = w.go.max * 0.94, c = now > end ? BINS - 1 : now < 0.04 && !w.upright ? 0 : b(now); for (let j = Math.max(0, Math.min(a, c)); j <= Math.min(BINS - 1, Math.max(a, c)); j++) data[i * BINS + j] = 0; } last[i] = now; });
     tex.needsUpdate = true; u.uSince.value += o.dt; nextHit -= o.dt; if (o.wave) nextHit = Math.min(nextHit, 0.45);
     if (o.splash > 0.1 && nextHit <= 0) { u.uHit.value = o.splash; u.uSince.value = 0; nextHit = 1.2 + 2.5 * Math.random(); } else if (u.uSince.value > 5) u.uHit.value *= Math.exp(-o.dt);
   };

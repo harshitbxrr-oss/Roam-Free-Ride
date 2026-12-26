@@ -9,12 +9,13 @@ const pics = new Map(), picture = (model) => { if (!pics.has(model)) { const i =
 /** A photograph kept unpacked, a little smaller, so that it is on the screen the moment it is asked for; the full one takes its place as soon as it is unpacked too. */
 async function thumb(model) {
   if (thumbs.has(model)) return;
-  const b = await (await fetch(DIR + nameOf(model) + ".webp?v=3")).blob(), i = await inTurn(6, () => createImageBitmap(b, { resizeWidth: 960, resizeQuality: "high" })), c = document.createElement("canvas");
+  const b = await (await fetch(DIR + nameOf(model) + ".webp?v=3")).blob(), i = await inTurn(rankOf(model, 6), () => createImageBitmap(b, { resizeWidth: 960, resizeQuality: "high" })), c = document.createElement("canvas");
   c.width = i.width; c.height = i.height; c.getContext("bitmaprenderer").transferFromImageBitmap(i); thumbs.set(model, c); if (quick.has(model)) quick.get(model).canvas = null;
 }
 /* One small file with a picture of every one of the game's own cars: fetched as the drive begins, so that even the very first click in the Garage
    shows the car whose name was clicked. The stand-in takes the picture's place as soon as it is there. */
-const quick = new Map(); let quickJob = null;
+const quick = new Map(); let quickJob = null, first = "";      // first: the car just chosen, which goes before all others
+const rankOf = (model, rank) => () => (model === first ? -2 : rank);
 const fetchQuick = (mine) => (quickJob ||= (async () => {
   for (const f of mine ? ["quick.bin?v=3", "quick-mine.bin?v=3"] : ["quick.bin?v=3"]) {      // (the second one only on the computer that has all the cars)
   const r = await fetch(DIR + f, { priority: "low" }); if (!r.ok) { if (f.startsWith("quick-mine")) continue; throw new Error("no pictures"); }
@@ -23,13 +24,13 @@ const fetchQuick = (mine) => (quickJob ||= (async () => {
   }
 })().catch(() => { quickJob = null; }));
 const openOne = (model) => { const p = quick.get(model); return p.canvas || ready.has(model) || thumbs.has(model) ? null : (p.job ||= createImageBitmap(p.blob, { resizeWidth: 960, resizeQuality: "high" }).then((i) => { const c = document.createElement("canvas"); c.width = i.width; c.height = i.height; c.getContext("bitmaprenderer").transferFromImageBitmap(i); if (!ready.has(model)) p.canvas = c; }).catch(() => {}).finally(() => { p.job = null; })); };
-const openQuick = async (mine, order = []) => { await fetchQuick(mine); await Promise.all([...new Set([...order, ...quick.keys()])].filter((model) => quick.has(model)).map((model) => inTurn(5, () => openOne(model)))); };
+const openQuick = async (mine, order = []) => { await fetchQuick(mine); await Promise.all([...new Set([...order, ...quick.keys()])].filter((model) => quick.has(model)).map((model) => inTurn(rankOf(model, 5), () => openOne(model)))); };
 const nameOf = (model) => model.replace(/^own:/, "own-").replace(/[^\w-]/g, "_");
 const ask = (model) => {
   if (!kept.has(model)) kept.set(model, (async () => {
     const r = await fetch(DIR + nameOf(model) + ".rfp?v=13"); if (!r.ok) throw new Error("no preview");
     let b = new Uint8Array(await r.arrayBuffer());
-    if (b[0] === 31 && b[1] === 139) b = await inTurn(6, async () => new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer()));
+    if (b[0] === 31 && b[1] === 139) b = await inTurn(rankOf(model, 6), async () => new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer()));
     const n = new DataView(b.buffer).getUint32(0, true), h = JSON.parse(new TextDecoder().decode(b.subarray(4, 4 + n))); let at = 4 + n;
     const take = (T, k) => { at = (at + 3) & ~3; const a = new T(b.buffer, at, k); at += a.byteLength; return a; }, g = new THREE.BufferGeometry();
     const at3 = take(Uint16Array, h.verts * 3); raisePreview(model, h, at3); g.setAttribute("position", new THREE.BufferAttribute(at3, 3, true)); g.setAttribute("normal", new THREE.BufferAttribute(take(Int8Array, h.verts * 3), 3, true));
@@ -61,7 +62,7 @@ export function makePreviews({ stage, shadow, photos }) {
   const stand = (model, p) => { all.photo = null; box.hidden = true; mesh.geometry = p.geometry; mesh.position.fromArray(p.lo); mesh.scale.fromArray(p.span); under.scale.set(p.width * 1.16, 1, p.length * 1.15); all.now = { length: p.length, height: p.height, model }; root.visible = true; all.born = performance.now(); return true; };
   const hang = (model, picture) => { root.visible = false; frame.replaceChildren(picture); all.photo = photos.get(model) || quick.get(model); all.now = { ...all.photo, model }; box.hidden = false; box.classList.remove("go", "in"); void box.offsetWidth; box.classList.add("in"); all.born = performance.now(); return true; };
   all.show = (model, own) => {
-    wanted = model; clearTimeout(fading);
+    wanted = first = model; clearTimeout(fading);
     if (!own) {
       if (ready.has(model)) return stand(model, ready.get(model));
       const small = quick.get(model)?.canvas; if (small) hang(model, small); else if (quick.has(model)) openOne(model)?.then(() => { const c = quick.get(model)?.canvas; if (c && wanted === model) hang(model, c); });      // chosen before its picture was unpacked: this one goes first

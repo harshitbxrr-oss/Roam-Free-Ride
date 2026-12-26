@@ -91,7 +91,7 @@ export function createRace(w) {
     if (!o.friends) {
       const picks = PICKS.slice(0, o.rivals);
       picks.forEach((i, k) => {
-        const t = w.traffic[i], row = [0, 2, 1][k % 3];
+        const t = w.traffic[i], row = [0, 2, 1][k % 3]; if (!t) return;
         Object.assign(t, { idle: false, wrecked: false, lane: 1, row, z: w.past(o.from, GAP * (k + 1)), speed: 0, rival: { name: NAMES[k], row, off: w.lane(row), skill: 0.94 + ((k * 37) % 10) / 100, side: k % 2, wait: 0 } });
         t.mesh.visible = true; drive(t, 0, false);
       });
@@ -128,5 +128,7 @@ export function createRace(w) {
     const list = order();
     w.show(`Road race · ${w.time(t)}`, `${place(list.findIndex((o) => o.you) + 1)} of ${list.length}`, t < 1.2 ? "Go" : `${w.dist(Math.max(0, end - me))} to go`);
   }
-  return { duel, moveDuel, endDuel, start, stop, lineup, update, order, setGates, clearGates, on: () => !!race, now: () => race };
+  /** How many of the other cars must be there for n rivals. */
+  const needs = (n) => Math.max(0, ...PICKS.slice(0, n).map((i) => i + 1));
+  return { needs, duel, moveDuel, endDuel, start, stop, lineup, update, order, setGates, clearGates, on: () => !!race, now: () => race };
 }

@@ -187,7 +187,9 @@ const lands = new Lands(), ways = {}; let way = null, lay = null, landsJob = nul
 /** Fetches the two maps' models, once. */
 const fetchLands = () => (landsJob ||= lands.load(MODEL_DIR + "lands/objects.bin?v=3", MODEL_DIR + "lands/sea.bin?v=1", MODEL_DIR + "lands/plants.bin?v=4").catch((e) => { landsJob = null; throw e; }));
 /** The landscapes of a route, and the shape of its world. v: "all", "0" to "9", "india" or "valley". */
+let tookRoute = null;
 function takeRoute(v) {
+  tookRoute = v;
   ROUTE = MAPS[v] || (v === "all" || !(Number(v) >= 0 && Number(v) < TEN) ? BIOMES.slice(0, TEN).map((_, i) => i) : [Number(v)]);
   way = MAPS[v] ? (ways[v] ||= makeWay(v, ROUTE.length, BIOME_LEN, BIOME_OFFSET, P, { vnoise, ridged }, { half: ROAD_W / 2, rail: RAIL, tunnel: (z) => tunnelAt(z, 92) })) : null;
   findLakes();
@@ -3716,15 +3718,23 @@ function initTraffic(until = TRAFFIC_MODELS.length, place = true) {
   if (place) startTraffic();
 }
 /** One more car, built in the pauses between the pictures; it joins when the graphics chip is ready for it. */
-async function nextTraffic(i) {
+async function nextTraffic(i, soon) {      // soon: it is waited for
   initTraffic.busy = true;
   try {
-    const rank = i < 6 ? 1 : 3, mesh = await calmly(trafficCar(i), 3); await breathe(); await programsInTurn(mesh, rank);      // the first few take turns with the trees, so the road is never empty
+    const rank = soon ? -3 : i < 6 ? 1 : 3, mesh = await calmly(trafficCar(i), soon ? 16 : 3); await breathe(); await programsInTurn(mesh, rank);      // the first few take turns with the trees, so the road is never empty
     if (traffic.length !== i) return;                                 // the others were wanted all at once meanwhile
     const t = { model: TRAFFIC_MODELS[i], mesh, lane: i % 2 ? 1 : -1, row: 0, speed: 0, z: 0, x: 0 };
     scene.add(mesh); traffic.push(t);
     if (t.lane === 1 && trafficShare() > (i % 4 ? 0.5 : 0)) spawnTraffic(t, state.z - (150 + i * 55)); else rest(t);
   } catch (e) { console.warn("Traffic:", e); } finally { initTraffic.busy = false; }
+}
+/** The first n cars, for a race or a rival: whichever are not there yet are finished first. */
+async function needCars(n) {
+  for (let tries = 0; traffic.length < n && tries < 60; tries++) {
+    if (initTraffic.busy) { await new Promise((r) => setTimeout(r, 60)); continue; }
+    const i = traffic.length; if (!trafficTemplates[TRAFFIC_MODELS[i]]) await trafficModel?.(TRAFFIC_MODELS[i]);
+    if (!initTraffic.busy && traffic.length === i) await nextTraffic(i, true);
+  }
 }
 /** 1 normal, a half when light, none on an empty road or in a time trial. */
 const trafficShare = () => (trial || race.on() || party.net.status === "on" || settings.traffic === "off" ? 0 : settings.traffic === "light" ? 0.5 : 1);
@@ -4738,8 +4748,8 @@ function setInspect(on) {
   inspect.on = on; seeCar(true); if (car.userData.shade) { shadowInOne(car.userData); carInOne(car.userData); }
   if (on) inspect.wx = { ...wx }; else Object.assign(wx, inspect.wx);
   wetRoad.filled = false;
-  if (on && !reflect.big) reflect.big = makeReflectRt(256);
-  reflect.rt = on ? reflect.big : reflect.small; reflect.face = 6; reflect.next = 0; if (on) reflect.big.done = false;
+  // A new one each time the size changes: three.js works out the soft reflections of both sizes in one workplace, and a picture it had begun in the other size would come out dark.
+  { const k = on ? "big" : "small"; reflect[k]?.dispose(); reflect.rt = reflect[k] = makeReflectRt(on ? 256 : FULL_DETAIL ? 256 : 128); } reflect.face = 6; reflect.next = 0;
   wetRoad.rt.dispose(); wetRoad.rt.samples = on ? 4 : 0; wetRoad.rt.setSize(on ? 1600 : 640, on ? 900 : 320); wetRoad.drawn = false;      // smooth edges on the mirrored car, too
   renderer.shadowMap.autoUpdate = !on; renderer.shadowMap.needsUpdate = true; inspect.fresh = 0;
   applyTime(); applyQuality(); if (state.running) placeCar(0);
@@ -5390,9 +5400,25 @@ function useReflections(g, live = !reflectionsOff() && reflect.rt.done ? reflect
   g.userData.liveReflections = live;
   g.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (m.isMeshStandardMaterial && !o.userData.lamp) { m.envMap = live; m.needsUpdate = true; } });
 }
+/** The Garage's larger mirror picture needs programs of its own for every paint, glass and metal of the car. They are made one after another,
+    in the drive if there is time; until then the paint goes on mirroring the smaller picture. */
+const readyPaint = () => (reflect.warming ||= paintSteps().finally(() => { reflect.warming = null; }));
+async function paintSteps() {
+  if (reflectionsOff() || reflect.warm === car) return; const g = car, seen = new Set(), all = [];
+    const size = Object.assign(new THREE.Texture({ width: 768, height: 1024 }), { mapping: THREE.CubeUVReflectionMapping });      // stands for the larger picture: only its size goes into a program
+    g.traverse((o) => { if (o.isMesh && !o.userData.lamp) for (const m of [].concat(o.material)) if (m.isMeshStandardMaterial && !seen.has(m)) { seen.add(m); all.push([o, m]); } });
+    for (const [o, m] of all) {
+      if (car !== g) return;
+      await inTurn(() => (menu.showroom() ? -1 : 2), () => {
+        const one = new THREE.Mesh(o.geometry, m), was = m.envMap, had = renderer.info.programs.length; one.receiveShadow = o.receiveShadow; one.castShadow = o.castShadow; if (was && was === reflect.big?.texture) return null;
+        m.envMap = size; m.needsUpdate = true; const made = readyPrograms(one); programs.length = 0; m.envMap = was; m.needsUpdate = true; return renderer.info.programs.length > had ? made : null;
+      }, "programs"); await breathe();
+    }
+    reflect.warm = g;
+}
 function updateReflections() {
   const now = performance.now();
-  const live = reflectionsOff() ? null : reflect.rt.done ? reflect.rt.texture : reflect.small.done ? reflect.small.texture : null;             // until all six pictures are drawn once, the paint mirrors the last ones
+  const live = reflectionsOff() ? null : reflect.rt.done ? reflect.rt.texture : (reflect.rt === reflect.small ? reflect.big : reflect.small)?.done ? (reflect.rt === reflect.small ? reflect.big : reflect.small).texture : null;             // until all six pictures are drawn once, the paint mirrors the last ones
   if (car.userData.liveReflections !== live) { useReflections(car, live); reflect.next = 0; }   // resolution changed in the menu
   if (reflectionsOff()) return;
   if (reflect.face >= 6) {                                          // a new round of six pictures, from where the car is now
@@ -5413,7 +5439,7 @@ function updateReflections() {
   renderer.render(scene, reflect.cam.children[f]);
   rt.texture.generateMipmaps = mips;
   renderer.setRenderTarget(prevRt);
-  if (f === 5) { rt.texture.needsPMREMUpdate = true; rt.done = true; }
+  if (f === 5) { rt.texture.needsPMREMUpdate = true; if (rt !== reflect.big || reflect.warm === car || !perf.between) rt.done = true; else { const g = car; readyPaint().catch(() => {}).finally(() => { if (car === g) reflect.warm = g; reflect.next = 0; }); } }      // (then drawn once more, and shown)
   seeCar(shown); renderer.shadowMap.autoUpdate = auto;
 }
 
@@ -5460,7 +5486,7 @@ const browsing = () => { const t = performance.now(); return menu.showroom() && 
 function lookAhead() {
   if (garage.ahead) return; garage.ahead = true; startPreviews();
   const n = CARS.length, at = state.carIdx, order = CARS.map((c, i) => [Math.min((i - at + n) % n, (at - i + n) % n), c]).sort((x, y) => x[0] - y[0]).map(([, c]) => c.model);
-  previews.quick(true, OWN_CARS.size > 2, order);
+  previews.quick(true, OWN_CARS.size > 2, order); if (perf.between) readyGarage();
   garage.photos.then(() => previews.ahead(order, carFirst));
 }
 const chosenCar = () => (wantCar >= 0 ? wantCar : state.carIdx);
@@ -5741,10 +5767,10 @@ function startMap(i, into = PLACES[i - TEN].see[0] - 170) {
   const name = i === TEN + 12 ? "valley" : "india";
   whenHere(name, () => {
     if (settings.mode === "journey") { settings.mode = "free"; if (state.running) applyMode(); }
-    const other = settings.route !== name; stopTrial(); race.stop(); settings.route = name; saveSettings();
+    stopTrial(); race.stop(); settings.route = name; saveSettings();
     const at = BIOME_OFFSET - into - (name === "india" ? (i - TEN) * BIOME_LEN : 0);
     if (!state.running) { resumeDrive = { z: at }; if (world_built) setRoute(name); else takeRoute(name); return play(); }
-    if (other) setRoute(name); state.dist = 0; state.time = 0; state.biome = -1; goTo(at); setPaused(false);
+    layRoad(name, at, () => { state.dist = 0; state.time = 0; state.biome = -1; goTo(at); setPaused(false); });
   });
 }
 const hostPicks = () => { $("menuHelp").textContent = "In a private drive the host chooses the map."; };
@@ -5752,21 +5778,19 @@ const hostPicks = () => { $("menuHelp").textContent = "In a private drive the ho
 function startAt(i, into) {
   if (i >= TEN) return startMap(i, into);
   if (party.net.status === "on" && state.running) return party.net.role === "host" ? togetherTo(i, into ? BIOME_OFFSET - into - i * BIOME_LEN : undefined) : hostPicks();
-  if (MAPS[settings.route]) { settings.route = "all"; saveSettings(); setRoute("all"); }
+  if (MAPS[settings.route]) { settings.route = "all"; saveSettings(); if (!state.running) takeRoute("all"); }
   const one = settings.route !== "all"; stopTrial(); race.stop();
   if (one) { settings.route = String(i); saveSettings(); }
   const at = into ? BIOME_OFFSET - into - (one ? 0 : i * BIOME_LEN) : one ? 0 : landStart(i);
   if (!state.running) { resumeDrive = { z: at }; return play(); }
-  if (one) setRoute(settings.route);
-  state.dist = 0; state.time = 0;
-  goTo(at); setPaused(false);
+  layRoad(settings.route, at, () => { state.dist = 0; state.time = 0; goTo(at); setPaused(false); });
 }
 /** The drive that was under way when the game was last closed. */
 function lastDrive() { const d = driveBefore; return d && { text: distText(d.dist), go() { whenHere(d.route, () => {
   stopTrial(); race.stop();
-  if (settings.route !== (d.route ?? "all")) { settings.route = d.route ?? "all"; saveSettings(); setRoute(settings.route); }
+  if (settings.route !== (d.route ?? "all")) { settings.route = d.route ?? "all"; saveSettings(); }
   const i = CARS.findIndex((c) => c.model === d.car); if (i >= 0 && i !== chosenCar() && !(settings.mode === "journey" && journey?.isCarLocked(d.car))) chooseCar(i);
-  state.dist = d.dist; state.time = d.time || 0; goTo(d.z); setPaused(false);
+  layRoad(settings.route, d.z, () => { state.dist = d.dist; state.time = d.time || 0; goTo(d.z); setPaused(false); });
 }); } }; }
 
 /* Time trial: a standing start on an empty road, against your own best over the same distance. */
@@ -5776,9 +5800,11 @@ const trialBests = () => stored("rfr-trials-2") || {};
 const gapText = (m) => (m >= 1000 ? distText(m) : settings.units === "mph" ? Math.round(m * 1.0936) + " yd" : Math.round(m) + " m");
 function startTrial(len) {
   if (!state.running) { trialNext = len; return play(); }
-  startTraffic();
-  if (settings.route !== "all") { settings.route = "all"; saveSettings(); setRoute("all"); }
-  race.stop(); mend();
+  if (settings.route !== "all") { settings.route = "all"; saveSettings(); }
+  layRoad("all", 0, () => trialFrom(len), settings.trialRival !== "off" ? race.needs(5) : 0);
+}
+function trialFrom(len) {
+  startTraffic(); race.stop(); mend();
   trial = { len, go: 0, splits: [], best: trialBests()[len] };
   repairAll(); state.dist = 0; state.time = 0; goTo(0); trial.go = 3.4; trial.shown = 0;
   trial.rival = settings.trialRival !== "off" ? race.duel(settings.trialRival, 0) : null;
@@ -5847,11 +5873,14 @@ function pastBy(z, m) { if (!way) return z - m; const want = way.along(z) + m; l
 const placeOf = (i) => (i < TEN ? { route: "all", z: landStart(i) } : { route: i === TEN + 12 ? "valley" : "india", z: BIOME_OFFSET - (PLACES[i - TEN].see[0] - 170) - (i === TEN + 12 ? 0 : (i - TEN) * BIOME_LEN) });
 const everyPlace = () => BIOMES.map((b, i) => [i, b.name]);
 /** Onto other roads, then on with then(). */
-function ontoRoute(v, then) { whenHere(v, () => { if (MAPS[v] && settings.mode === "journey") { settings.mode = "free"; if (state.running) applyMode(); } if (settings.route !== v) { settings.route = v; saveSettings(); setRoute(v); } then?.(); }); }
+function ontoRoute(v, then, z = 0) { whenHere(v, () => { if (MAPS[v] && settings.mode === "journey") { settings.mode = "free"; if (state.running) applyMode(); } if (settings.route === v) return then?.(); settings.route = v; saveSettings(); if (state.running) layRoad(v, z, () => { goTo(z); then?.(); }); else { takeRoute(v); then?.(); } }); }
 let raceNext = null;
 function startRace(o) {
   if (!state.running) { raceNext = o; return play(); }
-  const { route, z: from } = placeOf(o.land); if (settings.route !== route || MAPS[route] && !lands.ready) { stopTrial(); race.stop(); party.route = route; return ontoRoute(route, () => startRace(o)); }
+  const { route, z: from } = placeOf(o.land); if (settings.route !== route || MAPS[route] && !lands.ready) { stopTrial(); race.stop(); party.route = route; return ontoRoute(route, () => startRace(o), from); }
+  layRoad(route, from, () => raceFrom(o, from), o.friends ? 0 : race.needs(o.rivals ?? settings.raceRivals));
+}
+function raceFrom(o, from) {
   stopTrial(); race.stop(); repairAll(); mend();
   for (const f of friends.values()) f.time = undefined;
   state.dist = 0; state.time = 0; goTo(from);
@@ -5880,7 +5909,7 @@ const heard = {
       if (state.running) dressFriend(f); menu.refresh(); showVoice(); return;
     }
     if (m.t === "sky") { if (m.time === "auto" && m.at >= 0) { hours.at = Number(m.at) % hours.all; readHours(); } party.sky = { time: m.time === "auto" || TIMES[m.time] ? m.time : "golden", weather: WEATHERS[m.weather] ? m.weather : "clear" }; if (party.route !== m.route) { party.route = m.route; if (state.running && !race.on()) followHost(); else if (MAPS[m.route]) fetchLands().catch(() => {}); } if (state.running) applyTime(); return; }
-    if (m.t === "map") { party.route = m.route; if (!state.running) return; race.stop(); ontoRoute(m.route, () => { party.near = false; goTo(m.z + 14); setPaused(false); flashWarn("The host chose " + BIOMES[biomeIndex(m.z)].name, 3000); }); return; }
+    if (m.t === "map") { party.route = m.route; if (!state.running) return; race.stop(); ontoRoute(m.route, () => { party.near = false; layRoad(m.route, m.z + 14, () => { goTo(m.z + 14); setPaused(false); flashWarn("The host chose " + BIOMES[biomeIndex(m.z)].name, 3000); }); }, m.z + 14); return; }
     if (m.t === "race") { if (state.running && m.grid.includes(party.net.id)) startRace({ len: m.len, land: m.land, friends: m.grid }); return; }      // someone still loading joins the next one
     if (!f) return;
     if (m.t === "at") { f.seen.push({ at: performance.now(), p: m.p }); if (f.seen.length > 12) f.seen.shift(); if (party.near && id === 0 && state.running && settings.route === (party.route || "all")) { party.near = false; goTo(m.p[2] + 14); } }
@@ -5896,7 +5925,7 @@ function followHost() { if (party.net.role !== "guest" || !party.route) return; 
 /** The host takes everyone to a map, for a free ride. */
 function togetherTo(i, at) {
   const p = placeOf(i), z = at ?? p.z; $("menuHelp").textContent = "Loading the map…";
-  ontoRoute(p.route, () => { stopTrial(); race.stop(); party.route = p.route; party.send({ t: "map", route: p.route, z }); state.dist = 0; state.time = 0; goTo(z); setPaused(false); });
+  ontoRoute(p.route, () => { stopTrial(); race.stop(); party.route = p.route; party.send({ t: "map", route: p.route, z }); layRoad(p.route, z, () => { state.dist = 0; state.time = 0; goTo(z); setPaused(false); }); }, z);
 }
 /** The part of joining that needs the road: at once, or as soon as it is built. */
 function enterParty() { if (party.net.role === "host") party.route = settings.route; else followHost(); stopTrial(); race.stop(); startTraffic(); applyTime(); for (const f of friends.values()) dressFriend(f); sayHi(); }
@@ -5992,6 +6021,13 @@ const inviteLink = () => location.origin + location.pathname + "?join=" + party.
 /* The picture behind the menus: the car stands in the open part of the screen, beside the panel; in the Garage the camera
    walks slowly round it, and dragging turns it. */
 const garage = { zoom: 1, yaw: 0.72, rise: 1.15, touched: 0, shift: 0, at: 0, spin: 0, ahead: false, mid: new THREE.Vector3() };
+const garageHall = () => (garage.hall ||= makeShowroom({ scene, mirror: wetRoad.u, keep: () => new Set([car, previews?.root, skyDome, mountains, clouds, reflect.cam]) }));
+/** During the drive, a little at a time: the cars' emblems and the Garage floor, so that the Garage opens without a pause. */
+async function readyGarage() {
+  for (const c of CARS) if (!c.user) { badgeURL(c.name); await breathe(); await breathe(); }      // (3 ms each)
+  for (const o of garageHall().parts) await programsInTurn(o, 2);
+  await readyPaint();
+}
 function menuCamera(t) {
   const dt = Math.min(0.1, (t - garage.at) / 1000 || 0), show = menu.showroom(); garage.at = t;
   const inside = ["hood", "cockpit", "bumper"].includes(state.cam), want = menu.isOpen() && (show || !inside) ? Math.min(0.3, menu.panelShare() && Math.max(show ? 0.24 : 0.22, menu.panelShare() / 2)) : 0;
@@ -6014,7 +6050,7 @@ function menuCamera(t) {
   { const out = across(camera.position.x, camera.position.z); openRail(Math.abs(out) > RAIL - 0.3 ? Math.sign(out) : 0); }
   const shown = wantCar < 0 || (!early && performance.now() - clicked < 1500);                                  // the last car stays until the next one is there to see
   if (car.visible !== shown) { seeCar(shown); inspect.fresh = 0; }
-  { const hall = garage.hall ||= makeShowroom({ scene, mirror: wetRoad.u, keep: () => new Set([car, previews?.root, skyDome, mountains, clouds, reflect.cam]) }); hall.place(true, car, wetRoad.show, scene.fog.color); }
+  { const hall = garageHall(); hall.place(true, car, wetRoad.show, scene.fog.color); }
   if (previews) {
     const p = previews; if (p.root.visible) { p.root.position.copy(car.position); p.root.quaternion.copy(car.quaternion); p.paint(state.color || CARS[chosenCar()].color || null, state.finish, car.userData.liveReflections || null); if (p.lastBorn !== p.born) { p.lastBorn = p.born; inspect.fresh = 0; } }
     if (p.photo) { const v = garage.mid.set(car.position.x, car.position.y + p.photo.height * 0.42, car.position.z); camera.updateMatrixWorld(); v.project(camera); p.place((v.x * 0.5 + 0.5) * W, (0.5 - v.y * 0.5) * H, H * p.photo.far / d); }
@@ -6052,7 +6088,7 @@ const menu = createMenu({
   isCarLocked: (m) => !!(state.running && journey?.isCarLocked(m)), isColorLocked: (h) => !!(state.running && journey?.isColorLocked(h)),
   events: { race, party, friends, trialTime, distText, startRace, openParty, inviteLink, cleanCode, cleanName, leaveParty, voice, myName, raceBest: (len, level) => (stored("rfr-races-2") || {})[len + "-" + level],
     everyPlace, togetherTo, raceTogether(len, land) { const grid = [0, ...[...friends.values()].filter((f) => f.ready).map((f) => f.id)].sort((a, b) => a - b); party.send({ t: "race", len, land, grid }); startRace({ len, land, friends: grid }); },
-    gotoFriend(id) { const f = friends.get(id); if (!f) return; race.stop(); goTo(f.z + 14); setPaused(false); }, endRace() { race.stop(); startTraffic(); setPaused(false); } },
+    gotoFriend(id) { const f = friends.get(id); if (!f) return; race.stop(); const z = f.z + 14; layRoad(settings.route, z, () => { goTo(z); setPaused(false); }); }, endRace() { race.stop(); startTraffic(); setPaused(false); } },
   leave() { if (race.now()?.over) { race.stop(); startTraffic(); }
     if (state.running) { setPaused(false); fullScreen.enter(); } else { menu.close(); playBtn.focus({ preventScroll: true }); } },
   onScreen() { if (state.running && car && !menu.showroom() && car.userData.shownFor === "garage") placeCamera(0, true); },
@@ -6063,22 +6099,21 @@ const menu = createMenu({
   atlas(tab) { setPaused(false); journey.open(tab); },
   photo() { setPaused(false); setPhoto(true); },
   onRoad() { goBack(); setPaused(false); },
-  restart() { if (trial) return startTrial(trial.len); if (race.on() && !race.now().friends) { const r = race.now(); return startRace({ len: r.len, land: r.land }); } race.stop(); state.dist = 0; state.time = 0; goTo(0); setPaused(false); },
+  restart() { if (trial) return startTrial(trial.len); if (race.on() && !race.now().friends) { const r = race.now(); return startRace({ len: r.len, land: r.land }); } race.stop(); layRoad(settings.route, 0, () => { state.dist = 0; state.time = 0; goTo(0); setPaused(false); }); },
   route() {
     const heights = []; for (let k = 0; k <= 200; k++) heights.push(tenY(-(k / 200) * BIOME_LEN * 10));
     const lap = BIOME_LEN * 10;
     return { heights, at: way ? 0 : mod(-state.z, lap) / lap, length: distText(lap), mark: (f) => distText(lap * f).replace(/ .*/, ""), tunnels: BIOMES.slice(0, TEN).map((b, i) => (i * BIOME_LEN + BIOME_LEN * 0.7 - BIOME_OFFSET) / lap), places: BIOMES.slice(0, TEN).map((b, i) => ({ name: b.name, f: -landStart(i) / lap, text: distText(-landStart(i)) })) };
   },
-  setRoute(v) { if (party.net.status === "on") return; settings.route = v; saveSettings(); stopTrial(); race.stop(); if (state.running) { setRoute(v); } },
+  setRoute(v) { if (party.net.status === "on") return; settings.route = v; saveSettings(); stopTrial(); race.stop(); if (state.running) layRoad(v, 0, () => goTo(0)); },
   maps() { fetchLands().catch(() => {}); return { on: way ? settings.route : "", here: way ? biomeIndex(state.z) : -1, length: distText(BIOME_LEN * 12), india: MAPS.india.map((i) => ({ i, name: BIOMES[i].name, tag: BIOMES[i].tag })), valley: MAPS.valley[0] }; },
   startAt, scenic: () => SCENIC.map(([land, d, name]) => ({ name, land: BIOMES[land].name, text: land < TEN ? distText(land * BIOME_LEN + d - BIOME_OFFSET) : land < TEN + 12 ? "India" : "The valley" })), startScenic: (i) => startAt(SCENIC[i][0], SCENIC[i][1]), savedPlace() { const p = stored("rfr-place"); return p && { text: distText(p.dist), place: "Saved in " + p.name + "." }; },
   savePlace() { localStorage.setItem("rfr-place", JSON.stringify({ z: state.z, route: settings.route, dist: state.dist, name: BIOMES[biomeIndex(state.z)].name })); },
   gotoSaved() {
     const p = stored("rfr-place"); if (!p) return; if (MAPS[p.route] && !lands.ready) return whenHere(p.route, () => this.gotoSaved());
-    stopTrial(); race.stop(); if (party.net.status === "on" && p.route !== settings.route) return flashWarn("That place is on another map", 2500); const other = settings.route !== p.route; settings.route = p.route; saveSettings();
+    stopTrial(); race.stop(); if (party.net.status === "on" && p.route !== settings.route) return flashWarn("That place is on another map", 2500); settings.route = p.route; saveSettings();
     if (!state.running) { resumeDrive = p; return play(); }
-    if (other) setRoute(p.route);
-    state.dist = p.dist; goTo(p.z); setPaused(false);
+    layRoad(p.route, p.z, () => { state.dist = p.dist; goTo(p.z); setPaused(false); });
   },
   startTrial, trialOn: () => !!trial, stopTrial() { stopTrial(); setPaused(false); }, trialBest(len) { const b = trialBests()[len]; return b && { text: trialTime(b.time), car: b.car }; },
 });
@@ -6093,17 +6128,39 @@ $("photoExit").addEventListener("click", () => setPhoto(false));
 function setRoute(v) {
   takeRoute(v);
   if (!state.running) return;
+  clearRoad();
+  resetToRoad(0); state.biome = -1;
+  updateChunks(); startTraffic();
+  placeCar(0); placeCamera(0, true);
+  scene.fog.density = 0.0007 * mistAt(state.z);
+}
+/** Another road, or another place on it: laid in small pieces while the menu goes on, only where the drive will begin; then on with then(). */
+let laying = null;
+function layRoad(v, z, then, cars = 0) {      // cars: how many others must be ready to start
+  if (laying) { laying.then(() => layRoad(v, z, then, cars)); return; }
+  const c = Math.floor(-z / CHUNK), want = [c, c + 1, c + 2, c - 1, c + 3, c + 4, c + 5, c + 6];
+  if (tookRoute === v && want.every((i) => chunks.has(i)) && traffic.length >= cars) return then();
+  plan = null;
+  laying = (async () => {
+    if (tookRoute !== v) { takeRoute(v); clearRoad(); }
+    if (PACKED) loadLand(z).catch(() => {});
+    resetToRoad(z); state.biome = -1; let n = 0; const others = traffic.length < cars ? needCars(cars).catch((e) => console.warn("The other cars:", e)) : null;      // side by side with the road
+    for (const i of want) { $("menuHelp").textContent = `Laying the road… ${Math.round(100 * n++ / want.length)}%`; while (!chunks.has(i)) { makeOn(i, 22); await breathe(); } }
+    if (traffic.length < cars) $("menuHelp").textContent = "Getting the other cars ready…";
+    for (const o of showing) o.visible = true; showing.length = 0;
+    placeCar(0); placeCamera(0, true); updateCrowd(); await calmly(sceneSteps(), 14); const made = Promise.all(programs); await readyPictures(breathe, 1500); await Promise.race([made, new Promise((r) => setTimeout(r, 4000))]); programs.length = 0; await others;      // so that the first picture there doesn't have to wait for them
+    scene.fog.density = 0.0007 * mistAt(z); $("menuHelp").textContent = "";
+  })().catch((e) => console.warn("The road:", e)).finally(() => { laying = null; });
+  laying.then(then);
+}
+function clearRoad() {
   const shared = SHARED();
   for (const [, g] of chunks) {
     scene.remove(g);
     journey?.forgetChunk(g);
     g.traverse((o) => { if (o.geometry && !shared.has(o.geometry) && !o.userData.keep) o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); o.userData.loose?.(); if (o.material?.userData?.chunkOwned) o.material.dispose(); });
   }
-  chunks.clear();
-  resetToRoad(0); state.biome = -1;
-  updateChunks(); startTraffic();
-  placeCar(0); placeCamera(0, true);
-  scene.fog.density = 0.0007 * mistAt(state.z);
+  chunks.clear(); making = null; showing.length = 0;
 }
 
 /** A phone's own back button or gesture closes an open menu instead of leaving the game: opening one adds a step for it to undo. */
@@ -6462,6 +6519,7 @@ function ripplesNow(dt) {
 let pausedFrames = 0;
 let drawn = 0;
 function frame(t) {
+  if (laying) { last = t; requestAnimationFrame(frame); return; }      // between two roads: the last picture stays, the menu goes on
   if (settings.fpsLimit && !state.paused && t - drawn < 1000 / settings.fpsLimit - 3) { requestAnimationFrame(frame); return; }
   drawn = t;
   const turning = menuCamera(t);
@@ -6545,6 +6603,11 @@ async function programsInTurn(what, rank) {
     if (performance.now() - t > 5) { await breathe(); t = performance.now(); }
   }
 }
+/** Everything in the scene, asked for one surface at a time, for the graphics chip to make side by side. */
+function* sceneSteps() {
+  const seen = new Set(), all = []; scene.traverseVisible((o) => { if (o.isMesh || o.isSprite || o.isPoints) for (const m of [].concat(o.material)) { const k = m.uuid + !!o.isInstancedMesh + !!o.instanceColor + !!o.isSkinnedMesh + o.receiveShadow; if (!seen.has(k)) { seen.add(k); all.push([o, m]); } } });
+  for (const [o, m] of all) { let one = o; if (!o.isInstancedMesh && !o.isSkinnedMesh && !o.isPoints && (Array.isArray(o.material) || o.children.length)) { one = new o.constructor(o.geometry || m, m); one.receiveShadow = o.receiveShadow; one.castShadow = o.castShadow; if (o.isSprite) one.material = m; } readyPrograms(one); yield; }
+}
 /** The programs for one kind of scenery, asked for before it is put anywhere, so nothing stops for them during the drive. */
 function warm(kind, list) {
   if (!composer) return;
@@ -6556,11 +6619,11 @@ function warm(kind, list) {
   return state.running && perf.between ? programsInTurn(g, 1) : readyPrograms(g);
 }
 /** Hands the pictures to the graphics chip a few at a time. */
-async function readyPictures(onShare) {
+async function readyPictures(onShare, most = 1e9) {      // most: how long it may take (ms); what is left goes over when it is first seen
   const all = new Set();
   scene.traverseVisible((o) => { if (o.isMesh) for (const m of [].concat(o.material)) for (const k of ["map", "normalMap", "roughnessMap", "metalnessMap", "aoMap", "emissiveMap", "clearcoatNormalMap"]) if (m?.[k]?.isTexture && !m[k].isRenderTargetTexture && m[k].image) all.add(m[k]); });
-  let n = 0, t = performance.now();
-  for (const x of all) { renderer.initTexture(x); n++; if (performance.now() - t > 120) { await onShare(n / all.size); t = performance.now(); } }
+  let n = 0, t = performance.now(); const end = t + most;
+  for (const x of all) { if (performance.now() > end) return; renderer.initTexture(x); n++; if (performance.now() - t > (most < 1e9 ? 25 : 120)) { await onShare(n / all.size); t = performance.now(); } }
 }
 /** Builds the world, a step at a time, so the loading screen keeps moving. step(share done) shows how far it is. Each part waits only
     for the files it needs itself (need), so most of it is done while the others are still on their way. */
@@ -6645,7 +6708,7 @@ async function begin(step) {
   $("hud").hidden = false;
   state.running = true;
   initTraffic.next = performance.now() + (perf.between ? 2500 : 0);      // the first moments belong to the drive alone
-  takeTurns(() => perf.between && state.running && !state.paused && !menu.showroom());
+  takeTurns(() => perf.between && state.running, () => menu.showroom());
   setTimeout(lookAhead, LOW_MEM ? 8000 : 3000);
   state.paused = false;
   requestAnimationFrame((t) => {
@@ -6659,7 +6722,7 @@ async function begin(step) {
 }
 
 // Testing aid: open the page with #debug to reach the game state from the browser console.
-if (location.hash === "#debug") window.__rfr = { heard, checkCollisions, lakes: () => lakes, togetherTo, landName: (z) => BIOMES[biomeIndex(z)].name, lakeWhy: (z) => ({ tunnel: tunnelAt(z, 74), cov: way.covered(z, 84), ford: way.ford(z), span: way.onSpan(z, 130), rough: way.rough(z), bend: way.bends(z), wide: wide(z), canal: way.canalWithin(z, -1, LAKE_HALF + 16), hilly: way.hilly(z), lakeL: P(z, 'lakeL'), kept: way.kept(z) }), lakeGround, fetchGreen, traffic, sendOncoming, fordSpeed, startAt, fallOf, goTo, settings, across, ground, landAt, roadY, roadX, wx, critters, RAIL, get chunks() { return chunks; }, get way() { return way; }, get lay() { return lay; }, CARS, setCamera, state, hours, applyTime, readHours, mixLight, get nowT() { return nowT; }, physics, keys, updateCrowd, updateReflections, updateChunks, updateTraffic, look, songs, harm, pace, damagePlayer, mend, settleWeather, updateWeather, packPreview, garage, get previews() { return previews; },  get rainFx() { return rainFx; }, get clouds() { return clouds; }, critters, updateCritters, landAt, roadX, roadY, RAIL, get journey() { return journey; }, get car() { return car; }, get composer() { return composer; }, get wild() { return wild; }, packs, BIOMES, renderer, menu, inspect, garage, wetRoad, get railOpen() { return railOpen; }, chooseCar, setCarColor, setCarFinish, startTrial, race, party, friends, startRace, setPhoto, perf, togglePart, updateParts, updateCritters, across, tunnelAt, checkRails, wreckTraffic, resetToRoad, updateChunks, physics, updateTraffic, checkCollisions, repairAll, wreckPlayer, foxes, critters, roadX, roadY, roadYaw, LANE, CARS, wx, WEATHERS, setRoute, setCar, settings, applyTime, applyQuality, mirror, drawCluster, box, lamps, updateHud, updateLamps, signal, fx, updateTyreEffects, physics, keys, state, pieces, resetToRoad, placeCar, placeCamera, updateChunks, updateTraffic, biomeIndex, traffic, chunks,
+if (location.hash === "#debug") window.__rfr = { heard, checkCollisions, lakes: () => lakes, togetherTo, landName: (z) => BIOMES[biomeIndex(z)].name, lakeWhy: (z) => ({ tunnel: tunnelAt(z, 74), cov: way.covered(z, 84), ford: way.ford(z), span: way.onSpan(z, 130), rough: way.rough(z), bend: way.bends(z), wide: wide(z), canal: way.canalWithin(z, -1, LAKE_HALF + 16), hilly: way.hilly(z), lakeL: P(z, 'lakeL'), kept: way.kept(z) }), lakeGround, fetchGreen, traffic, sendOncoming, fordSpeed, startAt, fallOf, goTo, settings, across, ground, landAt, roadY, roadX, wx, critters, RAIL, get chunks() { return chunks; }, get laying() { return laying; }, get way() { return way; }, get lay() { return lay; }, CARS, setCamera, state, hours, applyTime, readHours, mixLight, get nowT() { return nowT; }, physics, keys, updateCrowd, updateReflections, updateChunks, updateTraffic, look, songs, harm, pace, damagePlayer, mend, settleWeather, updateWeather, packPreview, garage, get previews() { return previews; },  get rainFx() { return rainFx; }, get clouds() { return clouds; }, critters, updateCritters, landAt, roadX, roadY, RAIL, get journey() { return journey; }, get car() { return car; }, get composer() { return composer; }, get wild() { return wild; }, packs, BIOMES, renderer, menu, inspect, garage, wetRoad, get railOpen() { return railOpen; }, chooseCar, setCarColor, setCarFinish, startTrial, race, party, friends, startRace, setPhoto, perf, togglePart, updateParts, updateCritters, across, tunnelAt, checkRails, wreckTraffic, resetToRoad, updateChunks, physics, updateTraffic, checkCollisions, repairAll, wreckPlayer, foxes, critters, roadX, roadY, roadYaw, LANE, CARS, wx, WEATHERS, setRoute, setCar, settings, applyTime, applyQuality, mirror, drawCluster, box, lamps, updateHud, updateLamps, signal, fx, updateTyreEffects, physics, keys, state, pieces, resetToRoad, placeCar, placeCamera, updateChunks, updateTraffic, biomeIndex, traffic, chunks,
   get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; } };
 
 applyHud();

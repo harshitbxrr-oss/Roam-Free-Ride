@@ -30,7 +30,7 @@ export function makeShowroom({ scene, mirror, keep }) {
   const glow = new THREE.Group(), soft = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 2.65, 2.75), side: THREE.DoubleSide, fog: false, toneMapped: false });
   for (const x of [-3.4, 3.4]) { const strip = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 11), soft); strip.position.set(x, 4.6, 0); strip.lookAt(0, 0, 0); strip.rotation.set(Math.PI / 2, x > 0 ? 0.62 : -0.62, 0); glow.add(strip); }
   glow.visible = false; scene.add(glow);
-  const away = [], all = { floor, on: false };
+  const away = [], all = { floor, on: false, parts: [floor, veil, glow] };
   const before = scene.onBeforeRender, after = scene.onAfterRender;
   scene.onBeforeRender = function (r, s, cam, ...x) {
     before.call(this, r, s, cam, ...x); if (!all.on) return;

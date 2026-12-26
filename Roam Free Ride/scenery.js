@@ -137,6 +137,35 @@ export async function readModel(id, { big, small, aniso, glow }) {
   let k = 0;
   return head.pieces.map((list) => ({ first, parts: list.map((p) => ({ shapes: parts[k].list, geo: parts[k++].list[0][0], mat: mats[p.m], whole: !first || !!p.whole, cell: p.cell })) }));
 }
+const nextPicture = () => new Promise((go) => { const t = setTimeout(go, 120); requestAnimationFrame(() => setTimeout(() => { clearTimeout(t); go(); }, 0)); });
+/** Hands a picture to the graphics chip. A large one (4096 dots across take a whole second in one go) goes over in strips, a few milliseconds of
+    them between two frames; it ends up there dot for dot the same. Only for a picture that nothing on the screen is using yet. */
+export async function handOver(renderer, t) {
+  const im = t.image, P = renderer.properties, gl = renderer.getContext();
+  if (!(im instanceof ImageBitmap) || im.width * im.height < 1.5e6 || t.flipY || t.format !== THREE.RGBAFormat || t.type !== THREE.UnsignedByteType || t.mipmaps.length || P.get(t.source).__version !== undefined) { renderer.initTexture(t); return; }
+  const told = t.onUpdate; t.onUpdate = null; t.source.dataReady = false;
+  try { renderer.initTexture(t); } finally { t.source.dataReady = true; t.onUpdate = told; }      // makes room for it, still empty
+  const own = P.get(t).__webglTexture; let y = 0, rows = 32;
+  while (y < im.height) {
+    const began = performance.now();
+    renderer.state.bindTexture(gl.TEXTURE_2D, own);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, t.premultiplyAlpha); gl.pixelStorei(gl.UNPACK_ALIGNMENT, t.unpackAlignment); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+    do {
+      const h = Math.min(rows, im.height - y), at = performance.now(); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, y);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y, im.width, h, gl.RGBA, gl.UNSIGNED_BYTE, im); y += h;
+      const took = performance.now() - at; rows = took > 120 ? im.height : Math.max(16, Math.min(256, Math.round(rows * 8 / Math.max(2, took))));      // (where a strip costs as much as the whole, the rest goes at once)
+    } while (y < im.height && performance.now() - began < 8);
+    gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+    if (y < im.height) await nextPicture();
+  }
+  renderer.state.bindTexture(gl.TEXTURE_2D, own); if (t.generateMipmaps) gl.generateMipmap(gl.TEXTURE_2D);
+  told?.(t);
+}
+/** Puts a sharper picture in place of the one that is on show: it is handed over first, then the two change places. */
+async function changePicture(renderer, t, im) {
+  const n = t.clone(), was = t.image; n.source = new THREE.Source(im); n.needsUpdate = true;
+  await handOver(renderer, n); t.dispose(); t.source = n.source; t.version++; renderer.initTexture(t); n.dispose(); was.close?.();
+}
 /** A ground, road or wall picture. */
 export function readTexture(name, max) {
   const t = new THREE.Texture(null);                       // usable at once; its picture follows
@@ -144,7 +173,7 @@ export function readTexture(name, max) {
   const read = async (file) => bitmap(await (await get(file, true)).arrayBuffer(), max, true, 1);
   t.userData.ready = (async () => {
     const first = (await inTwoGoes()).has(name); t.image = await read(name + (first ? "-first.webp" : ".webp")); t.needsUpdate = true;
-    if (first && max > t.image.width) fuller.push(async () => { const im = await read(name + ".webp"), was = t.image; t.dispose(); t.image = im; t.needsUpdate = true; was.close?.(); });
+    if (first && max > t.image.width) fuller.push(async (renderer) => changePicture(renderer, t, await read(name + ".webp")));
   })();
   return t;
 }

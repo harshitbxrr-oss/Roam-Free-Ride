@@ -90,7 +90,7 @@ import { CAR as WXCAR, LAND as WXLAND, makeScreen, sheltered, weatherCar } from 
 import { flowTunnels, tunnelLook, TUNNEL_NAMES } from "./tunnels.js";
 import { bodyOf, drive, enginePush, fall, hitCar, hitWall, noseOf, paceOf, roadLoad, setVelocity, springs, tumble, velocityOf, roadGrain } from "./physics.js";
 import { inTurn, takeTurns } from "./turns.js";
-import { again, canUnpack, pause, askFor, fuller, readModel, readFine, readTexture, readSky, readCards, cardMaterials, forest, Crowd } from "./scenery.js";
+import { again, handOver, canUnpack, pause, askFor, fuller, readModel, readFine, readTexture, readSky, readCards, cardMaterials, forest, Crowd } from "./scenery.js";
 import { thin, thinSteps } from "./shapes.js";
 
 // The sun's glint on polished metal or water can be brighter than the picture format holds; the glow would then spread a black square
@@ -527,7 +527,7 @@ function loadKind(kind) {
 /** Its pictures go to the graphics chip one by one before it is put anywhere, not all in the first picture that shows it. */
 async function picturesInTurn(list) {
   const pics = new Set(); for (const p of list) for (const { mat } of p.parts) for (const v of Object.values(mat)) if (v?.isTexture && v.image && !v.isRenderTargetTexture) pics.add(v);
-  if (perf.between) await inTurn(1, async () => { let t = performance.now(); for (const x of pics) { renderer.initTexture(x); if (performance.now() - t > 5) { await breathe(); t = performance.now(); } } });
+  if (perf.between) await inTurn(1, async () => { let t = performance.now(); for (const x of pics) { await handOver(renderer, x); if (performance.now() - t > 5) { await breathe(); t = performance.now(); } } });
 }
 /** The landscapes from just behind z to `ahead` metres in front of it, nearest first. */
 function landsNear(z, ahead) { const out = new Set(); for (let d = -150; d <= ahead; d += 100) for (const [b] of biomeMix(z - d)) out.add(b); return [...out]; }
@@ -5396,7 +5396,7 @@ function initReflections() {
 }
 const reflectionsOff = () => !inspect.on && (settings.quality === "low" || settings.quality === "verylow" || LOW_MEM);
 /** Live reflections on the car, or (when they're off) the sky photo every other surface reflects — never an empty picture. */
-function useReflections(g, live = !reflectionsOff() && reflect.rt.done ? reflect.rt.texture : null) {
+function useReflections(g, live = reflectionsOff() ? null : reflect.rt.done ? reflect.rt.texture : reflect.last || null) {
   g.userData.liveReflections = live;
   g.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) if (m.isMeshStandardMaterial && !o.userData.lamp) { m.envMap = live; m.needsUpdate = true; } });
 }
@@ -5418,7 +5418,8 @@ async function paintSteps() {
 }
 function updateReflections() {
   const now = performance.now();
-  const live = reflectionsOff() ? null : reflect.rt.done ? reflect.rt.texture : (reflect.rt === reflect.small ? reflect.big : reflect.small)?.done ? (reflect.rt === reflect.small ? reflect.big : reflect.small).texture : null;             // until all six pictures are drawn once, the paint mirrors the last ones
+  const live = reflectionsOff() ? null : reflect.rt.done ? reflect.rt.texture : (reflect.rt === reflect.small ? reflect.big : reflect.small)?.done ? (reflect.rt === reflect.small ? reflect.big : reflect.small).texture : reflect.last || null;             // until all six pictures are drawn once, the paint mirrors the last ones
+  if (live) reflect.last = live;                                    // (stays on the paint until the next one is whole)
   if (car.userData.liveReflections !== live) { useReflections(car, live); reflect.next = 0; }   // resolution changed in the menu
   if (reflectionsOff()) return;
   if (reflect.face >= 6) {                                          // a new round of six pictures, from where the car is now
@@ -5476,7 +5477,7 @@ async function readyCar(g, still) {
     try { renderer.render(bench, camera); } finally { s.setDrawRange(start, count); renderer.setRenderTarget(now); }
     if (performance.now() - t > 12) { await breathe(); t = performance.now(); }
   }
-  for (const p of pics) { if (!still()) return; renderer.initTexture(p); if (performance.now() - t > 12) { await breathe(); t = performance.now(); } }
+  for (const p of pics) { if (!still()) return; await handOver(renderer, p); if (performance.now() - t > 12) { await breathe(); t = performance.now(); } }
 }
 function dropCar(g) { const seen = new Set(); for (const m of g.userData.mirrors || []) m.rt.dispose(); g.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); [].concat(o.material).forEach((x) => seen.add(x)); } }); freeTemplate(g.userData.spec.model, seen); }
 /* Building the full car takes the game a moment. That waits until you have settled on one: no click, key or movement over the list for a while. */
@@ -6148,7 +6149,7 @@ function layRoad(v, z, then, cars = 0) {      // cars: how many others must be r
     for (const i of want) { $("menuHelp").textContent = `Laying the road… ${Math.round(100 * n++ / want.length)}%`; while (!chunks.has(i)) { makeOn(i, 22); await breathe(); } }
     if (traffic.length < cars) $("menuHelp").textContent = "Getting the other cars ready…";
     for (const o of showing) o.visible = true; showing.length = 0;
-    placeCar(0); placeCamera(0, true); updateCrowd(); await calmly(sceneSteps(), 14); const made = Promise.all(programs); await readyPictures(breathe, 1500); await Promise.race([made, new Promise((r) => setTimeout(r, 4000))]); programs.length = 0; await others;      // so that the first picture there doesn't have to wait for them
+    placeCar(0); placeCamera(0, true); updateCrowd(); await readyPictures(breathe, 1500); await calmly(sceneSteps(), 14); const made = Promise.all(programs); await Promise.race([made, new Promise((r) => setTimeout(r, 4000))]); programs.length = 0; await others;      // so that the first picture there doesn't have to wait for them. (The pictures first: behind hundreds of programs each of them would stand waiting)
     scene.fog.density = 0.0007 * mistAt(z); $("menuHelp").textContent = "";
   })().catch((e) => console.warn("The road:", e)).finally(() => { laying = null; });
   laying.then(then);
@@ -6623,7 +6624,7 @@ async function readyPictures(onShare, most = 1e9) {      // most: how long it ma
   const all = new Set();
   scene.traverseVisible((o) => { if (o.isMesh) for (const m of [].concat(o.material)) for (const k of ["map", "normalMap", "roughnessMap", "metalnessMap", "aoMap", "emissiveMap", "clearcoatNormalMap"]) if (m?.[k]?.isTexture && !m[k].isRenderTargetTexture && m[k].image) all.add(m[k]); });
   let n = 0, t = performance.now(); const end = t + most;
-  for (const x of all) { if (performance.now() > end) return; renderer.initTexture(x); n++; if (performance.now() - t > (most < 1e9 ? 25 : 120)) { await onShare(n / all.size); t = performance.now(); } }
+  for (const x of all) { if (performance.now() > end) return; if (most < 1e9) await handOver(renderer, x); else renderer.initTexture(x); n++; if (performance.now() - t > (most < 1e9 ? 25 : 120)) { await onShare(n / all.size); t = performance.now(); } }
 }
 /** Builds the world, a step at a time, so the loading screen keeps moving. step(share done) shows how far it is. Each part waits only
     for the files it needs itself (need), so most of it is done while the others are still on their way. */

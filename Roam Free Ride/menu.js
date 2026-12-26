@@ -39,6 +39,7 @@ const TABS = [
   ["video", "Video", [
     { key: "quality", label: "Graphics", options: [["verylow", "Very low"], ["low", "Low"], ["medium", "Medium"], ["high", "High"], ["ultra", "Ultra"]], help: "Higher settings draw a sharper picture. Choose a lower one if the drive isn't smooth." },
     { key: "autoRes", label: "Adaptive resolution", options: onOff, help: "Draws a slightly smaller picture for a moment when the device can't keep up." },
+    { key: "between", label: "Smooth motion", options: onOff, help: "When the device can't draw every picture in full, it works out the ones in between from the last full one, so the drive runs smoothly." },
     { key: "fpsLimit", label: "Frame limit", options: [[0, "No limit"], [60, "60 FPS"], [30, "30 FPS"]], help: "30 FPS keeps laptops and phones cooler and saves the battery." },
     { key: "motionBlur", label: "Motion blur", options: onOff, help: "The edges of the picture streak at speed." },
     { key: "showFps", label: "Show FPS", options: onOff, help: "Shows how many pictures are drawn each second." },
@@ -57,7 +58,7 @@ const TABS = [
     { key: "mode", label: "Ride", options: [["free", "Free Ride"], ["journey", "Journey"]], help: "Free Ride has no goals. Journey adds the lost atlas: places to find, Miles to earn and cars to unlock." },
   ]],
   ["view", "View", [
-    { key: "cam", label: "Camera", options: [["chase", "Chase"], ["far", "Far chase"], ["hood", "Bonnet"], ["bumper", "Bumper"], ["cockpit", "Driver's seat"], ["cinema", "Cinematic"], ["orbit", "Free orbit"]], help: "C changes the camera while you drive." },
+    { key: "cam", label: "Camera", options: [["chase", "Chase"], ["far", "Far chase"], ["hood", "Bonnet"], ["bumper", "Bumper"], ["cockpit", "Driver's seat"], ["cinema", "Cinematic"], ["orbit", "Free orbit"], ["drone", "Drone shot"], ["top", "Top view"]], help: "C changes the camera while you drive." },
     { key: "crashCam", label: "Crash camera", options: onOff, help: "After a crash the camera circles the wreck until you repair it or choose another camera." },
     { key: "gloves", label: "Driver's gloves", options: [["black", "Black"], ["tan", "Tan"], ["red", "Red"], ["off", "Off"]], help: "Your hands on the steering wheel, seen from the driver's seat." },
     { key: "time", label: "Lighting", options: [["auto", "Automatic"], ["day", "Daylight"], ["golden", "Golden hour"], ["sunset", "Red sunset"], ["dusk", "Dusk"], ["blue", "Blue hour"], ["late", "Late dusk"], ["night", "Night"]], help: "The time of day. Automatic: day, golden hour, sunset, blue hour and night follow one another by themselves." },
@@ -90,7 +91,7 @@ const TABS = [
 ];
 
 const KEYS = {
-  keys: [["W ↑", "Accelerate"], ["S ↓", "Brake, then reverse"], ["A D", "Steer"], ["Space", "Handbrake"], ["C", "Next camera"], ["1–7", "Choose a camera"], ["Drag", "Look around"],
+  keys: [["W ↑", "Accelerate"], ["S ↓", "Brake, then reverse"], ["A D", "Steer"], ["Space", "Handbrake"], ["C", "Next camera"], ["1–9", "Choose a camera"], ["Drag", "Look around"],
     ["Q E B", "Look left, right, back"], ["O", "Photo mode"], ["T", "Automatic or manual gears"], ["X Z", "Shift up, shift down"], ["L", "Headlights: low, high, off"], [", .", "Indicate left, right"], ["/", "Hazard lights"],
     ["U I V", "Doors, bonnet, boot (when stopped)"], ["Y", "Wipers"], ["G", "Horn"], ["R", "Back on the road"], ["K", "Repair the car"], ["J", "Open the Atlas (Journey)"], ["M", "Game sound on or off"], ["8 9", "Private drive: microphone, friends' voices"], ["N", "Music on or off"], ["[ ]", "Your songs: the one before, the next one"],
     ["H", "Hide everything but the road"], ["P", "Camera effects"], ["F", "Turn an added car round"], ["Esc", "Pause"]],
@@ -237,7 +238,7 @@ export function createMenu(api) {
       };
     },
     race() {
-      const best = api.events.raceBest(settings.raceLen, settings.raceLevel), lands = api.route().places.map((p, i) => [i, p.name]);
+      const best = api.events.raceBest(settings.raceLen, settings.raceLevel), lands = api.events.everyPlace();
       defs = [
         { key: "raceLen", label: "Distance", options: LENGTHS, help: "Five kilometres takes about two minutes." },
         { key: "raceLand", label: "Start in", options: lands, help: "The landscape where the grid is. The road runs on into the next ones." },
@@ -269,14 +270,16 @@ export function createMenu(api) {
       if (n.status === "wait") return { title: "Private drive", slant: true, keys: [["Esc", "Back"]], html: `<p class="m-text" role="status">${n.role === "host" ? "Opening your private drive…" : `Joining ${esc(n.code)}…`}</p>` + goRow({ act: "leaveParty", icon: "close", label: "Cancel" }) };
       if (n.status === "on") {
         const host = n.role === "host", km = (f) => (f.seen.length ? Math.abs(state.z - f.z) : null);
-        defs = [{ key: "raceLen", label: "Race distance", options: LENGTHS, help: "The race starts in the landscape you are in now." }];
+        const places = E.everyPlace();
+        defs = [{ key: "partyLand", label: "Map", options: places, help: "Any map in the game, for a free ride or a race. Everyone goes there with you." }, { key: "raceLen", label: "Race distance", options: LENGTHS, help: "The race starts on the map chosen above." }];
         return {
           title: "Private drive", slant: true, keys: [["↑ ↓", "Move"], ["Enter", "Select"], ["Esc", "Back"]],
           html: `<p class="p-code"><small>Code</small><b>${esc(n.code)}</b><button type="button" class="p-copy" data-act="invite">${navigator.share && matchMedia("(pointer: coarse)").matches ? "Share link" : "Copy link"}</button></p>` +
             `<ol class="e-list"><li class="you"><span class="m-label">${esc(E.myName())}</span><span class="e-car">${esc(CARS[api.chosen()]?.name || "")}</span><span class="m-value">${host ? "Host" : "You"}</span></li>${[...E.friends.values()].map((f) => `<li><span class="m-label">${esc(f.name)}</span><span class="e-car">${esc(f.carName || "")}</span><span class="m-value">${f.ready ? (f.id === 0 ? "Host" : "") : "Loading"}</span></li>`).join("")}</ol>` +
             (E.friends.size ? "" : `<p class="m-text">${host ? "Send the link or the code to up to three friends. They appear on your road as they join." : "Waiting for the others…"}</p>`) +
             goRow({ act: "mic", icon: "mic", label: "Microphone", value: E.voice.asking ? "Asking…" : E.voice.mic ? "On" : "Off", help: E.voice.why || "Talk while you drive. Key 8 does the same on the road." }) + goRow({ act: "voices", icon: "voices", label: "Friends' voices", value: E.voice.speaker ? "On" : "Off", help: "Key 9 does the same on the road." }) +
-            (host && E.friends.size ? defs.map(settingRow).join("") + goRow({ act: "together", icon: "flag", label: "Start a race together", help: "Everyone is moved to the grid at the same moment." }) : "") +
+            (host ? settingRow(defs[0]) + goRow({ act: "partyGo", icon: "road", label: "Free ride on this map", value: places[settings.partyLand]?.[1], help: "Everyone drives there with you." }) : `<p class="m-text">The host chooses the map.</p>`) +
+            (host && E.friends.size ? settingRow(defs[1]) + goRow({ act: "together", icon: "flag", label: "Start a race together", help: "Everyone is moved to the grid at the same moment." }) : "") +
             [...E.friends.values()].map((f) => goRow({ act: "gotoFriend", arg: f.id, icon: "pin", label: `Drive to ${f.name}`, value: km(f) == null ? "" : E.distText(km(f)) })).join("") + name +
             goRow({ act: "leaveParty", icon: "close", label: host ? "End the private drive" : "Leave the private drive", help: host ? "Your friends go on alone." : "" }),
         };
@@ -393,7 +396,7 @@ export function createMenu(api) {
     resume: () => api.leave(), back: () => back(), ride: (m) => { api.set("mode", m); if (api.events.race.on()) api.events.endRace(); else if (api.trialOn()) api.stopTrial(); else api.leave(); }, lastDrive: () => api.lastDrive().go(), go: (a) => go(a), atlas: () => api.atlas(), photo: () => api.photo(), onRoad: () => api.onRoad(), restart: () => api.restart(), stopTrial: () => api.stopTrial(),
     savePlace: () => { api.savePlace(); refresh(); help.textContent = "Saved. Find it as Saved drive in the menu."; }, gotoSaved: () => api.gotoSaved(),
     oneLand: () => { api.setRoute(settings.route === "all" ? String(api.landHere()) : "all"); refresh(); }, land: (i) => api.startAt(Number(i)), scenicStart: (i) => api.startScenic(Number(i)), trial: () => api.startTrial(trialLen),
-    race: () => api.events.startRace({ len: settings.raceLen, land: settings.raceLand }), endRace: () => api.events.endRace(), together: () => api.events.raceTogether(settings.raceLen, api.landHere()),
+    race: () => api.events.startRace({ len: settings.raceLen, land: settings.raceLand }), endRace: () => api.events.endRace(), together: () => api.events.raceTogether(settings.raceLen, settings.partyLand), partyGo: () => api.events.togetherTo(settings.partyLand),
     mic: () => api.events.voice.setMic(!api.events.voice.mic), voices: () => api.events.voice.setSpeaker(!api.events.voice.speaker), host: () => api.events.openParty(), leaveParty: () => { api.events.leaveParty(); joinCode = ""; draw(true); }, gotoFriend: (id) => api.events.gotoFriend(Number(id)),
     music: () => music(), songAdd: () => api.songs.choose(), song: (id) => api.songs.press(Number(id)), songOut: (id) => api.songs.remove(Number(id)), songToggle: () => api.songs.toggle(), songNext: () => api.songs.next(), songPrev: () => api.songs.before(),
     invite: async () => {

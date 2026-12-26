@@ -202,14 +202,14 @@
   // Loading screen: pictures from the game, every landscape and every car, fading one into the next, with tips.
   // The pictures are large, so only the next one is ever fetched and only two are kept: the game's own files come first.
   (() => {
-    const lands = ["Pine Forest", "Lakeside", "Hill Village", "Coast Road", "Desert Canyon", "Snowy Pass", "Autumn Woods", "Highland Moor", "Savanna", "Island Causeway"];
+    const lands = ["Pine Forest", "Lakeside", "Hill Village", "Coast Road", "Desert Canyon", "Snowy Pass", "Autumn Woods", "Highland Moor", "Savanna", "Island Causeway", "Journey through India", "Valley of Flowers"];
     const tips = ["Press C to change camera — try the driver's seat or the cinematic view.", "Esc opens the menu: pick a landscape, the weather and the time of day.",
       "Wet roads have less grip — brake earlier in the rain.", "Press O for photo mode, then Enter to save a picture.",
       "T switches to manual gears: X shifts up, Z down.", "Drive slowly past a fox and watch it run.", "Waterfalls hide in the forests, the mountains and by the lake."];
     const mix = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
     // The pictures are 3840 x 2160; a screen too small to show that gets the same picture at 1920 x 1080, which arrives sooner.
     const DIR = Math.max(screen.width, screen.height) * (window.devicePixelRatio || 1) > 1920 && !matchMedia("(pointer: coarse)").matches ? "slides/" : "slides/hd/";
-    const land = mix(lands.map((n, i) => [DIR + "land-" + i + ".webp", n, "Landscape " + (i + 1) + " of 10"]));
+    const land = mix(lands.map((n, i) => [DIR + "land-" + i + ".webp", n, "Landscape " + (i + 1) + " of " + lands.length]));
     let cars = [], turn = 0, il = 0, ic = 0;
     // The game tells us its cars as soon as it knows them, so a car with no picture on this copy is simply passed over.
     window.RFR_slideCars = (all) => { cars = mix(all.map((c) => [DIR + (c.own ? "own-" : "car-") + c.name.toLowerCase().replace(/[^a-z0-9]+/g, "-") + ".webp", c.name, "Car"])); };

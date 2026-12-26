@@ -156,7 +156,7 @@ export function scatterSky(sunDir, W = 128, H = 64) {
 }
 
 /* -------------------------------------------------------------- water */
-export const waterU = { uT: { value: 0 }, uFlow: { value: null }, uGlowSea: { value: 0 }, uDay: { value: 1 }, uGale: { value: 1 }, uFarMost: { value: 0.5 } };
+export const waterU = { uT: { value: 0 }, uFlow: { value: null }, uGlowSea: { value: 0 }, uDay: { value: 1 }, uGale: { value: 1 }, uFarMost: { value: 0.5 }, uHills: { value: 0 } };
 /** A map of slow swirls: red and green say which way the water drifts at each spot. */
 function flowMap() {
   const N = 64, a = new Uint8Array(N * N * 4), T = Math.PI * 2, h = (x, y) => Math.sin(T * (x + 2 * y) + 1) * 0.5 + Math.sin(T * (3 * x - y) + 2) * 0.3 + Math.sin(T * (2 * x + 3 * y)) * 0.2;
@@ -175,7 +175,7 @@ export function livingWater(m, river = false) {
         transformed.y += sea.y * (0.6 + 0.4 * uGale) * (sin(wp0.x * 0.42 + wp0.y * 0.18 + uT * 1.15) * 0.07 + sin(wp0.x * 0.13 - wp0.y * 0.34 + uT * 0.9) * 0.08);      // the surface itself is lifted: displacement
         vWP = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
     sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>
-        uniform sampler2D uFlow; uniform float uT, uGlowSea, uDay, uFarMost; varying vec3 vSea, vWP; varying vec2 vRiver; ${NOISE}
+        uniform sampler2D uFlow; uniform float uT, uGlowSea, uDay, uFarMost, uHills; varying vec3 vSea, vWP; varying vec2 vRiver; ${NOISE}
         float spark(vec2 p) { vec2 c = floor(p); float s = eh(c); return smoothstep(0.16, 0.0, length(fract(p) - 0.25 - 0.5 * vec2(s, eh(c + 7.0)))) * smoothstep(0.75, 1.0, sin(uT * (0.7 + s) + s * 60.0)) * 2.0; }
         float caustic(vec2 p) { vec2 q = p; float c = 0.0; for (int i = 0; i < 3; i++) { float k = uT * 0.7 + float(i) * 2.1; q = p + vec2(cos(k - q.x * 1.3) + sin(k + q.y * 1.1), sin(k - q.y * 1.2) + cos(k + q.x * 1.4)) * 0.55; c += 1.0 / max(0.12, length(vec2(sin(q.x * 1.6 + k), cos(q.y * 1.6 + k)))); } return pow(clamp(c / 3.0 / 2.6, 0.0, 1.6), 3.0); }`)
       .replace("#include <normalmap_pars_fragment>", `#include <normalmap_pars_fragment>
@@ -200,6 +200,10 @@ export function livingWater(m, river = false) {
           vec3 nw = normalize((vec4(normal, 0.0) * viewMatrix).xyz); nw = normalize(nw + vec3(b.x, 0.0, b.y) * normalScale.x * ${river ? "1.8" : "1.0"});
           normal = normalize((viewMatrix * vec4(nw, 0.0)).xyz); }`)
       .replace("#include <fog_fragment>", THREE.ShaderChunk.fog_fragment.replace("fogColor, fogFactor );", "fogColor, min( fogFactor, uFarMost ) );"))      // far water stays water
+      .replace("#include <opaque_fragment>", `if (uHills > 0.0) {      // the mountains round a lake lie mirrored in it: what the low sky would light, they darken, broken up by the ripples
+          vec3 lookW = normalize(vWP - cameraPosition), upW = normalize((vec4(normal, 0.0) * viewMatrix).xyz), off_ = reflect(lookW, upW); float ridge = 0.2 + 0.1 * en(vec2(atan(off_.x, off_.z) * 7.0, 1.0)) + 0.05 * en(vec2(atan(off_.x, off_.z) * 23.0, 4.0)), hill = smoothstep(ridge + 0.05, ridge - 0.05, off_.y) * (1.0 - foam); vec3 shade_ = mix(vec3(0.17, 0.27, 0.22), vec3(0.36, 0.4, 0.43), smoothstep(0.03, 0.17, off_.y));
+          outgoingLight *= mix(vec3(1.0), shade_, hill * uHills); }
+        #include <opaque_fragment>`)
       .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\n        roughnessFactor = mix(roughnessFactor, 0.8, foam);")
       .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\n        totalEmissiveRadiance += vec3(0.02, 0.62, 0.9) * burn * uGlowSea;");
   });
@@ -319,7 +323,7 @@ export function fireflies(scene) {
     vertexShader: `attribute float seed; uniform float uT, uH; uniform vec3 uC; uniform vec4 uRoad; varying float vA;
       void main() { vec3 w; w.xz = mod(position.xz - uC.xz, vec2(70.0, 90.0)) - vec2(35.0, 45.0) + uC.xz; w.x += sin(uT * 0.4 + seed * 40.0) * 1.2; w.z += cos(uT * 0.33 + seed * 70.0) * 1.2;
         float off = w.x - (uRoad.x + (w.z - uC.z) * uRoad.y); w.y = uRoad.z + 0.7 + position.y * 2.2 + sin(uT * 0.6 + seed * 20.0) * 0.3 + (w.z - uC.z) * uRoad.w;
-        vA = smoothstep(0.1, 0.9, sin(uT * (0.9 + seed) + seed * 50.0)) * step(12.8, abs(off)) * smoothstep(1.5, 5.0, length(w - cameraPosition));
+        vA = smoothstep(0.1, 0.9, sin(uT * (0.9 + seed) + seed * 50.0)) * step(6.4, abs(off)) * smoothstep(1.5, 5.0, length(w - cameraPosition));
         vec4 v = viewMatrix * vec4(w, 1.0); gl_Position = projectionMatrix * v; gl_PointSize = clamp(uH * 0.09 / max(1.0, -v.z), 1.5, 9.0); }`,
     fragmentShader: `uniform float uOn; varying float vA; void main() { float r = length(gl_PointCoord - 0.5) * 2.0; gl_FragColor = vec4(vec3(1.6, 2.6, 0.55) * uOn * vA * pow(max(0.0, 1.0 - r), 2.0), 1.0); }` }));
   pts.frustumCulled = false; pts.visible = false; pts.layers.set(1); scene.add(pts); return pts;
@@ -337,9 +341,9 @@ export class Picture extends EffectComposer {
     this.world = lightFormat(new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples }));
     this.world.depthTexture = new THREE.DepthTexture(1, 1, THREE.UnsignedIntType);      // how far away everything is, for the air and the shade
     this.small = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false });
-    this.scale = 1;
-    this.up = new THREE.ShaderMaterial({ uniforms: { tIn: { value: null }, uSize: { value: new THREE.Vector2() }, uTime: { value: 0 } }, depthTest: false, depthWrite: false, toneMapped: false, vertexShader: VERT, fragmentShader: `
-      uniform sampler2D tIn; uniform vec2 uSize; uniform float uTime; varying vec2 vUv;
+    this.scale = 1; this.out = null; this.drawn = false;      // where the finished picture goes (null: the screen); whether the world is in it already
+    this.up = new THREE.ShaderMaterial({ uniforms: { tIn: { value: null }, uSize: { value: new THREE.Vector2() }, uTime: { value: 0 }, uDown: { value: 0 } }, depthTest: false, depthWrite: false, toneMapped: false, vertexShader: VERT, fragmentShader: `
+      uniform sampler2D tIn; uniform vec2 uSize; uniform float uTime, uDown; varying vec2 vUv;
       vec2 dir_; float len_; vec2 at_, len2_, turn_; float lob_, clp_, sumW; vec3 sumC;
       vec3 tap(ivec2 p) { return texelFetch(tIn, clamp(p, ivec2(0), ivec2(uSize) - 1), 0).rgb; }
       float lu(vec3 c) { return c.g + 0.5 * (c.r + c.b); }
@@ -351,7 +355,11 @@ export class Picture extends EffectComposer {
         o -= at_; vec2 v = vec2(dot(o, turn_), dot(o, vec2(-turn_.y, turn_.x))) * len2_; float d = min(dot(v, v), clp_), b = 0.4 * d - 1.0, a = lob_ * d - 1.0;
         float w = (1.5625 * b * b - 0.5625) * a * a; sumC += c * w; sumW += w; }
       void main() {
-        vec4 plain = textureLod(tIn, vUv, 0.0); vec3 col; if (plain.a > 0.004) {
+        vec4 plain = textureLod(tIn, vUv, 0.0); vec3 col;
+        if (uDown > 1.0) { vec2 r = 0.5 * uDown / uSize; col = vec3(0.0); float all_ = 0.0;                    // drawn finer than the screen: every dot gathers all that lies in it
+          for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { float w = (x == 0 ? 1.0 : 0.62) * (y == 0 ? 1.0 : 0.62); col += w * textureLod(tIn, vUv + vec2(x, y) * r * 0.95, 0.0).rgb; all_ += w; }
+          gl_FragColor = vec4(col / all_, 1.0); return; }
+        if (plain.a > 0.004) {
         vec2 pp = vUv * uSize - 0.5; ivec2 f0 = ivec2(floor(pp)); at_ = pp - vec2(f0);
         vec3 f = tap(f0), g = tap(f0 + ivec2(1, 0)), j = tap(f0 + ivec2(0, 1)), k = tap(f0 + ivec2(1, 1)), lo4 = min(min(f, g), min(j, k)), hi4 = max(max(f, g), max(j, k));
         if (lu(hi4 - lo4) < 0.035) col = mix(mix(f, g, at_.x), mix(j, k, at_.x), at_.y);                // sky, tarmac: nothing here has an edge to follow
@@ -396,7 +404,7 @@ export class Picture extends EffectComposer {
   }
   /** The last pass must be the lens: it is the one that goes to the screen. */
   render() {
-    const r = this.renderer, on = this.passes.filter((p) => p.enabled), was = r.getRenderTarget();
+    const r = this.renderer, on = this.passes.filter((p, i) => p.enabled && !(i === 0 && this.drawn)), was = r.getRenderTarget();
     let from = this.world, to = this.renderTarget1, spare = this.renderTarget2;
     on.forEach((p, n) => {
       if (n === on.length - 1) { p.renderToScreen = this.scale === 1 && this.world.samples > 0; p.render(r, this.small, from, 0, false); return; }
@@ -404,8 +412,8 @@ export class Picture extends EffectComposer {
       if (p.needsSwap) { from = to; to = spare; spare = from; }
     });
     let last = this.small;
-    if (!this.world.samples) { const u = this.calm.uniforms; u.tIn.value = last.texture; u.uMark.value = this.scale === 1 ? 0 : 1; u.uPx.value.set(1 / last.width, 1 / last.height); this.quad.material = this.calm; last = this.even; r.setRenderTarget(this.scale === 1 ? null : last); this.quad.render(r); this.quad.material = this.up; }
-    if (this.scale !== 1) { const u = this.up.uniforms; u.tIn.value = last.texture; u.uSize.value.set(this.small.width, this.small.height); u.uTime.value = performance.now() / 1000; r.setRenderTarget(null); this.quad.render(r); }
+    if (!this.world.samples) { const u = this.calm.uniforms; u.tIn.value = last.texture; u.uMark.value = this.scale === 1 ? 0 : 1; u.uPx.value.set(1 / last.width, 1 / last.height); this.quad.material = this.calm; last = this.even; r.setRenderTarget(this.scale === 1 ? this.out : last); this.quad.render(r); this.quad.material = this.up; }
+    if (this.scale !== 1) { const u = this.up.uniforms; u.tIn.value = last.texture; u.uSize.value.set(this.small.width, this.small.height); u.uDown.value = this.scale > 1 ? this.scale : 0; u.uTime.value = performance.now() / 1000; r.setRenderTarget(this.out); this.quad.render(r); }
     r.setRenderTarget(was);
   }
   setSize(w, h) { super.setSize(w, h); const x = Math.floor(w * this._pixelRatio), y = Math.floor(h * this._pixelRatio); this.world.setSize(x, y); this.small.setSize(x, y); this.even.setSize(x, y); }

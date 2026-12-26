@@ -132,8 +132,12 @@ function fallMaterial() {
 /* Water in the air. Each piece is a handful of drops that fly, spread and thin out together, drawn out along the way they fly, or a billow of mist.
    born: x when (0 to 1; from the car: the moment), y its own number, z how long it lives (s), w 0 drops thrown up, 1 mist, 2 drops falling clear of the rock. fling: how it starts (m/s). */
 function sprayMaterial(car = false) {
-  return new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, defines: car ? { CAR: 1, BIG: "1.7" } : { BIG: "1.0" }, uniforms: { uTime: car ? { value: 0 } : U.uTime, uFroth: U.uFroth, uSky: { value: 1 } },
-    vertexShader: `attribute vec4 born; attribute vec3 fling; uniform float uTime; varying vec2 vQ; varying float vA, vKind, vOwn, vT;
+  return new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, defines: car ? { CAR: 1, BIG: "1.7" } : { BIG: "1.0" }, uniforms: { uTime: car ? { value: 0 } : U.uTime, uFroth: U.uFroth, uSky: { value: 1 }, ...(car ? { uCar: { value: new THREE.Matrix4() }, uGlass: { value: new THREE.Vector4() }, uRoom: { value: new THREE.Vector3() } } : {}) },
+    vertexShader: `attribute vec4 born; attribute vec3 fling; uniform float uTime;
+      #ifdef CAR
+        uniform mat4 uCar; varying vec3 vIn;
+      #endif
+      varying vec2 vQ; varying float vA, vKind, vOwn, vT;
       void main() {
         #ifdef CAR
           float t = (uTime - born.x) / born.z; if (t < 0.0 || t > 1.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
@@ -144,9 +148,19 @@ function sprayMaterial(car = false) {
         float size = mix(mix((0.32 + 0.75 * born.y) * (0.45 + 1.2 * t) * BIG, 0.35 + 0.6 * born.y, falls), (3.0 + 4.2 * born.y) * (0.55 + 0.9 * t), mist);
         vec4 mv = viewMatrix * modelMatrix * vec4(p, 1.0); vec2 run_ = (viewMatrix * vec4(now, 0.0)).xy, q = (uv - 0.5) * size; float fast = length(run_); vec2 dir = mix(run_ / max(fast, 0.01), vec2(0.0, 1.0), max(mist, 1.0 - smoothstep(0.0, 0.6, fast)));
         mv.xy += dir * q.y * mix(1.0 + fast * mix(0.09, 0.24, falls), 0.72, mist) + vec2(dir.y, -dir.x) * q.x;
+        #ifdef CAR
+          vIn = (uCar * inverse(viewMatrix) * mv).xyz;
+        #endif
         vA = mix(mix(smoothstep(0.0, 0.07, t) * pow(1.0 - t, 0.6), 0.8 * smoothstep(0.0, 0.12, t) * (1.0 - smoothstep(0.82, 1.0, t)), falls) * (1.0 - smoothstep(110.0, 210.0, -mv.z)), 0.15 * sin(3.1416 * t) * smoothstep(3.0, 14.0, -mv.z), mist); gl_Position = projectionMatrix * mv; }`,
     fragmentShader: `uniform sampler2D uFroth; uniform float uSky, uTime; varying vec2 vQ; varying float vA, vKind, vOwn, vT;
-      void main() { float d = length(vQ - 0.5) * 2.0, a; if (d > 1.0) discard; vec2 own = vec2(vOwn * 7.31, vOwn * 3.17);
+      #ifdef CAR
+        uniform vec4 uGlass; uniform vec3 uRoom; varying vec3 vIn;
+      #endif
+      void main() {
+        #ifdef CAR
+          float in_ = dot(uGlass.xyz, vIn) + uGlass.w; if (in_ < 0.0 && in_ > -uRoom.z && abs(vIn.x) < uRoom.x && vIn.y < uRoom.y) discard;      // the water stays outside: none behind the windscreen, in the cabin
+        #endif
+        float d = length(vQ - 0.5) * 2.0, a; if (d > 1.0) discard; vec2 own = vec2(vOwn * 7.31, vOwn * 3.17);
         if (vKind > 0.5) a = (1.0 - smoothstep(0.1, 1.0, d)) * smoothstep(0.2, 0.75, texture2D(uFroth, vQ * 0.24 + own + vec2(0.0, -vT * 0.05)).a);
         else { float drop = max(texture2D(uFroth, vQ * 0.34 + own).b, 0.8 * texture2D(uFroth, vQ * 0.17 + own.yx).b), soft = 1.0 - smoothstep(0.35, 1.0, d); a = soft * smoothstep(0.12 + 0.4 * vT, 0.6 + 0.4 * vT, drop) + 0.2 * soft * soft * (1.0 - vT); }
         a *= vA; if (a < 0.004) discard; gl_FragColor = vec4(vec3(0.80, 0.86, 0.885) * uSky, a);
@@ -165,6 +179,8 @@ export function sprayOf(list, mat) {
 export function carSplash(N = 420) {
   const list = Array.from({ length: N }, () => [0, 0, 0, 0, 0, 0, 1, 0, -99, 0]), m = sprayOf(list, sprayMaterial(true)), at = (n) => m.geometry.attributes[n], u = m.material.uniforms; for (const n of ["position", "born", "fling"]) at(n).setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.visible = false; let next = 0, last = -9, now = 0;
   m.add = (x, y, z, a, b, c, life, kind = 0) => { at("position").setXYZ(next, x, y, z); at("fling").setXYZ(next, a, b, c); at("born").setXYZW(next, now, Math.random(), life, kind); next = (next + 1) % N; last = now; for (const n of ["position", "born", "fling"]) at(n).needsUpdate = true; };
+  /** glass: the windscreen of the car being driven (see makeScreen), or null. */
+  m.cabin = (glass) => { const p = glass?.userData.plane; if (!p) { u.uRoom.value.set(0, 0, 0); return; } glass.updateWorldMatrix(true, false); u.uCar.value.copy(glass.matrixWorld).invert(); u.uGlass.value.copy(p.at); u.uRoom.value.copy(p.room); };
   m.tick = (dt, sky) => { now += dt; u.uTime.value = now; u.uSky.value = sky; m.visible = now - last < 2.2; }; return m;
 }
 /** A net of points, `rows` by `cols`, as a surface. at(k, j) gives [x, y, z]; more: { name: [size, (k, j) => values] } */
@@ -245,7 +261,7 @@ export function sheet(rows, cols, at, speed) {
 }
 
 /* ---------------------------------------------------------------- the bed of loose stones */
-const PATCH = 8, WIDE = 12.3; let beds = null;
+const PATCH = 8, WIDE = 5.7; let beds = null;
 /** One stone, rounded by the water; fine: with more corners. */
 function pebble(fine, seed) {
   const g = new THREE.IcosahedronGeometry(1, fine ? 1 : 0), p = g.attributes.position, key = new Map(), r = dice(seed), v = new THREE.Vector3(), n = [];

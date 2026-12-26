@@ -79,6 +79,19 @@ async function decode(bytes, max, flip) {
   if (k < 1) { const s = await createImageBitmap(b, { ...o, imageOrientation: "from-image", resizeWidth: Math.round(b.width * k), resizeHeight: Math.round(b.height * k), resizeQuality: "high" }); b.close(); b = s; }
   return b;
 }
+/** Leaves whose pictures came with black round them instead of clear: that black is cut away. (Measured: these show it on 5 to 72 % of their leaves.) */
+const BLACK = new Set(["celandine_01", "dandelion_01", "fir_sapling_medium", "flower_empodium", "flower_stinkkruid", "flower_ursinia", "jacaranda_tree", "moss_01", "nettle_plant", "othonna_cerarioides", "searsia_burchellii", "searsia_lucida", "wild_rooibos_bush"]);
+function clearBlack(img) {
+  const w = img.width, h = img.height, g = new OffscreenCanvas(w, h).getContext("2d", { willReadFrequently: true }); g.drawImage(img, 0, 0);
+  const all = g.getImageData(0, 0, w, h), d = all.data, sum = [0, 0, 0]; let n = 0;
+  for (let i = 0; i < d.length; i += 4) { const m = Math.max(d[i], d[i + 1], d[i + 2]); if (m > 40) { sum[0] += d[i]; sum[1] += d[i + 1]; sum[2] += d[i + 2]; n++; } }
+  const leaf = sum.map((v) => v / Math.max(n, 1));                       // behind the clear parts: the leaves' own colour, so no dark rim shows from afar
+  for (let i = 0; i < d.length; i += 4) {
+    const a = Math.min(1, Math.max(0, (Math.max(d[i], d[i + 1], d[i + 2]) - 10) / 18)); if (a === 1) continue;
+    for (let k = 0; k < 3; k++) d[i + k] = d[i + k] * a + leaf[k] * (1 - a); d[i + 3] = Math.round(a * 255);
+  }
+  return createImageBitmap(all, { premultiplyAlpha: "none", colorSpaceConversion: "none" });
+}
 const dots = {};
 function dot(r, g, b, colour) {
   const key = [r, g, b, !!colour].join(); if (dots[key]) return dots[key];
@@ -103,24 +116,25 @@ export async function readModel(id, { big, small, aniso, glow }) {
   let at = 0;
   const size = head.images.map(() => small);
   for (const m of head.mats) if (m.map) size[m.map.i] = big;
-  const pics = []; for (let i = 0; i < head.images.length; i++) { pics.push(await bitmap(b.subarray(at, at + head.images[i]), size[i])); at += head.images[i]; }
-  const made = new Map(), tex = (t, colour) => {
+  const pics = await Promise.all(head.images.map((n, i) => bitmap(b.subarray(at, at += n), size[i])));
+  const cuts = new Map(); if (BLACK.has(id)) for (const m of head.mats) if (m.cut && m.map) { if (!cuts.has(m.map.i)) cuts.set(m.map.i, await clearBlack(pics[m.map.i])); m.solid = 0; }
+  const made = new Map(), tex = (t, colour, cut) => {
     if (!t) return null;
-    const key = JSON.stringify(t) + !!colour; if (made.has(key)) return made.get(key);
-    const x = new THREE.Texture(pics[t.i]); x.flipY = false; x.wrapS = t.ws; x.wrapT = t.wt; x.anisotropy = colour ? aniso : Math.min(aniso, 4);
+    const key = JSON.stringify(t) + !!colour + !!cut; if (made.has(key)) return made.get(key);
+    const x = new THREE.Texture(cut || pics[t.i]); x.flipY = false; x.wrapS = t.ws; x.wrapT = t.wt; x.anisotropy = colour ? aniso : Math.min(aniso, 4);
     if (colour) x.colorSpace = THREE.SRGBColorSpace;
     if (t.o) { x.offset.fromArray(t.o); x.repeat.fromArray(t.r); x.rotation = t.a; }
-    x.onUpdate = letGo(pics[t.i]); x.needsUpdate = true; made.set(key, x); return x;
+    x.onUpdate = letGo(cut || pics[t.i]); x.needsUpdate = true; made.set(key, x); return x;
   };
   const mats = head.mats.map((m) => {
     if (m.glow) return glow;
     const x = new THREE.MeshPhysicalMaterial(m.phys ? { ior: m.ior, specularIntensity: m.spec } : {});
     if (m.phys) x.specularColor.fromArray(m.specCol);
     x.name = m.name; x.color.fromArray(m.c); x.roughness = m.r; x.metalness = m.m; x.side = m.cut ? THREE.DoubleSide : m.side; x.normalScale.fromArray(m.ns);
-    if (m.cut && !m.solid) x.alphaTest = 0.5;
+    if (m.cut && !m.solid) x.alphaTest = cuts.size ? 0.33 : 0.5;
     // A picture that is missing is replaced by one plain dot: the look is the same, and all scenery can share the same few programs,
     // which the graphics chip needs a good half second each to prepare.
-    x.map = tex(m.map, true) || dot(255, 255, 255, true); x.normalMap = tex(m.nor) || dot(128, 128, 255); x.roughnessMap = tex(m.rough) || dot(255, 255, 255); x.metalnessMap = tex(m.metal) || dot(255, 255, 255); x.aoMap = tex(m.ao) || dot(255, 255, 255);
+    x.map = tex(m.map, true, m.cut && cuts.get(m.map?.i)) || dot(255, 255, 255, true); x.normalMap = tex(m.nor) || dot(128, 128, 255); x.roughnessMap = tex(m.rough) || dot(255, 255, 255); x.metalnessMap = tex(m.metal) || dot(255, 255, 255); x.aoMap = tex(m.ao) || dot(255, 255, 255);
     return x;
   });
   let k = 0;
@@ -234,13 +248,13 @@ function moved(s) {
   s.sent.set(s.m.subarray(0, n)); s.sentN = s.n; return true;
 }
 export class Crowd {
-  constructor(scene) { this.scene = scene; this.pools = new Map(); this.sight = new THREE.Frustum(); this.ball = new THREE.Sphere(); this.m = new THREE.Matrix4(); this.shades = new Map(); }
+  constructor(scene) { this.scene = scene; this.pools = new Map(); this.sight = new THREE.Frustum(); this.ball = new THREE.Sphere(); this.m = new THREE.Matrix4(); this.shades = new Map(); this.fine = 1; }
   /** A part has got new shapes: its copies are set out afresh with the next picture. */
   forget(part) { for (const s of this.pools.get(part) || []) if (s.mesh) { this.scene.remove(s.mesh); s.mesh.dispose(); } this.pools.delete(part); }
   /** What throws shadows: the copies within the shadows' reach, in the coarsest shape a shadow's edge can still tell. These are only there while the shadows are drawn. */
   shade(t, shapes, reach, cx, cy, cz) {
     let s = this.shades.get(t.part);
-    if (!s || s.shapes !== shapes) { if (s?.mesh) { this.scene.remove(s.mesh); s.mesh.dispose(); } let k = shapes.length - 1; while (k && shapes[k][1] > 0.12) k--; this.shades.set(t.part, s = { shapes, geo: shapes[k][0], n: 0, m: new Float32Array(0), mesh: null }); }
+    if (!s || s.shapes !== shapes) { if (s?.mesh) { this.scene.remove(s.mesh); s.mesh.dispose(); } let k = shapes.length - 1; while (k && shapes[k][1] > (t.exact ? 0.03 : 0.12)) k--; this.shades.set(t.part, s = { shapes, geo: shapes[k][0], n: 0, m: new Float32Array(0), mesh: null }); }
     for (let j = 0; j < t.n; j++) {
       const o = j * 16, M = t.m, size = Math.hypot(M[o], M[o + 1], M[o + 2]);
       if (Math.hypot(M[o + 12] - cx, M[o + 13] - cy, M[o + 14] - cz) - reach * size > 72) continue;
@@ -269,7 +283,7 @@ export class Crowd {
       for (let j = 0; j < t.n; j++) {
         const o = j * 16, M = t.m, size = Math.hypot(M[o], M[o + 1], M[o + 2]), whole = Math.hypot(M[o + 12] - cx, M[o + 13] - cy, M[o + 14] - cz), d = Math.max(1, whole - reach * size * 0.5);
         this.ball.center.set(M[o + 12], M[o + 13], M[o + 14]); this.ball.radius = reach * size; if (!this.sight.intersectsSphere(this.ball)) continue;
-        let k = shapes.length - 1; while (k && shapes[k][1] * size * dots > d) k--;
+        let k = shapes.length - 1; while (k && shapes[k][1] * size * dots * (t.exact ? this.fine : 1) > d) k--;
         const s = pool[k];
         grow(s);
         for (let i = 0; i < 16; i++) s.m[s.n * 16 + i] = M[o + i];

@@ -47,10 +47,10 @@ export function createRace(w) {
     return v;
   }
   function drive(t, dt, on) {
-    const r = t.rival, L = LEVEL[r.level || race.level], others = [...w.traffic.filter((o) => o.rival && o !== t).map((o) => ({ z: o.z, a: o.rival.off, v: o.speed })), { z: w.state.z, a: w.across(w.state.x, w.state.z), v: w.state.speed }];
-    const lead = w.state.z - t.z, close = r.level || race.over ? 1 : lead > 90 ? 0.95 : lead < -90 ? 1.05 : 1;            // keeps the field together
+    const r = t.rival, L = LEVEL[r.level || race.level], others = [...w.traffic.filter((o) => o.rival && o !== t).map((o) => ({ z: o.z, a: o.rival.off, v: o.speed })), { z: w.beside(w.state.x, w.state.z), a: w.across(w.state.x, w.state.z), v: w.state.speed }];
+    const lead = w.beside(w.state.x, w.state.z) - t.z, close = r.level || race.over ? 1 : lead > 90 ? 0.95 : lead < -90 ? 1.05 : 1;            // keeps the field together
     let want = Math.min(paceAt(t.z, L.grip * r.skill * w.grip()), w.top(t) * L.top * r.skill) * close;
-    if (r.time !== undefined) want = Math.min(want, 30);
+    if (r.time !== undefined) want = Math.min(want, 30); want = Math.min(want, w.fordSpeed(t.z, 1));
     // someone slower ahead: round them if a lane is free, else wait behind
     const inWay = (off, back, ahead) => others.some((o) => Math.abs(o.a - off) < 2.3 && t.z - o.z > -back && t.z - o.z < ahead);
     const front = others.filter((o) => Math.abs(o.a - r.off) < 2.3 && t.z - o.z > 0 && t.z - o.z < 8 + t.speed * 0.8).sort((a, b) => b.z - a.z)[0];
@@ -63,8 +63,8 @@ export function createRace(w) {
     t.speed = want > t.speed ? Math.min(want, t.speed + w.pull(t) * L.pull * r.skill * (1 - t.speed / (w.top(t) * 1.05)) * dt) : Math.max(want, t.speed - 15 * dt);
     const side = Math.max(-2.6, Math.min(2.6, (w.lane(r.row) - r.off) * 1.6)) * Math.min(1, t.speed / 12), slope = (w.roadX(t.z - 1) - w.roadX(t.z + 1)) / 2;
     r.off += side * dt; t.z -= (t.speed * dt) / Math.hypot(1, slope);
-    t.x = w.roadX(t.z) + r.off * w.wide(t.z);
-    const m = t.mesh; m.position.set(t.x, w.roadY(t.z), t.z); m.rotation.y = w.roadYaw(t.z) - Math.atan2(side, Math.max(8, t.speed));
+    [t.x, t.wz] = w.spot(t.z, r.off);
+    const m = t.mesh; m.position.set(t.x, w.roadY(t.z), t.wz); m.rotation.y = w.roadYaw(t.z) - Math.atan2(side, Math.max(8, t.speed));
     for (const wh of m.userData.wheels) wh.spin.rotation.x += (t.speed * dt) / m.userData.wheelR;
     m.userData.throwRoom?.(front ? Math.max(1, t.z - front.z - 4) : 22);
   }
@@ -74,7 +74,7 @@ export function createRace(w) {
   function duel(level, from) {
     endDuel();
     const k = { easy: 4, normal: 0, hard: 1 }[level] ?? 0, t = w.traffic[PICKS[k]]; if (!t) return null;
-    Object.assign(t, { idle: false, wrecked: false, lane: 1, row: 2, z: from, speed: 0, rival: { name: NAMES[k], row: 2, off: w.lane(2), skill: 1, side: 0, wait: 0, level } });
+    Object.assign(t, { idle: false, wrecked: false, lane: 1, row: 0, z: from, speed: 0, rival: { name: NAMES[k], row: 0, off: w.lane(0), skill: 1, side: 0, wait: 0, level } });
     t.mesh.visible = true; drive(t, 0, false);
     return (alone = { name: NAMES[k], car: t, time: undefined });
   }
@@ -86,13 +86,13 @@ export function createRace(w) {
   function start(o) {
     stop();
     const n = o.friends ? o.friends.length : o.rivals, slot = o.friends ? o.friends.indexOf(w.me()) : 0;
-    race = { ...o, since: performance.now(), go: 3.4 + (o.friends ? 1.5 : 0), grid: o.from - (o.friends ? slot * GAP : 0), row: o.friends ? slot % 3 : 1, line: o.from - n * GAP, over: false };
-    race.end = race.line - o.len; race.x = w.roadX(race.grid) + w.lane(race.row) * w.wide(race.grid);
+    race = { ...o, since: performance.now(), go: 3.4 + (o.friends ? 1.5 : 0), grid: w.past(o.from, o.friends ? slot * GAP : 0), row: o.friends ? slot % 3 : 1, line: w.past(o.from, n * GAP), over: false };
+    race.end = w.past(race.line, o.len); [race.x, race.z] = w.spot(race.grid, w.lane(race.row));
     if (!o.friends) {
       const picks = PICKS.slice(0, o.rivals);
       picks.forEach((i, k) => {
         const t = w.traffic[i], row = [0, 2, 1][k % 3];
-        Object.assign(t, { idle: false, wrecked: false, lane: 1, row, z: o.from - GAP * (k + 1), speed: 0, rival: { name: NAMES[k], row, off: w.lane(row), skill: 0.94 + ((k * 37) % 10) / 100, side: k % 2, wait: 0 } });
+        Object.assign(t, { idle: false, wrecked: false, lane: 1, row, z: w.past(o.from, GAP * (k + 1)), speed: 0, rival: { name: NAMES[k], row, off: w.lane(row), skill: 0.94 + ((k * 37) % 10) / 100, side: k % 2, wait: 0 } });
         t.mesh.visible = true; drive(t, 0, false);
       });
     }
@@ -106,26 +106,27 @@ export function createRace(w) {
     race = null; clearGates(); w.hide(); w.board(null);
     w.traffic.forEach((t, i) => { if (t.rival) { t.rival = null; t.lane = i % 2 ? 1 : -1; t.idle = true; t.mesh.visible = false; t.speed = 0; } });
   }
+  const mine = () => w.along(w.beside(w.state.x, w.state.z));
   /** Everyone in the race, first to last. `at` is how far along they are; a time means they have finished. */
   function order() {
-    const list = [{ you: true, name: "You", car: w.carName(null), at: -w.state.z, time: race.time }];
-    if (race.friends) for (const f of w.friends()) { if (race.friends.includes(f.id)) list.push({ id: f.id, name: f.name, car: f.carName, at: -f.z, time: f.time }); }
-    else for (const t of w.traffic) if (t.rival) list.push({ name: t.rival.name, car: w.carName(t), at: -t.z, time: t.rival.time });
+    const list = [{ you: true, name: "You", car: w.carName(null), at: mine(), time: race.time }];
+    if (race.friends) for (const f of w.friends()) { if (race.friends.includes(f.id)) list.push({ id: f.id, name: f.name, car: f.carName, at: w.along(w.beside(f.x, f.z)), time: f.time }); }
+    else for (const t of w.traffic) if (t.rival) list.push({ name: t.rival.name, car: w.carName(t), at: w.along(t.z), time: t.rival.time });
     return list.sort((a, b) => (a.time ?? 1e9) - (b.time ?? 1e9) || b.at - a.at);
   }
   function update(dt) {
     if (!race) return;
-    const t = clock(), s = w.state, on = t >= 0;
-    if (performance.now() > (race.told || 0)) { race.told = performance.now() + 150; w.board(order().map((o) => ({ ...o, gap: o.at + s.z, gone: Math.max(0, Math.min(race.len, o.at + race.line)) })), race.len); }      // gap: metres ahead of you
+    const t = clock(), s = w.state, on = t >= 0, me = mine(), end = w.along(race.end);
+    if (performance.now() > (race.told || 0)) { race.told = performance.now() + 150; w.board(order().map((o) => ({ ...o, gap: o.at - me, gone: Math.max(0, Math.min(race.len, o.at - w.along(race.line))) })), race.len); }      // gap: metres ahead of you
     for (const c of w.traffic) if (c.rival) { drive(c, dt, on); if (c.rival.time === undefined && c.z <= race.end) c.rival.time = t; }
     if (!on) {
-      Object.assign(s, { speed: 0, z: race.grid, x: race.x, yaw: w.roadYaw(race.grid), dist: 0 });
+      Object.assign(s, { speed: 0, z: race.z, x: race.x, yaw: w.roadYaw(race.grid), dist: 0 });
       w.show("Road race", t > -3 ? String(Math.ceil(-t)) : "Ready", `${place(order().findIndex((o) => o.you) + 1)} on the grid`); return;
     }
     if (race.over) return;
-    if (s.z <= race.end) { race.time = t; race.over = true; w.hide(); w.finished(t); return; }
+    if (me >= end) { race.time = t; race.over = true; w.hide(); w.finished(t); return; }
     const list = order();
-    w.show(`Road race · ${w.time(t)}`, `${place(list.findIndex((o) => o.you) + 1)} of ${list.length}`, t < 1.2 ? "Go" : `${w.dist(Math.max(0, s.z - race.end))} to go`);
+    w.show(`Road race · ${w.time(t)}`, `${place(list.findIndex((o) => o.you) + 1)} of ${list.length}`, t < 1.2 ? "Go" : `${w.dist(Math.max(0, end - me))} to go`);
   }
   return { duel, moveDuel, endDuel, start, stop, lineup, update, order, setGates, clearGates, on: () => !!race, now: () => race };
 }

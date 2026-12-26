@@ -33,6 +33,12 @@
 !/Roam Free Ride/menu.js
 !/Roam Free Ride/hud.js
 !/Roam Free Ride/lands.js
+!/Roam Free Ride/between.js
+!/Roam Free Ride/road.js
+!/Roam Free Ride/canals.js
+!/Roam Free Ride/lakeside.js
+!/Roam Free Ride/plants.js
+!/Roam Free Ride/showroom.js
 !/Roam Free Ride/finish.js
 !/Roam Free Ride/race.js
 !/Roam Free Ride/net.js
@@ -108,6 +114,7 @@
 # the small stand-ins the Garage shows at once; those of your own cars stay here, except the two shared ones
 /Roam Free Ride/models/preview/*
 !/Roam Free Ride/models/preview/*.rfp
+!/Roam Free Ride/models/preview/quick.bin
 !/Roam Free Ride/models/preview/photos.json
 !/Roam Free Ride/models/preview/own-mclaren-620r-250-followers.webp
 !/Roam Free Ride/models/preview/own-shelby-cobra-daytona-coupe-200-followers.webp

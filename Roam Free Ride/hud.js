@@ -50,8 +50,8 @@ function landPicture(w) {
   /** Lines from z0 (behind) to z1 (ahead); a few new ones each time. */
   c.update = (z0, z1) => {
     if (w.route() !== route) { route = w.route(); known.fill(1e9); }
-    const a = Math.ceil(z0 / CELL), b = Math.floor(z1 / CELL), me = Math.round((z0 * 0.7 + z1 * 0.3) / CELL); let left = 10;
-    for (let k = 0; left && k < a - b; k++) for (const r of [me - k, me + k]) { const i = ((r % ROWS) + ROWS) % ROWS; if (r <= a && r >= b && known[i] !== r && left) { draw(r); known[i] = r; left--; } }
+    const a = Math.ceil(z0 / CELL), b = Math.floor(z1 / CELL), me = Math.round((z0 * 0.7 + z1 * 0.3) / CELL); let left = 10; const began = performance.now();
+    for (let k = 0; left && k < a - b; k++) for (const r of [me - k, me + k]) { const i = ((r % ROWS) + ROWS) % ROWS; if (r <= a && r >= b && known[i] !== r && left) { draw(r); known[i] = r; left = performance.now() - began > 2 ? 0 : left - 1; } }
     return known;
   };
   return c;

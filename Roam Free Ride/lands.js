@@ -1,8 +1,11 @@
 /* Two more maps: a journey through India, and a valley of flowers. The way their roads run, the lie of their land, their rivers, and
    everything that stands beside the road (people, houses, temples, flowers: our own models, made by tools/lands, in models/lands/objects.bin). */
 import * as THREE from "three";
+import { HALF, PLAN, laid, planned } from "./road.js";
+import { BANK, IN, OUT, PAD, buildCanal, chooseCanals, swim } from "./canals.js";
 import { FALL_W, buildFall, footOf, layStones, sheet, showStones, slopeOf, sprayOf, veil } from "./water.js";
 import { edgeWall, overhang, snowWalls } from "./rocks.js";
+import { pick } from "./plants.js";
 import { buildBridge, leapOf, nightLights, planSpans, RIVER_BEASTS, seaLife, spanWater } from "./bridges.js";
 
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -32,19 +35,19 @@ export const FLOWER_SET = { valley: ["#8d6bd8", "#c24aa8", "#f5f2ea", "#f2c21c",
 /** What a place has: skies that can happen there, the ones that suit it, whether snow never falls, the animals, the sight worth stopping at. */
 const HILL = ["clear", "cloudy", "rain", "storm", "snow", "fog"], WARM = ["clear", "cloudy", "rain", "storm"], COLD = ["clear", "cloudy", "snow", "fog"];
 export const PLACES = [
-  { skies: COLD, climate: ["clear", "clear", "snow"], home: ["ibex", "wolf", "leopard", "bison"], see: [480, "Prayer flags on the pass"] },
-  { skies: COLD, climate: ["clear", "snow", "cloudy"], home: ["ibex", "wolf", "leopard", "bison"], see: [500, "The monastery on the hill"] },
-  { skies: HILL, climate: ["clear", "cloudy", "snow"], home: ["stag", "bear", "ibex", "boar", "leopard"], fox: 1, deer: 1, see: [480, "Wooden houses above the Beas"] },
-  { skies: HILL, climate: ["clear", "cloudy", "rain"], home: ["stag", "bear", "leopard", "boar", "ibex"], fox: 1, deer: 1, see: [480, "The stone temple"] },
-  { skies: ["clear", "cloudy", "rain", "fog"], climate: ["clear", "fog", "clear"], warm: 1, home: ["stag", "boar", "bison", "elephant"], deer: 1, see: [480, "White marble by the river"] },
-  { skies: ["clear", "cloudy"], climate: ["clear", "clear", "cloudy"], warm: 1, desert: 1, home: ["camel", "gazelle", "wolf", "leopard"], see: [480, "The golden fort"] },
-  { skies: ["clear", "cloudy"], climate: ["clear"], warm: 1, home: ["camel", "gazelle", "wolf"], see: [460, "Round houses on the white salt"] },
-  { skies: WARM, climate: ["clear", "cloudy", "rain"], warm: 1, home: ["boar", "leopard", "bison", "gazelle"], see: [480, "The church above the beach"] },
-  { skies: [...WARM, "fog"], climate: ["cloudy", "fog", "clear"], warm: 1, home: ["elephant", "tiger", "leopard", "boar", "bison"], see: [480, "Tea gardens"] },
-  { skies: WARM, climate: ["clear", "clear", "cloudy"], warm: 1, home: ["gazelle", "boar", "leopard", "elephant"], see: [480, "The temple tower"] },
-  { skies: HILL, climate: ["cloudy", "clear", "fog"], home: ["bear", "leopard", "stag", "boar", "bison"], fox: 1, deer: 1, see: [480, "The toy train"] },
-  { skies: HILL, climate: ["rain", "cloudy", "fog"], home: ["elephant", "rhino", "leopard", "boar", "bison"], see: [480, "The gate of the pass"] },
-  { skies: ["clear", "cloudy", "rain", "snow", "fog"], climate: ["clear", "clear", "cloudy"], home: ["bear", "leopard", "ibex", "stag", "wolf"], fox: 1, deer: 1, see: [450, "The river of flowers"] },
+  { skies: COLD, climate: ["clear", "clear", "snow"], home: ["yak", "goat", "ibex", "horse", "wolf", "snowleopard"], see: [480, "Prayer flags on the pass"] },
+  { skies: COLD, climate: ["clear", "snow", "cloudy"], home: ["yak", "goat", "ibex", "horse", "kid", "snowleopard", "wolf"], see: [500, "The monastery on the hill"] },
+  { skies: HILL, climate: ["clear", "cloudy", "snow"], home: ["cow", "goat", "horse", "ox", "stag", "ibex", "bear"], fox: 1, deer: 1, see: [480, "Wooden houses above the Beas"] },
+  { skies: HILL, climate: ["clear", "cloudy", "rain"], home: ["cow", "goat", "ox", "horse", "kid", "stag", "bear", "leopard"], fox: 1, deer: 1, see: [480, "The stone temple"] },
+  { skies: ["clear", "cloudy", "rain", "fog"], climate: ["clear", "fog", "clear"], warm: 1, home: ["cow", "buffalo", "goat", "ox", "horse", "kid", "gazelle"], deer: 1, see: [480, "White marble by the river"] },
+  { skies: ["clear", "cloudy"], climate: ["clear", "clear", "cloudy"], warm: 1, desert: 1, home: ["camel", "goat", "cow", "gazelle", "kid", "horse"], see: [480, "The golden fort"] },
+  { skies: ["clear", "cloudy"], climate: ["clear"], warm: 1, home: ["camel", "buffalo", "gazelle", "goat", "cow"], see: [460, "Round houses on the white salt"] },
+  { skies: WARM, climate: ["clear", "cloudy", "rain"], warm: 1, home: ["cow", "buffalo", "goat", "ox", "kid", "boar", "gaur"], see: [480, "The church above the beach"] },
+  { skies: [...WARM, "fog"], climate: ["cloudy", "fog", "clear"], warm: 1, home: ["cow", "goat", "gaur", "elephant", "boar", "ox", "stag", "tiger", "leopard"], see: [480, "Tea gardens"] },
+  { skies: WARM, climate: ["clear", "clear", "cloudy"], warm: 1, home: ["cow", "goat", "buffalo", "ox", "kid", "gazelle", "horse"], see: [480, "The temple tower"] },
+  { skies: HILL, climate: ["cloudy", "clear", "fog"], home: ["goat", "cow", "horse", "yak", "stag", "bear", "leopard"], fox: 1, deer: 1, see: [480, "The toy train"] },
+  { skies: HILL, climate: ["rain", "cloudy", "fog"], home: ["cow", "goat", "yak", "gaur", "ox", "boar", "leopard", "bear"], see: [480, "The gate of the pass"] },
+  { skies: ["clear", "cloudy", "rain", "snow", "fog"], climate: ["clear", "clear", "cloudy"], home: ["horse", "goat", "yak", "ibex", "stag", "bear", "snowleopard"], fox: 1, deer: 1, see: [450, "The river of flowers"] },
 ];
 
 /* ---------------------------------------------------------------- how the road and the land run */
@@ -52,10 +55,10 @@ const mix = (a, b, t) => a + (b - a) * t;
 export const WET = 50, STONES = 300, DROP = 5.5;                              // half the breadth of the water lying over the road, and how far the loose stones go on before it and after it (m along the road)
 /** kind "india" (first..last: its landscapes, one after another) or "valley". len, off: the length of a landscape and where the first begins. */
 export function makeWay(kind, count, len, off, P_, noise, road) {
-  const { vnoise, ridged } = noise, { half, rail } = road, valley = kind === "valley", STEP = 2, around = count * len, N = around / STEP, K = TAU / 600, LOW = valley ? -11 : -46;
+  const { vnoise, ridged } = noise, { rail } = road, half = PLAN, valley = kind === "valley", STEP = 2, around = count * len, N = around / STEP, K = TAU / 600, LOW = valley ? -11 : -46;
   const tunnel = road.tunnel || (() => false), wind = (z) => (valley ? 0 : P_(z, "hillroad")), wx = (z) => 120 * Math.sin(K * z) + 7 * Math.sin(TAU * z / 250 + 1) + 1.2 * Math.sin(TAU * z / 125), px = (z) => 45 * Math.sin(TAU * z / 1800) + 18 * Math.sin(TAU * z / 750 + 1);
   // where the water comes down: always from the mountain on the right, over the road and down to the river on the left
-  const fords = [];
+  const fords = [], canals = [], CAN = new Int8Array(N);      // CAN: which canal (its number + 1) lies beside each piece of road
   if (valley) fords.push(-300);
   else for (let k = 0, z = -150; z > -around; z -= k++ % 2 ? 1800 : 1200) if (wind(z) > 0.93 && wind(z - 120) > 0.9 && wind(z + 120) > 0.9 && !tunnel(z)) fords.push(z);      // one in every land of hills, with proper road between them
   const nearFord = (z) => { let best = 1e9; const m = -mod(-z, around); for (const f of fords) for (const k of [0, around, -around]) { const d = m - f - k; if (Math.abs(d) < Math.abs(best)) best = d; } return best; };       // + before it, - after it (we drive towards -z)
@@ -128,8 +131,8 @@ export function makeWay(kind, count, len, off, P_, noise, road) {
   const wet = (z) => { const f = Math.abs(quickFord(z)); return 1 - smooth(WET - 3, WET + 1.5, f); };
   const riverSide = (z, side) => (valley ? -110 - 6 * Math.sin(TAU * z / 500) - 3 * Math.sin(TAU * z / 187.5 + 2) : side * (216 + 34 * high(z) / CLIMB + 8 * Math.sin(TAU * z / 500 + side) + 4 * Math.sin(TAU * z / 214.2857 + 2))), RIVER = valley ? 24 : 13;
   const level = (zf) => y(zf) + 0.15;                            // how high the water stands at a crossing
-  /** The point s metres along the road from the middle of a crossing (on the way we drive), d metres right of the road's middle. */
-  const at = (zf, s, d) => { const z = zf - s, t = -(x(z - 1) - x(z + 1)) / 2, c = 1 / Math.hypot(1, t); return [x(z) + c * d, z - c * t * d]; };
+  /** The point s metres along the road from the middle of a crossing (on the way we drive), d metres right of the road's middle (as planned, see road.js). */
+  const at = (zf, s, far) => { const d = laid(far), z = zf - s, t = -(x(z - 1) - x(z + 1)) / 2, c = 1 / Math.hypot(1, t); return [x(z) + c * d, z - c * t * d]; };
   const jag = (a, b) => ridged(a / 95, b / 95, 4) + (vnoise(a / 21, b / 21) - 0.5) * 0.16 + (vnoise(a / 9, b / 11) - 0.5) * 0.07;
   /** The land without anything built on it. d: how far from the road (m), measured square to it. */
   function land(px_, z, d, side, base) {
@@ -166,8 +169,12 @@ export function makeWay(kind, count, len, off, P_, noise, road) {
   /** Where rock hangs out over the road, and where the road is cut through deep snow: [from, to]. */
   const overhangs = [], cuts = []; if (valley) overhangs.push([-955, -1050]); else for (let k = 0; k < count; k++) for (const z of [-700 - 1500 * k + (k % 2 ? 100 : 0)]) { const m = z - 150; if (tunnel(z) && [40, 0, -40].every((q) => wind(m + q) > 0.95 && !tunnel(m + q - 0) && rough(m + q) === 0) && Math.abs(x(m)) > 50) overhangs.push([m + 42, m - 42]); }
   /** Height of the land. plain(): what the plains' own rule gives there. */
-  function ground(px_, z, plain) {
-    const w = valley ? 1 : hilly(z), n_ = near(px_, z), off = n_.d, d = Math.abs(off), base = valley ? y(z) : mix(y(n_.z), slope(z), smooth(half + 8, 38, d));      // level across the road, then easing into the slope
+  function ground(px_, z, plain, whole) {
+    const h = land0(px_, z, plain), k = whole ? 0 : CAN[mod(Math.floor(-z / STEP), N)]; if (!k) return h;
+    const c = canals[k - 1], n = near(px_, z), d = planned(n.d) * c.side; if (d < 8 || d > 25.5) return h; const q = mod(c.a + 60 - n.z, around) - 60; return q > -7 && q < c.len + 7 ? Math.min(h, y(n.z) - 2.1) : h;      // room for the canal
+  }
+  function land0(px_, z, plain) {
+    const w = valley ? 1 : hilly(z), n_ = near(px_, z), off = planned(n_.d), d = Math.abs(off), base = valley ? y(z) : mix(y(n_.z), slope(z), smooth(half + 8, 38, d));      // level across the road, then easing into the slope
     let h;
     if (w <= 0.001) h = plain();
     else {
@@ -191,15 +198,26 @@ export function makeWay(kind, count, len, off, P_, noise, road) {
   for (const f of fords) if (P_(f, "bare") > 0.6 && P_(f, "icy") > 0.8) { cuts.push([f + REACH - 15, f + 105], [f - 105, f - REACH + 15]); }
   const white = (z) => (valley ? 0 : smooth(0.5, 0.8, P_(z, "white")));
   const inside = (list, z, pad = 0) => list.some(([a, b]) => { const m = mod(a + pad - z, around); return m < a - b + 2 * pad; });
-  return { kind, near, along, /** 0 where a deep gorge takes the lake beside the road away, else 1. */ kept: (z) => { const { b, d } = span(z); return b?.gorge ? smooth(b.hb + 30, b.hb + 170, Math.abs(d)) : 1; }, y0, spans, span, lake, onSpan: (z, pad = 0) => { const { b, d } = span(z); return !!b && Math.abs(d) < b.hb + pad; }, stops, slope, bends, reaches, REACH, DROP, hillSide, overhangs, cuts, white,
+  const wetland = (z) => P_(z, "seaR") > 0 ? -1 : P_(z, "lakeL") > 0 || P_(z, "seaL") > 0 ? 1 : 0;
+  canals.push(...chooseCanals({ fords, around, REACH, y, valley, side: (z) => (hilly(z) > 0.6 || valley ? hillSide(z) : wetland(z) || (Math.floor(-z / 900) % 2 ? 1 : -1)),
+    dry: (z) => { const { b, d } = span(z); return !tunnel(z) && !inside(overhangs, z, 24) && !inside(cuts, z, 12) && (white(z) < 0.3 || rough(z) > 0.95) && !(b && Math.abs(d) < b.hb + 90) && bends(z) < 0.12 && !(P_(z, "seaR") > 0 && (P_(z, "lakeL") > 0 || P_(z, "seaL") > 0)) && Math.abs(quickFord(z)) > 86 && (valley || hilly(z) < 0.03 || hilly(z) > 0.97); } }));
+  canals.forEach((c, i) => { for (let z = c.a + 24; z > c.b - 24; z -= STEP) CAN[mod(Math.floor(-z / STEP), N)] = i + 1; });
+  /** Where a point lies by the nearest canal: { c, q: metres past its beginning, d: metres from the road's middle }, or null. */
+  const byCanal = (px_, z) => { const k = CAN[mod(Math.floor(-z / STEP), N)]; if (!k) return null; const c = canals[k - 1], n = near(px_, z), d = planned(n.d) * c.side; return d > 0 ? { c, d, q: mod(c.a + 60 - n.z, around) - 60 } : null; };
+  const inCanal = (px_, z, room = 0) => { const w = byCanal(px_, z); return !!w && w.d < OUT + room && w.d > IN - room && w.q > -room && w.q < w.c.len + room; };
+  return { kind, near, along, canals, inCanal, byCanal,
+    /** Is the ground here part of the bank around a canal (see bankNet)? */ onBank: (px_, z) => { const w = byCanal(px_, z); return !!w && w.d > IN && w.d < BANK && w.q > -PAD && w.q < w.c.len + PAD; },
+    /** Nobody but the fish lives by a canal. */ canalQuiet: (px_, z) => { const w = byCanal(px_, z); return !!w && w.d < 40 && w.q > -12 && w.q < w.c.len + 12; },
+    /** Does a canal run beside the road within room metres of z, on that side? */ canalWithin: (z, side, room) => canals.some((c) => c.side === side && mod(c.a + room - z, around) < c.len + 2 * room),
+    /** How low the barrier is here: 0 as everywhere, 1 low, so that the fish can be seen over it. */ lowRail: (z, side) => { const k = CAN[mod(Math.floor(-z / STEP), N)], c = k && canals[k - 1]; if (!c || c.side !== side) return 0; const q = mod(c.a + 60 - z, around) - 60; return smooth(-7, -1, q) * (1 - smooth(c.len + 1, c.len + 7, q)); }, /** 0 where a deep gorge takes the lake beside the road away, else 1. */ kept: (z) => { const { b, d } = span(z); return b?.gorge ? smooth(b.hb + 30, b.hb + 170, Math.abs(d)) : 1; }, y0, spans, span, lake, onSpan: (z, pad = 0) => { const { b, d } = span(z); return !!b && Math.abs(d) < b.hb + pad; }, stops, slope, bends, reaches, REACH, DROP, hillSide, overhangs, cuts, white,
     /** How high the ploughed snow lies along the road (0..1), and where painted stones stand along the drop: 1 red and white, 2 white under hanging rock. */
     bank: (z) => { let s = 0; for (const k of [-9, -3, 3, 9]) s += tunnel(z + k) || inside(overhangs, z + k, 4) ? 0 : white(z + k) * (1 - rough(z + k)) / 4; return s; },
-    parapet: (z, side) => { if (valley ? side > 0 && inside(overhangs, z, 2) : side === hillSide(z) && inside(overhangs, z, 2)) return 2; return white(z) > 0.5 && side !== hillSide(z) && !tunnel(z) && rough(z) === 0 ? 1 : 0; },
-    covered: (z, pad = 0) => inside(overhangs, z, pad) || inside(cuts, z, pad), valley, around, x, y, hilly, rough, wet, ford: quickFord, fords, ground, riverX: riverSide, RIVER, low: LOW, nearFord, WET, half, rail, level, at,
+    parapet: (z, side) => { const k_ = CAN[mod(Math.floor(-z / STEP), N)]; if (k_ && canals[k_ - 1].side === side) return 0; if (valley ? side > 0 && inside(overhangs, z, 2) : side === hillSide(z) && inside(overhangs, z, 2)) return 2; return white(z) > 0.5 && side !== hillSide(z) && !tunnel(z) && rough(z) === 0 ? 1 : 0; },
+    covered: (z, pad = 0) => inside(overhangs, z, pad) || inside(cuts, z, pad), valley, around, x, y, hilly, rough, wet, ford: quickFord, fords, ground, riverX: riverSide, RIVER, low: LOW, nearFord, WET, half: HALF, rail, level, at,
     /** The waterfall of a crossing (see buildFall in water.js). */
     fallAt,
     /** Is it under the river, or in the stream? */
-    inRiver: (px_, z) => lake(px_, z) < 3 || (valley || hilly(z) > 0.95) && (px_ < 0 || reaches(z) < 0.05) && Math.abs(px_ - riverSide(z, px_ < 0 ? -1 : 1)) < RIVER + 2.5 || (px_ > x(z) ? Math.abs(quickFord(z)) < 74 && px_ - x(z) < 72 : Math.abs(quickFord(z)) < 60 && px_ > riverSide(z, -1)),
+    inRiver: (px_, z) => inCanal(px_, z, 1) || lake(px_, z) < 3 || (valley || hilly(z) > 0.95) && (px_ < 0 || reaches(z) < 0.05) && Math.abs(px_ - riverSide(z, px_ < 0 ? -1 : 1)) < RIVER + 2.5 || (px_ > x(z) ? Math.abs(quickFord(z)) < 74 && px_ - x(z) < 72 : Math.abs(quickFord(z)) < 60 && px_ > riverSide(z, -1)),
     slip: (z) => rough(z) };
 }
 
@@ -236,14 +254,21 @@ const HOUSES = new Set(["gompa", "ladakhhouse", "woodhouse", "temple", "dhaba", 
 const GRAIN = `varying vec3 vAt; varying float vWhat, vAo, vGro; uniform float uNight, uSnowOn;
   float lh(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
   float ln(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(lh(i), lh(i + vec2(1, 0)), f.x), mix(lh(i + vec2(0, 1)), lh(i + vec2(1, 1)), f.x), f.y); }`;
+// one layer of single leaves, each in its own cell: how much of a leaf is here, and which leaf it is
+const LEAVES = `
+  #ifdef LEAVES
+    vec2 leafAt(vec2 p, float w) { vec2 c = floor(p); float h = lh(c), a = h * 6.2832; vec2 d = fract(p) - 0.5 - (vec2(lh(c + 7.3), lh(c + 3.1)) - 0.5) * 0.24; d = vec2(d.x * cos(a) + d.y * sin(a), d.y * cos(a) - d.x * sin(a)); float q = d.x / 0.52; return vec2((0.27 * (1.0 - q * q) - abs(d.y)) * step(h * 0.55, w * 1.5), h); }
+  #endif`;
 export class Lands {
   constructor() { this.g = {}; this.info = {}; this.mats = {}; this.u = { uTime: { value: 0 }, uNight: { value: 0 }, uSnowOn: { value: 0 } }; this.walkers = new Set(); this.shoals = new Set(); }
   async load(...urls) { await Promise.all(urls.map((u) => this.one(u))); return this; }
-  async one(url) {
+  one(url) { return ((this.jobs ||= {})[url] ||= this.fetch(url).catch((e) => { delete this.jobs[url]; throw e; })); }
+  async fetch(url) {
     const r = await fetch(url); if (!r.ok) throw new Error(url + " " + r.status);
     const raw = await new Response(r.body.pipeThrough(new DecompressionStream("deflate"))).arrayBuffer(), n = new DataView(raw).getUint32(4, true), list = JSON.parse(new TextDecoder().decode(new Uint8Array(raw, 8, n))), from = 8 + n;
     for (const m of list) {
       const g = new THREE.BufferGeometry(), q = new Uint16Array(raw, from + m.p, m.n * 4), p = new Float32Array(m.n * 3); for (let i = 0; i < m.n; i++) for (let a = 0; a < 3; a++) p[i * 3 + a] = q[i * 4 + a] / 65535 * m.size + m.lo[a];
+      const near_ = NARROW[m.name]; if (near_) for (let i = 0; i < p.length; i += 3) p[i] = near_ === 1 ? laid(p[i]) : p[i] * near_;
       g.setAttribute("position", new THREE.BufferAttribute(p, 3)); const put = (name, T, at, size, off = 0) => g.setAttribute(name, new THREE.InterleavedBufferAttribute(new THREE.InterleavedBuffer(new T(raw, from + at, m.n * 4), 4), size, off, true));
       put("normal", Int8Array, m.nn, 3); put("color", Uint8Array, m.c, 3); g.setAttribute("what", new THREE.InterleavedBufferAttribute(g.attributes.color.data, 1, 3, true)); put("more", Uint8Array, m.b, 4);
       g.setIndex(new THREE.BufferAttribute(m.w ? new Uint32Array(raw, from + m.f, m.i) : new Uint16Array(raw, from + m.f, m.i), 1)); g.computeBoundingSphere(); g.computeBoundingBox(); g.boundingSphere.radius += 0.6;
@@ -256,11 +281,11 @@ export class Lands {
   mat(flavour = "", tall = 1) {
     const key = flavour + tall; if (this.mats[key]) return this.mats[key];
     const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: flavour === "leaf" ? THREE.DoubleSide : THREE.FrontSide }), u = { ...this.u, uTall: { value: tall } };
-    if (flavour === "people") m.defines = { PEOPLE: 1 }; if (flavour === "fish") m.defines = { FISH: 1 }; if (flavour === "house") m.defines = { HOUSE: 1 }; if (flavour === "sea") m.defines = { SEA: 1 };
+    if (flavour === "people") m.defines = { PEOPLE: 1 }; if (flavour === "fish") m.defines = { FISH: 1 }; if (flavour === "house") m.defines = { HOUSE: 1 }; if (flavour === "leaf") m.defines = { LEAVES: 1 }; if (flavour === "sea") m.defines = { SEA: 1 };
     m.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, u);
-      sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nuniform float uTall;\n" + SWAY).replace("#include <beginnormal_vertex>", "vec3 objectNormal = normalize(normal), bent = position; vAt = position; vWhat = what * 255.0 / 25.0; vAo = more.x; vGro = more.w; move(bent, objectNormal);").replace("#include <begin_vertex>", "vec3 transformed = bent;");
-      sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\n" + GRAIN)
+      sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nuniform float uTall;\n" + SWAY).replace("#include <beginnormal_vertex>", "vec3 objectNormal = normalize(normal), bent = position; vAt = position; vWhat = what * 255.0 / 25.0; vAo = more.x; vGro = more.w;\n#ifdef LEAVES\n vGro = more.z;\n#endif\n move(bent, objectNormal);").replace("#include <begin_vertex>", "vec3 transformed = bent;");
+      sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\n" + GRAIN + LEAVES)
         .replace("#include <color_fragment>", `
           vec3 base = pow(vColor.rgb, vec3(2.2)); int k = int(vWhat + 0.5); float fine = 1.0 - smoothstep(0.02, 0.09, fwidth(vAt.x) + fwidth(vAt.y) + fwidth(vAt.z)), rough_ = 0.85, metal_ = 0.0, glow_ = 0.0;
           float wash = ln(vAt.xy * 0.7 + vAt.z * 0.6), spot = ln((vAt.xy + vAt.zz * 0.8) * 5.0);
@@ -274,6 +299,15 @@ export class Lands {
           }
           else if (k == 1) { vec2 q = face * vec2(1.5, 2.9); q.x += mod(floor(q.y), 2.0) * 0.5; vec2 f = fract(q); float j = max(smoothstep(0.07, 0.0, min(f.x, 1.0 - f.x)), smoothstep(0.11, 0.0, min(f.y, 1.0 - f.y))); base *= (0.78 + 0.34 * lh(floor(q))) * (0.85 + 0.3 * spot); base *= 1.0 - 0.38 * j * fine; rough_ = 0.95; }
           else if (k == 2) { float g = ln(vec2(face.x * 26.0, face.y * 2.0)) * 0.6 + ln(face * 9.0) * 0.4; base *= 1.0 + (g - 0.5) * 0.6 * fine; rough_ = 0.7; }
+          #ifdef LEAVES
+          else if (k == 4) {                                                // a spray of leaves: three layers of them, with the sky between
+            float px = length(fwidth(vAt)), size_ = 0.2 * exp2(ceil(max(0.0, log2(px * 2.1 / 0.2)))); vec2 lp = face / size_; vec2 l1 = leafAt(lp, vGro), l2 = leafAt(mat2(0.8, 0.6, -0.6, 0.8) * lp * 1.13 + 3.7, vGro + 0.1), l3 = leafAt(mat2(0.45, -0.89, 0.89, 0.45) * lp * 0.94 + 8.1, vGro + 0.2);
+            float shade_; vec2 l_; if (l1.x > 0.0) { l_ = l1; shade_ = 1.12; } else if (l2.x > 0.0) { l_ = l2; shade_ = 0.86; } else if (l3.x > 0.0) { l_ = l3; shade_ = 0.62; } else discard;
+            base = mix(vec3(dot(base, vec3(0.3, 0.6, 0.1))), base, 0.86) * 0.8; base *= shade_ * (0.72 + 0.56 * l_.y) * (0.88 + 0.16 * smoothstep(0.0, 0.09, l_.x)) * (0.86 + 0.28 * wash); base = mix(base, base.grb * vec3(1.0, 1.0, 0.8), 0.12 * step(0.8, l_.y)); rough_ = 0.72; }
+          else if (k == 3) {                                                // needles: a bough that frays at its edge
+            float px = length(fwidth(vAt)), size_ = 0.045 * exp2(ceil(max(0.0, log2(px * 1.6 / 0.045)))); float a = lh(floor(face / size_)), b = ln(face / size_ * 0.35);
+            if (vGro < 0.1 + 0.62 * a * (0.5 + b)) discard; base *= (0.6 + 0.55 * a) * (0.62 + 0.5 * vGro) * (0.8 + 0.4 * wash); rough_ = 0.85; }
+          #endif
           else if (k == 3) { rough_ = 0.36; metal_ = 0.55; base *= 0.92 + 0.16 * wash; }
           else if (k == 4) { rough_ = 0.12; glow_ = step(0.35, lh(floor(vAt.xy * 0.45) + floor(vAt.zz * 0.45)));
           #ifdef HOUSE
@@ -302,10 +336,11 @@ export class Lands {
           float shut = mix(0.28, 1.0, vAo); base *= shut;
           float cap = uSnowOn * smoothstep(0.35, 0.8, normalize((vec4(normalize(vNormal), 0.0) * viewMatrix).xyz).y) * step(0.5, vAo); base = mix(base, vec3(0.86, 0.89, 0.95), cap);
           diffuseColor.rgb = base;`)
+        .replace("#include <normal_fragment_begin>", "#include <normal_fragment_begin>\n#ifdef LEAVES\n if (k == 3 || k == 4) normal = normalize(vNormal);\n#endif")
         .replace("#include <roughnessmap_fragment>", "float roughnessFactor = rough_;").replace("#include <metalnessmap_fragment>", "float metalnessFactor = metal_;")
         .replace("#include <emissivemap_fragment>", flavour === "" || flavour === "house" ? "totalEmissiveRadiance += vec3(1.0, 0.62, 0.26) * glow_ * uNight * 0.9;" : flavour === "tower" ? "totalEmissiveRadiance += vec3(1.0, 0.72, 0.4) * glow_ * uNight + diffuseColor.rgb * uNight * (0.10 + 0.22 * smoothstep(100.0, 160.0, vAt.y));" : flavour === "leaf" ? "totalEmissiveRadiance += diffuseColor.rgb * 0.1;" : "");
     };
-    m.customProgramCacheKey = () => "lands3" + flavour; return (this.mats[key] = m);
+    m.customProgramCacheKey = () => "lands4" + flavour; return (this.mats[key] = m);
   }
   /** spots: [x, y, z, yaw, scale, tint?] */
   many(name, spots, flavour = "", shadow = true, tall = 1) {
@@ -392,7 +427,7 @@ export function layOut(way, len, off, info, sea, blocked = () => false) {
         if (where === "lake") gap = 38; if (where === "water") gap = name === "rowboat" ? 22 + r() * 45 : 20;
         let o = way.rail + gap + s.hd, ok = false;
         for (let step = 0; step < 12 && !ok; step++, o += 1.5) { s.x = X + fr.co * o * side; s.z = z - fr.si * o * side; ok = corners(s, 0).concat([[s.x - fr.co * side * s.hd, s.z + fr.si * side * s.hd]]).every(([cx, cz]) => toRoad(cx, cz) > way.rail + (small ? 0.6 : 1.4)); }
-        if (!ok || way.valley && side < 0 && o + s.hd > 24 && !small || Math.abs(way.ford(s.z)) < s.hw + 72) continue;
+        if (!ok || way.canalWithin(s.z, side, s.hw + 30) || way.valley && side < 0 && o + s.hd > 17.6 && !small || Math.abs(way.ford(s.z)) < s.hw + 72) continue;
         if (all.some((q) => { const dz = Math.abs(mod(q.z - s.z + way.around / 2, way.around) - way.around / 2); return dz < q.reach + s.reach + 3 && clash(s, q, small || q.small ? 0.35 : 1); })) continue;
         s.small = small; s.o = o; s.y = where === "lake" ? way.y(z) - 3.25 : where === "water" ? way.y(z) - (land === 4 ? 3.05 : 4.05) : way.y(hill && !way.valley ? z : s.z) - (where === "shore" ? 0.5 : 0.12);
         s.flat = where !== "water" && !small; s.turn = along ? fr.yaw + (r() < 0.5 ? Math.PI : 0) : small && name !== "milestone" ? r() * TAU : Math.atan2(-side * fr.co, side * fr.si); add(s); break;
@@ -406,17 +441,23 @@ export function layOut(way, len, off, info, sea, blocked = () => false) {
     for (const s of list) { if (!s.flat) continue; const dz = mod(zz - s.z + way.around / 2, way.around) - way.around / 2, dx = x - s.x, a = Math.abs(dx * s.si + dz * s.co) - s.hw, b = Math.abs(dx * s.co - dz * s.si) - s.hd; if (a > 14 || b > 14) continue; const out = Math.hypot(Math.max(0, a), Math.max(0, b)), t = (1 - smooth(5, 14, out)) * smooth(way.half + 3, way.half + 10, d); h += (s.y - h) * t; }
     return h;
   };
+  // where people live and stand, one after another along the road: animals that people fear keep away from there
+  const lived = all.filter((s) => s.name === "folk" || !s.small && !QUIET.has(s.where) && s.name !== "cairn").map((s) => [mod(-s.z, way.around), s.x]).sort((a, b) => a[0] - b[0]);
+  /** How far it is from here to the nearest people or houses (m; 999 when there are none within 220 m). */
+  const people = (x, z) => { let best = 999; if (!lived.length) return best; const at = mod(-z, way.around); let lo = 0, hi = lived.length; while (lo < hi) { const m = (lo + hi) >> 1; if (lived[m][0] < at) lo = m + 1; else hi = m; } for (const go of [1, -1]) for (let k = 0; k < lived.length; k++) { const s = lived[mod(lo + (go > 0 ? k : -1 - k), lived.length)], dz = Math.abs(mod(s[0] - at + way.around / 2, way.around) - way.around / 2); if (dz > 220 || dz > best) break; best = Math.min(best, Math.hypot(dz, x - s[1])); } return best; };
   const taken = (x, z, room = 1) => { const list = buckets.get(Math.floor(mod(-z, way.around) / B)); if (!list) return false; for (const s of list) { const dz = mod(z - s.z + way.around / 2, way.around) - way.around / 2, dx = x - s.x; if (Math.abs(dx * s.si + dz * s.co) < s.hw + room && Math.abs(dx * s.co - dz * s.si) < s.hd + room) return true; } return false; };
-  return { all, level, taken, clash, corners, toRoad };
+  return { all, level, taken, people, clash, corners, toRoad };
 }
+/* The bridges' towers were drawn astride a broader road: their legs step in beside this one (1), or the whole tower is drawn in by so much. */
+const NARROW = { towerred: 1, towerteal: 1, toweryellow: 1, viapylon: 1, towerfoot: 1, gantry: 1, pylon: 0.667, pier: 0.72 };
 export { FOLK, TALL };
 const S1 = new THREE.Matrix4(), S2 = new THREE.Quaternion(), S3 = new THREE.Vector3(), S4 = new THREE.Vector3(), S5 = new THREE.Euler();
 const dice = (seed) => { let s = (seed * 2654435761) >>> 0 || 1; return () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; }; };
 const LEAVES_ = new Set(["deodar", "deodarfar", "shadetree", "shadetreefar", "birch", "rhodobush", "banyan", "teabush"]), QUIET = new Set(["water", "lake", "over", "river"]);
 const BLOOMS = ["primula", "geranium", "bluepoppy", "daisy", "anemone", "potentilla", "knotweed", "cobra", "balsam", "broadplant", "fernbush"], FISH = ["trout", "mahseer", "silverfish"];
 /** Everything the two maps add to one piece of road. o: { group, detail, close, solid, z0, z1, ground, seed, P, rich, flow } */
-export function dress(L, way, lay, o) {
-  const { group, detail, close, solid, z0, z1, ground, P } = o, r = dice(o.seed), lists = new Map(), people = [], put = (into, im) => { if (im) into.add(im); return im; };
+export function* dress(L, way, lay, o) {
+  const { group, detail, close, solid, z0, z1, ground, P } = o, r = dice(o.seed), lists = new Map(), people = [], put = (into, im, far) => { if (im) into.add(im); if (im && far) o.lod?.(im, im.geometry, far); return im; };
   const list = (name) => { if (!lists.has(name)) lists.set(name, []); return lists.get(name); };
   for (const s of lay.all) {
     const z = s.z + Math.ceil((z1 - s.z) / way.around) * way.around; if (!(z > z1 && z <= z0)) continue;
@@ -438,16 +479,20 @@ export function dress(L, way, lay, o) {
     const mid = (z0 + z1) / 2, mix = o.forest || {}, firs = (mix.conifer || 0) + (mix.youngtree || 0), share = firs / Math.max(1e-6, firs + (mix.broadleaf || 0) + (mix.bigtree || 0) + (mix.palm || 0) * 0.5), W = (z) => Math.hypot(1, (way.x(z - 1) - way.x(z + 1)) / 2);
     const near = Math.round(P(mid, "trees") * (0.35 + 0.25 * share)), far = Math.round(P(mid, "mtnTrees") * (o.rich ? 2.2 : 0.9));
     for (let k = 0; k < near + far; k++) {
+      if (k % 30 === 29) yield;
       const by = k < near, z = z0 - r() * (z0 - z1), side = r() < 0.5 ? -1 : 1, own = r(), d = by ? (own < share ? way.rail + 5 + Math.pow(r(), 1.3) * 64 : 46 + r() * 34) : 72 + r() * 330, x = way.x(z) + side * W(z) * d, size = 0.62 + r() * 0.75, thick = o.wood(x / 60, z / 60); if (Math.abs(x) > 432 || !by && thick < 0.34 + own * 0.35) continue;
       const h = ground(x, z), rel = h - way.y(z), slope = Math.hypot(ground(x + 3, z) - h, ground(x, z + 3) - h) / 3; if (slope > 1.5 || rel > 150 + own * 60 || way.inRiver(x, z) || o.hill(x, z) || by && (o.across(x, z) < way.rail + 3.6 * size + 0.8 || lay.taken(x, z, 3.4 * size)) || way.hilly(z) < 0.95 && rel < -1.5) continue;
-      const g = 0.62 + r() * 0.5, warm = r() * 0.25, name = own < share ? "deodar" : "shadetree"; list(name + (by && d < 50 ? "" : "far")).push([x, h - 0.25, z, r() * TAU, size * (by ? 1 : 1.12), [g * (1 + warm), g * (1.02 + warm * 0.6), g]]);
+      const g = 0.62 + r() * 0.5, warm = r() * 0.25, fir = own < share, luck = r(), more = (fir ? o.green?.firs : o.green?.leafy)?.filter((k) => L.g[k[0]] && k[1] > 0 && (by && d < 50 || L.g[k[0] + "far"])) || [], fresh = more.length && luck > (o.rich ? 0.12 : fir ? 0.3 : 0.2) ? pick(more, r()) : null, name = fresh || (fir ? "deodar" : "shadetree"), k_ = fresh ? size * (fir ? 1.25 : 1.05) : size;
+      if (fresh && by) { const I = L.info[fresh]; if (o.across(x, z) < way.rail + 0.8 + Math.max(I.hi[0], -I.lo[0], I.hi[2], -I.lo[2]) * k_) continue; LEAVES_.add(fresh); } if (fresh) LEAVES_.add(fresh + "far");
+      const t_ = fresh ? 0.8 + g * 0.3 : 0; list(name + (by && d < 50 ? "" : "far")).push([x, h - 0.25, z, r() * TAU, k_ * (by ? 1 : 1.12), fresh ? [t_ * (1 + warm * 0.3), t_, t_ * (1 - warm * 0.2)] : [g * (1 + warm), g * (1.02 + warm * 0.6), g]]);
       if (by && d < 46) solid.push({ x, z, r: 0.4 });
     }
   }
-  for (const [name, spots] of lists) put(["bike", "milestone", "cairn"].includes(name) ? detail : group, L.many(name, spots, LEAVES_.has(name) ? "leaf" : ""));
+  for (const [name, spots] of lists) { yield; put(["bike", "milestone", "cairn"].includes(name) ? detail : group, L.many(name, spots, LEAVES_.has(name) ? "leaf" : ""), L.g[name + "far"]); }
   // people: those who walk go to and fro in front of their own house, never onto the road
   const crowd = [];
   for (const name of new Set(people.map((p) => p.name))) {
+    yield;
     const mine = people.filter((p) => p.name === name), im = L.many(name, mine.map((p) => { p.y = ground(p.x, p.z); return [p.x, p.y, p.z, p.turn, p.k]; }), "people", true, TALL[name] || 1), base = im.geometry, g = new THREE.BufferGeometry(); for (const a in base.attributes) g.setAttribute(a, base.attributes[a]); g.setIndex(base.index); g.boundingSphere = base.boundingSphere;
     const act = new THREE.InstancedBufferAttribute(new Float32Array(mine.length * 4), 4); act.setUsage(THREE.DynamicDrawUsage); g.setAttribute("act", act); im.geometry = g; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.boundingSphere.radius += 6; mine.forEach((p, i) => act.setXYZW(i, 0, 0, p.pose, p.own));
     im.userData.loose = () => { g.attributes = { act }; g.index = null; g.dispose(); }; detail.add(im); crowd.push({ im, act, mine });
@@ -456,6 +501,7 @@ export function dress(L, way, lay, o) {
   // the river, and the fish in it
   const shoals = [], hilly = (z) => way.valley || way.hilly(z) > 0.95, any = [z0, (z0 + z1) / 2, z1].some(hilly);
   if (any) for (const side of way.valley ? [-1] : [-1, 1]) {
+    yield;
     const m = put(group, new THREE.Mesh(riverPiece(way, z0, z1, side, ground), o.water.flow)); m.receiveShadow = true; m.renderOrder = 6;
     if (Math.abs(way.x((z0 + z1) / 2) - way.riverX((z0 + z1) / 2, side)) > 235) continue;
     for (const [n, name] of FISH.entries()) {
@@ -473,44 +519,52 @@ export function dress(L, way, lay, o) {
   // where a waterfall comes down over the road
   for (const f0 of way.fords) {
     const zf = f0 + Math.ceil((z1 - f0) / way.around) * way.around; if (!(zf > z1 && zf <= z0)) continue;
-    const F = way.fallAt(zf, o.tint, P(zf, "snow")), level = way.level(zf);
+    yield; const F = way.fallAt(zf, o.tint, P(zf, "snow")), level = way.level(zf);
     put(group, buildFall(F, o.water, o.rock)); group.userData.wonders?.push({ type: "crossing", x: way.x(zf) + 26, y: level + 14, z: zf, r: 50 });
-    group.add(edgeWall(way, zf, level, o.rock, o.tint));
-    const W = crossingPiece(way, zf, ground, F); for (const g of W.flows) { const m = put(group, new THREE.Mesh(g, o.water.flow)); m.receiveShadow = true; m.renderOrder = 6; }
+    yield; group.add(yield* edgeWall(way, zf, level, o.rock, o.tint));
+    yield; const W = crossingPiece(way, zf, ground, F); for (const g of W.flows) { const m = put(group, new THREE.Mesh(g, o.water.flow)); m.receiveShadow = true; m.renderOrder = 6; }
     W.falls.forEach((g, n) => { put(group, new THREE.Mesh(g, o.water.fall)).renderOrder = 7 + n; }); put(group, sprayOf(W.list, o.water.spray));
-    for (let k = 0; k < 420; k++) {                              // boulders in the pool at its foot, along both its edges, and all the way down to the river
+    yield; for (let k = 0; k < 420; k++) {                              // boulders in the pool at its foot, along both its edges, and all the way down to the river
       const s = (r() * 2 - 1) * 60, big = 0.5 + r() * r() * 2.9; let x, z;
-      if (r() < 0.42) { [x, z] = way.at(zf, s, mix(way.rail + 1.4 + big * 0.7, footOf(F, s) + 1, Math.pow(r(), 0.6))); }
-      else { const [xe, ze] = way.at(zf, s, -way.rail - 3.2 - big * 0.7), end = way.riverX(ze, -1) + way.RIVER; x = mix(xe - 2, end, Math.pow(r(), 1.3)); z = ze; }
+      if (r() < 0.42) { [x, z] = way.at(zf, s, mix(planned(way.rail + 1.4 + big * 0.7), footOf(F, s) + 1, Math.pow(r(), 0.6))); }
+      else { const [xe, ze] = way.at(zf, s, -planned(way.rail + 3.2 + big * 0.7)), end = way.riverX(ze, -1) + way.RIVER; x = mix(xe - 2, end, Math.pow(r(), 1.3)); z = ze; }
       if (Math.abs(o.across(x, z)) < way.rail + 1 + big * 0.6) continue; list("rock" + Math.floor(r() * 3)).push([x, ground(x, z) + 0.28 * big, z, r() * TAU, big, tone(r)]);
     }
   }
   // the bridges, the water under them, and what lives and sails there
   for (const b of way.spans) for (const turn of [0, 1]) {
     const zb = b.z + (Math.ceil((z1 - b.hb - 40 - b.z) / way.around) + turn) * way.around; if (zb - b.hb - 40 > z0 || zb + b.hb + 40 < z1) continue;
-    buildBridge(L, way, b, zb, z0, z1, group); const g = spanWater(way, b, zb, z0, z1, ground); if (g) { const m = put(group, new THREE.Mesh(g, o.water.flow)); m.renderOrder = 6; }
-    if (zb > z1 && zb <= z0) group.userData.sea = seaLife(L, way, b, zb, group, o.water, r);
+    yield; buildBridge(L, way, b, zb, z0, z1, group); yield; const g = spanWater(way, b, zb, z0, z1, ground); if (g) { const m = put(group, new THREE.Mesh(g, o.water.flow)); m.renderOrder = 6; }
+    yield; if (zb > z1 && zb <= z0) group.userData.sea = seaLife(L, way, b, zb, group, o.water, r);
+  }
+  yield;
+  // the canals beside the road, and the small fish in them
+  for (const c of way.canals) for (const q of [0, 1]) {
+    const turn = (Math.floor(-z0 / way.around) + q) * way.around - 0, a = c.a - turn, b = c.b - turn; if (a <= z1 || b >= z0) continue; yield;
+    const made = buildCanal(L, way, c, a, b, z0, z1, o.water.flow, r, FISH); if (!made) continue; group.add(made.walls, made.water, ...made.stones); for (const s of made.shoals) { detail.add(s.im); (group.userData.small ||= []).push(s); }
   }
   // no road before and after it: a bed of loose stones
   if (way.rough(z0) > 0 || way.rough(z1) > 0 || way.rough((z0 + z1) / 2) > 0) layStones(detail, way.stops(z0, z1, 8), way.rough, (z, a) => { const t = -(way.x(z - 1) - way.x(z + 1)) / 2, c = 1 / Math.hypot(1, t); return [way.x(z) + c * a, z - c * t * a]; }, way.y, o.wet);
   const own = (list) => list.flatMap(([a, b]) => { const turn = Math.floor((-z0) / way.around) * way.around, all = []; for (const q of [0, way.around, -way.around]) { const from = Math.min(z0, a - turn - q), to = Math.max(z1, b - turn - q); if (from - to > 1) all.push([from, to, a - turn - q, b - turn - q]); } return all; });
-  for (const s of own(way.cuts)) group.add(snowWalls(way, s, ground, o.wood)); if (!way.valley && [z0, (z0 + z1) / 2, z1].some((z) => way.white(z) > 0)) group.add(snowWalls(way, [z0, z1, z0 + 1e5, z1 - 1e5], ground, o.wood, way.bank)); for (const s of own(way.overhangs)) group.add(overhang(way, s, ground, o.wood, o.rock, o.tint));
-  for (let k = 0; k < 3; k++) if (lists.has("rock" + k)) { const im = put(group, L.many("stone" + (k + 1), lists.get("rock" + k))); if (im) im.renderOrder = 4; }
+  for (const s of own(way.cuts)) group.add(yield* snowWalls(way, s, ground, o.wood)); if (!way.valley && [z0, (z0 + z1) / 2, z1].some((z) => way.white(z) > 0)) group.add(yield* snowWalls(way, [z0, z1, z0 + 1e5, z1 - 1e5], ground, o.wood, way.bank)); for (const s of own(way.overhangs)) group.add(yield* overhang(way, s, ground, o.wood, o.rock, o.tint));
+  for (let k = 0; k < 3; k++) if (lists.has("rock" + k)) { yield; const im = put(group, L.many("stone" + (k + 1), lists.get("rock" + k))); if (im) im.renderOrder = 4; }
   // tea in rows round the slopes, and the flowers of the valley
   const mid = (z0 + z1) / 2, tea = P(mid, "tea"), free = (x, z, room) => !lay.taken(x, z, room) && !way.inRiver(x, z) && !o.hill(x, z), W = (z) => Math.hypot(1, (way.x(z - 1) - way.x(z + 1)) / 2);
   if (tea > 0.05 && L.g.tea) {
     const near = [], far = [], tones = ["#86b53a", "#93c244", "#79a834", "#9fcb50"];
     for (let row = 0; row < 22; row++) for (let z = z0 - 0.8; z > z1; z -= 1.75) for (const side of [-1, 1]) {
+      if (side < 0 && Math.round((z0 - z) / 1.75) % 40 === 0) yield;
       const d = way.rail + 5.2 + row * 2.6, zz = z + (row % 2) * 0.8, x = way.x(zz) + side * W(zz) * d; if (r() > tea * 0.97 || (Math.floor((zz + row * 7) / 34) % 5 === 0 && r() < 0.8)) continue; const h = ground(x, zz); if (h < way.y(zz) - 24 || Math.abs(ground(x + 2, zz) - h) > 1.7 ||  !free(x, zz, 1.3)) continue;
       (row < 1 && r() < 0.3 ? near : far).push([x, h - 0.12, zz, r() * TAU, 0.8 + r() * 0.22, tones[Math.floor(r() * 4)]]);
     }
     put(detail, L.many("teabush", near, "leaf")); const t = put(detail, L.many("tea", far, "leaf", false));
   }
   if (way.valley) {
-    const n = o.rich ? 520 : 200, by = BLOOMS.map(() => []);
-    for (let k = 0; k < n * 3; k++) { if (by.reduce((a, b) => a + b.length, 0) >= n) break; const z = z0 - r() * (z0 - z1), side = r() < 0.55 ? -1 : 1, d = way.rail + 1 + Math.pow(r(), 1.25) * (side < 0 ? 34 : 30), kind = Math.floor(r() * BLOOMS.length);
+    const KINDS_ = [...BLOOMS, ...(o.beds || []).filter((k) => L.g[k])], n = o.rich ? 700 : 260, by = KINDS_.map(() => []);
+    for (let k = 0; k < n * 3; k++) { if (by.reduce((a, b) => a + b.length, 0) >= n) break; const z = z0 - r() * (z0 - z1), side = r() < 0.55 ? -1 : 1, d = way.rail + 1 + Math.pow(r(), 1.25) * (side < 0 ? 34 : 30), kind = Math.floor(r() * KINDS_.length);
+      if (k % 40 === 39) yield;
       for (let c = 0; c < 5; c++) { const zz = z + (r() - 0.5) * 5, x = way.x(zz) + side * d + (r() - 0.5) * 4; if (Math.abs(x) < way.rail + 0.9 || zz > z0 || zz < z1 || !free(x, zz, 0.3)) continue; by[kind].push([x, ground(x, zz) - 0.03, zz, r() * TAU, 1.25 + r() * 1.0]); } }
-    BLOOMS.forEach((name, k) => { const im = put(close, L.many(name, by[k], "leaf", false)); });
+    KINDS_.forEach((name, k) => { const im = put(close, L.many(name, by[k], "leaf", false)); if (im) im.name = name; });
   }
 }
 const tone = (r) => { const g = 0.62 + r() * 0.5; return [0.56 * g, 0.53 * g, 0.48 * g]; };
@@ -527,6 +581,7 @@ export function live(way, group, dt, t, z, x = 0, splash = null) {
     });
     if (moved) { im.instanceMatrix.needsUpdate = true; act.needsUpdate = true; }
   }
+  for (const s of group.userData.small || []) swim(way, s, dt, t, z, splash);
   for (const s of group.userData.shoals || []) if (s.B) {
     s.mine.forEach((f, i) => {
       f.z += f.v * dt; if (f.z > s.z0) f.z -= s.z0 - s.z1; if (f.z < s.z1) f.z += s.z0 - s.z1; const l = leapOf(s.B, (t + f.own) % s.B.rest), x = way.riverX(f.z, s.side) + f.a, out = l.air > 0 && l.y > -0.4 ? 1 : 0; im4(s.im, i, x, way.low + 0.35 + l.y, f.z, -l.up, f.v > 0 ? 0 : Math.PI, f.k);

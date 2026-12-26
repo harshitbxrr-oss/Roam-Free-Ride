@@ -1,7 +1,7 @@
 // Opening the packed scenery: the shapes in a file, and the coarser ones for further away. No picture work here, so a worker
 // beside the game can do it (treeworker.js) while the drive or the loading screen goes on.
 import * as THREE from "three";
-const pause = () => new Promise((go) => setTimeout(go, 0)), utf8 = new TextDecoder();
+const pause = () => typeof document === "undefined" ? null : new Promise((go) => setTimeout(go, 0)), utf8 = new TextDecoder();
 const unzig = (v) => (v >>> 1) ^ -(v & 1);
 export function shape(h, b, at) {
   const n = h.v, pos = new Float32Array(n * 3), nor = new Int8Array(n * 4), wide = Array.isArray(h.uv), uv = wide ? new Float32Array(n * 2) : new Uint16Array(n * 2);
@@ -20,11 +20,14 @@ export function shape(h, b, at) {
 }
 /** The same shape with nothing finer than `cell` metres in it. Seams in the picture and turned-away sides stay apart, so it looks the
     same from as far away as `cell` is smaller than a dot on the screen. */
-export function thin(geo, cell) {
+export function thin(geo, cell) { const s = thinSteps(geo, cell); let r; do r = s.next(); while (!r.done); return r.value; }
+/** The same, stopping for breath now and then. */
+export function* thinSteps(geo, cell) {
   const paint = geo.attributes.color, p = geo.attributes.position, q = geo.attributes.normal, uv = geo.attributes.uv, ix = geo.index.array, n = p.count;
   let size = 1024; while (size < n * 1.5) size *= 2;
   const table = new Int32Array(size).fill(-1), k1 = new Int32Array(n), k2 = new Int32Array(n), to = new Uint32Array(n), first = [], P = [], N = []; let made = 0;
   for (let i = 0; i < n; i++) {
+    if (i % 8192 === 8191) yield;
     const x = Math.round(p.getX(i) / cell) & 1023, y = Math.round(p.getY(i) / cell) & 1023, z = Math.round(p.getZ(i) / cell) & 1023;
     const a = x | y << 10 | z << 20, b = (q ? (q.getX(i) > 0 ? 1 : 0) | (q.getY(i) > 0 ? 2 : 0) | (q.getZ(i) > 0 ? 4 : 0) : 0) | (paint ? (paint.getX(i) * 31 & 31) << 3 | (paint.getY(i) * 31 & 31) << 8 | (paint.getZ(i) * 31 & 31) << 13 : 0) | (uv ? (Math.floor(uv.getX(i) * 12) & 63) << 3 | (Math.floor(uv.getY(i) * 12) & 63) << 9 : 0);
     let h = (Math.imul(a, 0x9E3779B1) ^ Math.imul(b, 0x85EBCA6B)) >>> 0; h = (h ^ h >>> 15) & size - 1;
@@ -34,7 +37,7 @@ export function thin(geo, cell) {
     to[i] = m; P[m * 3] += p.getX(i); P[m * 3 + 1] += p.getY(i); P[m * 3 + 2] += p.getZ(i); N[m]++;
   }
   const idx = []; for (let t = 0; t < ix.length; t += 3) { const a = to[ix[t]], b = to[ix[t + 1]], c = to[ix[t + 2]]; if (a !== b && b !== c && a !== c) idx.push(a, b, c); }
-  if (idx.length < 12 || idx.length > ix.length * 0.75) return null;
+  yield; if (idx.length < 12 || idx.length > ix.length * 0.75) return null;
   const pos = new Float32Array(made * 3); for (let m = 0; m < made; m++) for (let c = 0; c < 3; c++) pos[m * 3 + c] = P[m * 3 + c] / N[m];
   const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
   if (q) { const d = new Int8Array(made * 4); for (let m = 0; m < made; m++) { d[m * 4] = q.getX(first[m]) * 127; d[m * 4 + 1] = q.getY(first[m]) * 127; d[m * 4 + 2] = q.getZ(first[m]) * 127; } g.setAttribute("normal", new THREE.InterleavedBufferAttribute(new THREE.InterleavedBuffer(d, 4), 3, 0, true)); }

@@ -4,22 +4,7 @@ import * as THREE from "three";
 
 /* car -> [foot of the screen, top of the roof, how much is added], metres */
 export const TALL = {
-  leviathan: [0.918, 1.159, 0.06],
-  thunderjack: [1.034, 1.328, 0.045],
-  ronin: [0.954, 1.297, 0.05],
-  kitsune: [0.954, 1.277, 0.06],
-  raiden: [0.947, 1.273, 0.06],
-  shinobi: [0.954, 1.287, 0.06],
-  toofan: [0.845, 1.205, 0.06],
-  airavat: [0.914, 1.173, 0.06],
-  shesha: [0.78, 1.101, 0.05],
-  trishul: [0.875, 1.227, 0.06],
-  ghostwing: [0.919, 1.245, 0.04],
-  ravager: [0.854, 1.215, 0.05],
-  halcyon: [0.881, 1.133, 0.07],
-  zephyrion: [0.753, 1.067, 0.045],
   "rear-engine-sports-coupe": [0.918, 1.259, 0.04],
-  seabreeze: [0.954, 1.307, 0.04],
 };
 const lift = ([foot, top, more], y) => (y <= foot ? y : y >= top ? y + more : foot + (y - foot) * (1 + more / (top - foot)));
 export function raiseScreen(model, name) {

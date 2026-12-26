@@ -86,7 +86,7 @@ const done = new WeakMap();
 /** Gives one material its surface. Its own small pictures go: they were stretched differently on every part. */
 function give(m, kind, strong) {
   const p = pictures(), u = { value: new THREE.Vector4(KIND[kind], strong, 0, 0) }; done.set(m, u);
-  if (kind === "carbon") { m.map = m.normalMap = null; m.color.set("#ffffff"); u.value.set(KIND.carbon, 0.050, 0.053, 0.060); m.roughness = 0.34; m.metalness = 0.45; }
+  if (kind === "carbon") { m.map = m.normalMap = null; m.color.set("#ffffff"); m.userData.flat = [0.036, 0.038, 0.043]; u.value.set(KIND.carbon, 0.050, 0.053, 0.060); m.roughness = 0.34; m.metalness = 0.45; }
   else if (kind === "paint" || kind === "alloy") { m.normalMap = null; if (m.clearcoatNormalMap) m.clearcoatNormalMap = null; }
   else m.normalMap = null;                                       // (a colour picture stays: it carries the tint)
   m.onBeforeCompile = (sh) => {

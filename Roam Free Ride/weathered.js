@@ -119,17 +119,21 @@ export function makeScreen(model, glass, arms) {
   });
   u.uArms.value = list.length;
   const mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: u, vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false }));
+  {      // where the cabin is, behind the glass
+    g.computeBoundingBox(); const b = g.boundingBox, n = glass.n.clone(), k = 1 / Math.max(1e-6, model.getWorldScale(new THREE.Vector3()).x);
+    mesh.userData.plane = { at: new THREE.Vector4(n.x, n.y, n.z, -n.dot(glass.c)), room: new THREE.Vector3(Math.max(Math.abs(b.min.x), Math.abs(b.max.x)) + 0.12 * k, b.max.y + 0.06 * k, 2.4 * k) };
+  }
   mesh.name = "Weather_on_glass"; mesh.renderOrder = 6; mesh.visible = false; mesh.userData.lamp = true; mesh.castShadow = false; model.add(mesh);
   const last = list.map((w) => w.now || 0); let clear = 9, nextHit = 1;
   /** o: dt, rain, snow (0 to 1, none under a roof), sky, speed, splash (0 to 1: how much road water is about), now */
   mesh.userData.update = (o) => {
     const wet = o.rain > 0.05 || o.snow > 0.05; clear = wet ? 0 : clear + o.dt;
     mesh.visible = clear < 25 && (wet || u.uRain.value + u.uSnow.value > 0.03); if (!mesh.visible) { u.uAge.value = 0; u.uHit.value = 0; data.fill(0); return; }
-    const k = Math.min(1, o.dt * (wet ? 1.5 : 0.12)); u.uRain.value += (o.rain - u.uRain.value) * k; u.uSnow.value += (o.snow - u.uSnow.value) * k;
+    const k = Math.min(1, o.dt * (o.wave ? 8 : wet ? 1.5 : 0.12)); u.uRain.value += (o.rain - u.uRain.value) * k; u.uSnow.value += (o.snow - u.uSnow.value) * k;
     u.uSky.value.copy(o.sky); u.uNow.value = (u.uNow.value + o.dt) % 900; u.uFlow.value += (Math.min(1, Math.max(0, o.speed - 9) / 30) - u.uFlow.value) * Math.min(1, o.dt * 2); u.uAge.value = Math.min(60, u.uAge.value + (wet ? o.dt : 0));
     for (let i = 0; i < data.length; i++) data[i] = Math.min(60, data[i] + (wet ? o.dt : 0));
     list.forEach((w, i) => { const s = u.uSweep.value[i], b = (a) => Math.round((a + s.z) / (s.z + s.w) * (BINS - 1)), now = w.now || 0; if (Math.abs(now - last[i]) > 1e-4) { const a = b(last[i]), c = b(now); for (let j = Math.max(0, Math.min(a, c)); j <= Math.min(BINS - 1, Math.max(a, c)); j++) data[i * BINS + j] = 0; } last[i] = now; });
-    tex.needsUpdate = true; u.uSince.value += o.dt; nextHit -= o.dt;
+    tex.needsUpdate = true; u.uSince.value += o.dt; nextHit -= o.dt; if (o.wave) nextHit = Math.min(nextHit, 0.45);
     if (o.splash > 0.1 && nextHit <= 0) { u.uHit.value = o.splash; u.uSince.value = 0; nextHit = 1.2 + 2.5 * Math.random(); } else if (u.uSince.value > 5) u.uHit.value *= Math.exp(-o.dt);
   };
   return mesh;

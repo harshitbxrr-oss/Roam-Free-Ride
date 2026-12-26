@@ -77,19 +77,25 @@ export const WILD = {
   ibex: { name: "Ibex", height: 1, near: 2, spread: 14, pack: 3 }, lion: { name: "Lion", height: 1.15, near: 3, spread: 14, pack: 4 }, tiger: { name: "Tiger", height: 1.05, near: 3, spread: 14, pack: 6 }, leopard: { name: "Leopard", height: 0.8, near: 2, spread: 12, pack: 5 },
   zebra: { name: "Zebra", height: 1.5, near: 3, spread: 16, pack: 3.5 }, giraffe: { name: "Giraffe", height: 3.4, near: 6, spread: 20, pack: 7 }, elephant: { name: "Elephant", height: 3, near: 8, spread: 20, pack: 8 }, rhino: { name: "Rhinoceros", height: 1.7, near: 6, spread: 18, pack: 7 },
   gazelle: { name: "Gazelle", height: 0.95, near: 2, spread: 14, pack: 2.5 }, camel: { name: "Camel", height: 2, near: 5, spread: 17, pack: 4.5 },
+  cow: { name: "Cow", height: 1.4, near: 3, spread: 12, pack: 3, tame: 1 }, ox: { of: "cow", tint: [0.33, 0.17, 0.09, 0.9], name: "Brown cow", height: 1.4, near: 3, spread: 12, pack: 3, tame: 1 }, buffalo: { name: "Water buffalo", height: 1.4, near: 3, spread: 12, pack: 3, tame: 1 }, yak: { name: "Yak", height: 1.5, near: 3, spread: 14, pack: 4, tame: 1 },
+  goat: { name: "Goat", height: 0.8, near: 2, spread: 10, pack: 2, tame: 1 }, kid: { of: "goat", tint: [0.09, 0.055, 0.04, 0.9], name: "Black goat", height: 0.8, near: 2, spread: 10, pack: 2, tame: 1 }, horse: { name: "Horse", height: 1.6, near: 3, spread: 14, pack: 4, tame: 1 },
+  gaur: { of: "bison", tint: [0.05, 0.035, 0.028, 0.75], name: "Gaur", height: 1.7, near: 5, spread: 18, pack: 5 }, snowleopard: { of: "leopard", tint: [0.62, 0.6, 0.56, 0.85], name: "Snow leopard", height: 0.8, near: 2, spread: 12, pack: 5 },
 };
+WILD.camel.tame = 1;
+/** Hunters and the giants: never within sight of a house or of people. Every other wild animal only keeps a little away from them. */
+for (const k of ["wolf", "bear", "polar", "lion", "tiger", "leopard", "snowleopard", "elephant", "rhino"]) WILD[k].fierce = 1;
 /** Who lives where: only animals that really belong in such a country. */
 export const HOMES = {
   "Pine Forest": ["bear", "wolf", "moose", "stag", "boar"],
   "Lakeside": ["moose", "stag", "boar", "bear"],
-  "Hill Village": ["stag", "boar", "ibex"],
-  "Coast Road": ["ibex", "boar", "gazelle"],
-  "Desert Canyon": ["camel", "gazelle", "ibex", "wolf", "leopard"],
+  "Hill Village": ["cow", "goat", "horse", "ox", "kid", "stag"],
+  "Coast Road": ["goat", "cow", "kid", "horse", "boar"],
+  "Desert Canyon": ["camel", "gazelle", "goat", "ibex", "wolf"],
   "Snowy Pass": ["polar", "wolf", "moose", "ibex", "bison"],
   "Autumn Woods": ["stag", "bear", "boar", "wolf", "bison"],
-  "Highland Moor": ["stag", "ibex", "boar", "wolf"],
+  "Highland Moor": ["stag", "cow", "goat", "horse", "ox"],
   "Savanna": ["elephant", "giraffe", "zebra", "lion", "rhino", "gazelle", "leopard"],
-  "Island Causeway": ["elephant", "tiger", "leopard", "boar", "rhino"],
+  "Island Causeway": ["buffalo", "cow", "boar", "goat", "stag"],
 };
 /** The same for the foxes, and for the deer and the cat among your own animals. */
 export const HOMES_OF = {

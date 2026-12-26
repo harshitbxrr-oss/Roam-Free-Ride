@@ -44,11 +44,13 @@ export const CRAFTED = [
   car("skyrazor", "Skyrazor", "Electric-blue car of the future", 89, 22, 1.75, 6900, MID),
   car("nightfall", "Nightfall", "1980s square turbo coupe", 92, 23, 1.7, 8600, MUSCLE),
   car("ravager", "Ravager", "Black wide-body, race wing", 87, 23, 2, 6400, GT),
-  car("halcyon", "Halcyon", "1950s open roadster, silver cove", 90, 20, 1.5, 7000, GT),
+  car("halcyon", "Halcyon", "1950s grand coupe, chrome grille", 90, 20, 1.5, 7000, GT),
   car("stormglass", "Stormglass", "White and coral shell on black", 93, 26, 1.75, 9000, MID),
   car("ironclad", "Ironclad", "1970s muscle, black bonnet", 95, 23, 1.55, 9400, MUSCLE),
 ];
-const byId = new Map(CRAFTED.map((c, i) => [c.id, { ...c, number: 1127 + i * 389 }]));
+/* Two of the ten named cars have bodies built here too, so that no two cars share one. They stand in the list of cars in game.js. */
+const NAMED = [car("mamba", "Mamba", "", 88, 22, 1.65, 0, MID), car("phoenix", "Phoenix", "", 85, 20, 1.55, 0, GT)];
+const byId = new Map([...CRAFTED, ...NAMED].map((c, i) => [c.id, { ...c, number: 1127 + i * 389 }]));
 export const isCrafted = (id) => byId.has(id);
 export const craftedFile = (id) => (byId.has(id) ? `cars-crafted/${id}.glb` : undefined);
 

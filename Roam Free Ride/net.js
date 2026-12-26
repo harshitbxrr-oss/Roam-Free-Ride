@@ -9,17 +9,19 @@ const newCode = () => [...crypto.getRandomValues(new Uint32Array(6))].map((n) =>
 const num = (v, lo, hi) => typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi;
 const text = (v, n) => (typeof v === "string" ? v.slice(0, n) : "");
 
+const roads = (v) => (/^(all|india|valley|[0-9])$/.test(v) ? v : "all");                 // which roads the drive is on
 /** What arrives comes from another person's device: only these messages, with only these values, are let through. */
 const READ = {
   hi: (m) => ({ t: "hi", name: cleanName(m.name) || "Friend", car: text(m.car, 90), carName: text(m.carName, 40), color: /^#[0-9a-f]{6}$/i.test(m.color) ? m.color : null, finish: text(m.finish, 12), mic: m.mic === true, ready: m.ready !== false }),
   sig: cleanSignal,
   at: (m) => (Array.isArray(m.p) && m.p.length === 9 && m.p.every((v) => num(v, -1e7, 1e7)) && Math.abs(m.p[4]) < 7 && Math.abs(m.p[5]) < 200 ? { t: "at", p: m.p } : null),
-  sky: (m) => ({ t: "sky", time: text(m.time, 12), weather: text(m.weather, 12) }),
-  race: (m) => ([3000, 5000, 10000].includes(m.len) && num(m.land, 0, 9) && Array.isArray(m.grid) && m.grid.length <= SEATS && m.grid.every((v) => num(v, 0, 99)) ? { t: "race", len: m.len, land: Math.floor(m.land), grid: m.grid } : null),
+  sky: (m) => ({ t: "sky", time: text(m.time, 12), weather: text(m.weather, 12), route: roads(m.route) }),
+  map: (m) => (num(m.z, -1e7, 1e7) ? { t: "map", route: roads(m.route), z: m.z } : null),
+  race: (m) => ([3000, 5000, 10000].includes(m.len) && num(m.land, 0, 22) && Array.isArray(m.grid) && m.grid.length <= SEATS && m.grid.every((v) => num(v, 0, 99)) ? { t: "race", len: m.len, land: Math.floor(m.land), grid: m.grid } : null),
   fin: (m) => (num(m.time, 1, 7200) ? { t: "fin", time: m.time } : null),
   best: (m) => ([3000, 5000, 10000].includes(m.len) && num(m.time, 1, 7200) ? { t: "best", len: m.len, time: m.time } : null),
 };
-const HOST_ONLY = new Set(["sky", "race"]);
+const HOST_ONLY = new Set(["sky", "race", "map"]);
 const read = (m) => (m && typeof m === "object" && Object.hasOwn(READ, m.t) ? READ[m.t](m) : null);
 
 const WHY = {

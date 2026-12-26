@@ -9,7 +9,7 @@ PI = math.pi
 WALL, STONE, WOOD, METAL, GLASS, LEAF, CLOTH, ROOF, SKIN = range(9)
 
 class Shape:
-    def __init__(s, name): s.name, s.v, s.f, s.m, s.mats, s.limb, s.now, s.paint = name, [], [], [], [], [], (0, 0), None
+    def __init__(s, name): s.name, s.v, s.f, s.m, s.mats, s.limb, s.now, s.paint, s.heart = name, [], [], [], [], [], (0, 0), None, []
     def mat(s, c, k):
         key = (c, k)
         if key not in s.mats: s.mats.append(key)
@@ -133,6 +133,12 @@ def pack(s, me, ao):
     lb = np.empty(len(me.vertices) * 3, np.float32); me.attributes["limb"].data.foreach_get("vector", lb); lb = lb.reshape(-1, 3)[vi]
     tab = np.array([[int(c[i:i + 2], 16) for i in (1, 3, 5)] + [k] for c, k in s.mats], np.float32)[mi]; co, nr, lt, lb = co[order], nr[order], lt[order], lb[order]
     extra = np.zeros(len(lt), np.float32)
+    if len(s.heart):                                     # sprays of leaves are lit as the round crown they belong to, and are darker below
+        on = np.isin(tab[:, 3].round().astype(int), (METAL, GLASS)); c3 = co[on]
+        if s.heart == "axis": d = c3 * np.array([1, 1, 0]); d[:, 2] = np.linalg.norm(d, axis=1) * 0.45 + 0.05
+        else: H = np.array([h[:] for h in s.heart], np.float32); near = np.linalg.norm(c3[:, None] - H[None], axis=2).argmin(1); mid = H.mean(0); d = c3 - H[near]; e = c3 - mid; d = d / (np.linalg.norm(d, axis=1, keepdims=True) + 1e-6) + 0.8 * e / (np.linalg.norm(e, axis=1, keepdims=True) + 1e-6)
+        nr[on] = d / (np.linalg.norm(d, axis=1, keepdims=True) + 1e-6)
+        if on.any(): z = c3[:, 2]; lt[on] = 0.5 + 0.5 * np.clip((z - z.min()) / max(0.1, (z.max() - z.min()) * 0.75), 0, 1)
     if s.paint:                                          # colours worked out for every corner from where it is, instead of one for each face
         for i in range(len(co)):
             p = s.paint(co[i], tab[i])

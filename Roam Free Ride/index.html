@@ -3,7 +3,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<link rel="preload" as="image" href="slides/cover.webp" imagesrcset="slides/hd/cover.webp 1920w, slides/cover.webp 3840w" imagesizes="100vw" fetchpriority="high">
+<link rel="preload" as="image" href="slides/cover.webp?v=2" imagesrcset="slides/hd/cover.webp?v=2 1920w, slides/cover.webp?v=2 3840w" imagesizes="100vw" fetchpriority="high">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="modulepreload" href="game.js">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -32,7 +32,7 @@
 <body>
 <main class="stage" id="stage" aria-label="Roam Free Ride">
   <div class="poster has-slides" id="poster">
-    <div class="slides" aria-hidden="true"><img class="on" src="slides/cover.webp" srcset="slides/hd/cover.webp 1920w, slides/cover.webp 3840w" sizes="100vw" alt="" fetchpriority="high"></div>
+    <div class="slides" aria-hidden="true"><img class="on" src="slides/cover.webp?v=2" srcset="slides/hd/cover.webp?v=2 1920w, slides/cover.webp?v=2 3840w" sizes="100vw" alt="" fetchpriority="high"></div>
     <div class="logo"><b>ROAM</b><small>FREE RIDE</small></div>
     <div class="center">
       <p class="load-msg" id="loadMsg" aria-live="polite"></p>
@@ -209,10 +209,10 @@
     const mix = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
     // The pictures are 3840 x 2160; a screen too small to show that gets the same picture at 1920 x 1080, which arrives sooner.
     const DIR = Math.max(screen.width, screen.height) * (window.devicePixelRatio || 1) > 1920 && !matchMedia("(pointer: coarse)").matches ? "slides/" : "slides/hd/";
-    const land = mix(lands.map((n, i) => [DIR + "land-" + i + ".webp", n, "Landscape " + (i + 1) + " of " + lands.length]));
+    const land = mix(lands.map((n, i) => [DIR + "land-" + i + ".webp?v=2", n, "Landscape " + (i + 1) + " of " + lands.length]));
     let cars = [], turn = 0, il = 0, ic = 0;
     // The game tells us its cars as soon as it knows them, so a car with no picture on this copy is simply passed over.
-    window.RFR_slideCars = (all) => { cars = mix(all.map((c) => [DIR + (c.own ? "own-" : "car-") + c.name.toLowerCase().replace(/[^a-z0-9]+/g, "-") + ".webp", c.name, "Car"])); };
+    window.RFR_slideCars = (all) => { cars = mix(all.map((c) => [DIR + (c.own ? "own-" : "car-") + c.name.toLowerCase().replace(/[^a-z0-9]+/g, "-") + ".webp?v=2", c.name, "Car"])); };
     const pick = () => (turn++ % 3 === 0 || !cars.length ? land[il++ % land.length] : cars[ic++ % cars.length]);      // one place, two cars
     const box = document.getElementById("slides"), cap = document.getElementById("slideCap"), loader = document.getElementById("loader"), tip = document.getElementById("loadTip");
     const imgs = [0, 1].map(() => { const im = new Image(); im.alt = ""; im.fetchPriority = "low";      // the game itself comes first

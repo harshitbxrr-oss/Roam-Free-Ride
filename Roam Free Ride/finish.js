@@ -38,9 +38,9 @@ const COLOUR = { metallic: "", gloss: "", fibre: `
 const NORMAL = {
   metallic: `{
     // flakes: each a pixel or two wide wherever you stand, tilted its own way
-    float w = max(length(fwidth(vFinP)), 1e-5), s = 0.0006 * exp2(ceil(log2(max(1.0, w * 1.1 / 0.0006))));
+    float w = max(length(fwidth(vFinP)), 1e-5), s = 0.0011 * exp2(ceil(log2(max(1.0, w * 1.1 / 0.0011))));
     vec3 h = finHash(floor(vFinP / s) + 61.0) - 0.5;
-    normal = normalize(normal + h * 0.04 * finMask * (1.0 - smoothstep(0.0012, 0.006, w)));
+    normal = normalize(normal + h * 0.13 * finMask * (1.0 - smoothstep(0.006, 0.03, w)));
   }`,
   gloss: "",
   fibre: "normal = normalize(normal + (normalMatrix * (finA * finW.y + finB * finW.z)) * 0.75 * finW.w * finMask);",

@@ -108,25 +108,21 @@ export const otherSide = (p) => Object.assign(p.clone(), { x: -p.x, r: p.r, more
 /** The bulb inside each headlamp, left and right, in the car's own space (the car faces -z), found from the parts that light up. Those parts
     are sorted into separate lamps (a light strip in the bumper is not part of the headlamp above it); the main lamp's middle is where the bulb
     is, a little behind its lens. r: how large that lamp is; more: the bulbs next to it, where a car has two or three headlamps on each side. */
-export function lampPlaces(body, size, mats) { const steps = lampSteps(body, size, mats); let r; do r = steps.next(); while (!r.done); return r.value; }
-/** The same, a little at a time. */
-export function* lampSteps(body, size, mats) {
+export function lampPlaces(body, size, mats) {
   body.updateMatrixWorld(true);
-  const inv = new THREE.Matrix4().copy(body.matrixWorld).invert(), m = new THREE.Matrix4(), v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()], sides = [[], []], every = []; body.traverse((o) => every.push(o)); let n = 0;
-  for (const o of every) {
-    if (!o.isMesh || o.userData.lamp) continue;
-    const list = [].concat(o.material); if (!list.some((x) => mats.includes(x))) continue;
+  const inv = new THREE.Matrix4().copy(body.matrixWorld).invert(), m = new THREE.Matrix4(), v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()], sides = [[], []];
+  body.traverse((o) => {
+    if (!o.isMesh || o.userData.lamp) return;
+    const list = [].concat(o.material); if (!list.some((x) => mats.includes(x))) return;
     const p = o.geometry.attributes.position, ix = o.geometry.index, all = (ix || p).count, parts = Array.isArray(o.material) && o.geometry.groups.length ? o.geometry.groups.filter((g) => mats.includes(o.material[g.materialIndex])) : [{ start: 0, count: all, materialIndex: 0 }];
     m.multiplyMatrices(inv, o.matrixWorld);
     for (const g of parts) for (let t = g.start; t < Math.min(all, g.start + g.count); t += 3) {
-      if (++n % 1500 === 0) yield;
       v.forEach((q, k) => q.fromBufferAttribute(p, ix ? ix.getX(t + k) : t + k).applyMatrix4(m));
       const x = (v[0].x + v[1].x + v[2].x) / 3, y = (v[0].y + v[1].y + v[2].y) / 3, z = (v[0].z + v[1].z + v[2].z) / 3;
       if (z > -size.z * 0.27 || Math.abs(x) < size.x * 0.18 || y > size.y * 0.75 || y < size.y * 0.2) continue;
       sides[x > 0 ? 1 : 0].push({ bulb: /projector|bulb/i.test((list[g.materialIndex] || list[0]).name), v: v.map((q) => q.toArray()) });
     }
-  }
-  yield;
+  });
   const mid = (q) => [(q.lo[0] + q.hi[0]) / 2, (q.lo[1] + q.hi[1]) / 2], apart = (some, least) => {      // the round ones, one for each place, all of about one size
     const kept = [];
     for (const q of some) { const s = Math.max(q.w, q.h); if (Math.min(q.w, q.h) < s * 0.62 || s < Math.max(0.03, least * 0.4)) continue; if (kept.every((o) => Math.hypot(mid(o)[0] - mid(q)[0], mid(o)[1] - mid(q)[1]) > Math.max(o.w, o.h, s) * 0.7) && (!kept.length || s > Math.max(kept[0].w, kept[0].h) * 0.6)) kept.push(q); }
@@ -221,7 +217,6 @@ function glowKit() {
   const throwT = soft(128, 256, (g) => { const im = g.createImageData(128, 256); for (let y = 0; y < 256; y++) for (let x = 0; x < 128; x++) { const d = 1 - y / 255, w = 0.05 + Math.sqrt(d) * 0.42, s = Math.exp(-(((x / 127 - 0.5) / w) ** 2) * 2.2) * Math.min(1, d * 9) ** 1.5 * Math.pow(1 - d, 1.3) * Math.min(1, Math.min(x, 127 - x) / 14), v = 255 * Math.pow(s, 1 / 2.2), i = (y * 128 + x) * 4; im.data[i] = im.data[i + 1] = im.data[i + 2] = v; im.data[i + 3] = 255; } g.putImageData(im, 0, 0); });
   const flat = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   kit = { flat, up: new THREE.PlaneGeometry(1, 1), street: added(round, new THREE.Color(1, 0.66, 0.34)), beam: added(throwT, new THREE.Color(1, 0.94, 0.84)), rear: added(round, new THREE.Color(2.2, 0.09, 0.045)) };
-  kit.street.userData.floor = true;      // it lies on the road itself (see floors in between.js)
   return kit;
 }
 /** Street lamps: a warm pool under each. spots: [x, y, z] on the ground. */

@@ -24,7 +24,7 @@ export const CRAFTED = [
   car("levanter", "Levanter", "Hand-built V12", 90, 22, 1.7, 7000, MID),
   car("hydra", "Hydra", "Endurance racer", 92, 22, 1.8, 7400, MID),
   car("quasar", "Quasar", "Electric track monster", 93, 25, 1.85, 8800, MID),
-  car("nemesis", "Nemesis", "Rival racer", 88, 22, 1.8, 5400, MID),
+  car("nemesis", "Nemesis", "Rival racer", 88, 22, 1.8, 5400, null),
   car("minotaur", "Minotaur", "Raging V12 wedge", 89, 22, 1.6, 6200, MID),
   // twenty supercars, each with a body, steering wheel, emblem and instruments of its own
   car("vajra", "Vajra", "Record hunter with a visor screen", 94, 24, 1.85, 9200, MID),
@@ -44,13 +44,11 @@ export const CRAFTED = [
   car("skyrazor", "Skyrazor", "Electric-blue car of the future", 89, 22, 1.75, 6900, MID),
   car("nightfall", "Nightfall", "1980s square turbo coupe", 92, 23, 1.7, 8600, MUSCLE),
   car("ravager", "Ravager", "Black wide-body, race wing", 87, 23, 2, 6400, GT),
-  car("halcyon", "Halcyon", "1950s grand coupe, chrome grille", 90, 20, 1.5, 7000, GT),
+  car("halcyon", "Halcyon", "1950s open roadster, silver cove", 90, 20, 1.5, 7000, GT),
   car("stormglass", "Stormglass", "White and coral shell on black", 93, 26, 1.75, 9000, MID),
   car("ironclad", "Ironclad", "1970s muscle, black bonnet", 95, 23, 1.55, 9400, MUSCLE),
 ];
-/* Two of the ten named cars have bodies built here too, so that no two cars share one. They stand in the list of cars in game.js. */
-const NAMED = [car("mamba", "Mamba", "", 88, 22, 1.65, 0, MID), car("phoenix", "Phoenix", "", 85, 20, 1.55, 0, GT)];
-const byId = new Map([...CRAFTED, ...NAMED].map((c, i) => [c.id, { ...c, number: 1127 + i * 389 }]));
+const byId = new Map(CRAFTED.map((c, i) => [c.id, { ...c, number: 1127 + i * 389 }]));
 export const isCrafted = (id) => byId.has(id);
 export const craftedFile = (id) => (byId.has(id) ? `cars-crafted/${id}.glb` : undefined);
 

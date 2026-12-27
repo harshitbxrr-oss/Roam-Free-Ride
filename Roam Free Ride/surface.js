@@ -57,11 +57,10 @@ const BODY = `
     else if (sfAbs.x >= sfAbs.z) { sfQ = vSfP.zy; sfX = sfDx.zy; sfY = sfDy.zy; sfA = vec3(0, 0, 1); sfB = vec3(0, 1, 0); }
     else { sfQ = vSfP.xy; sfX = sfDx.xy; sfY = sfDy.xy; sfA = vec3(1, 0, 0); sfB = vec3(0, 1, 0); }
     if (sfK == 1 || sfK == 9) {                                  // flakes, each about a dot wide wherever you stand, tilted its own way; seen along the panel the colour deepens
-      float s = 0.0006 * exp2(ceil(log2(max(1.0, sfW * 1.1 / 0.0006)))), near = 1.0 - smoothstep(sfK == 1 ? 0.0012 : 0.004, sfK == 1 ? 0.006 : 0.022, sfW); vec3 h = sfHash(floor(vSfP / s) + 61.0);
+      float s = 0.0010 * exp2(ceil(log2(max(1.0, sfW * 1.1 / 0.0010)))), near = 1.0 - smoothstep(0.004, 0.022, sfW); vec3 h = sfHash(floor(vSfP / s) + 61.0);
       float amount = uSurf.y * near * mix(1.0, sfK == 1 ? 0.10 : 1.0, smoothstep(0.22, 0.6, dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15))));      // (white and pale paint is plain, not metallic)
-      float face = abs(dot(normal, normalize(vViewPosition))); normal = normalize(normal + (h - 0.5) * (sfK == 1 ? 0.03 : 0.022) * amount);
-      if (sfK == 1) roughnessFactor = max(roughnessFactor, 0.40);      // the colour itself lies soft under the lacquer; only the lacquer mirrors, and that is smooth
-      diffuseColor.rgb *= mix(0.74, 1.05, smoothstep(0.0, 0.75, face)) * (1.0 + (h.x - 0.5) * (sfK == 1 ? 0.10 : 0.07) * amount);
+      float face = abs(dot(normal, normalize(vViewPosition))); normal = normalize(normal + (h - 0.5) * (sfK == 1 ? 0.075 : 0.022) * amount);
+      diffuseColor.rgb *= mix(0.74, 1.05, smoothstep(0.0, 0.75, face)) * (1.0 + (h.x - 0.5) * (sfK == 1 ? 0.2 : 0.07) * amount);
     } else if (sfK == 2) {                                       // 2 x 2 twill
       vec2 p = sfQ / 0.0085, w = (abs(sfX) + abs(sfY)) / 0.0085, c = floor(p), f = fract(p) - 0.5; float up = step(mod(c.x + c.y, 4.0), 1.5), see = 1.0 - smoothstep(0.4, 1.2, max(w.x, w.y)), gap = up > 0.5 ? f.x : f.y, run = up > 0.5 ? f.y : f.x;
       float shade = mix(0.30, 1.0, up) * (1.0 - 0.7 * pow(abs(gap) * 2.0, 5.0)) * (1.0 - 0.9 * run * run) * (0.9 + 0.1 * sin(gap * 62.0));
@@ -87,7 +86,7 @@ const done = new WeakMap();
 /** Gives one material its surface. Its own small pictures go: they were stretched differently on every part. */
 function give(m, kind, strong) {
   const p = pictures(), u = { value: new THREE.Vector4(KIND[kind], strong, 0, 0) }; done.set(m, u);
-  if (kind === "carbon") { m.map = m.normalMap = null; m.color.set("#ffffff"); m.userData.flat = [0.036, 0.038, 0.043]; u.value.set(KIND.carbon, 0.050, 0.053, 0.060); m.roughness = 0.34; m.metalness = 0.45; }
+  if (kind === "carbon") { m.map = m.normalMap = null; m.color.set("#ffffff"); u.value.set(KIND.carbon, 0.050, 0.053, 0.060); m.roughness = 0.34; m.metalness = 0.45; }
   else if (kind === "paint" || kind === "alloy") { m.normalMap = null; if (m.clearcoatNormalMap) m.clearcoatNormalMap = null; }
   else m.normalMap = null;                                       // (a colour picture stays: it carries the tint)
   m.onBeforeCompile = (sh) => {

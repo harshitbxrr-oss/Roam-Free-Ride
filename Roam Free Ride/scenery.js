@@ -147,14 +147,14 @@ export async function handOver(renderer, t) {
   try { renderer.initTexture(t); } finally { t.source.dataReady = true; t.onUpdate = told; }      // makes room for it, still empty
   const own = P.get(t).__webglTexture; let y = 0, rows = 32, dear = 0;
   while (y < im.height) {
-    const began = performance.now();
+    const began = performance.now(); let sent = 0;
     renderer.state.bindTexture(gl.TEXTURE_2D, own);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, t.premultiplyAlpha); gl.pixelStorei(gl.UNPACK_ALIGNMENT, t.unpackAlignment); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
     do {
-      const h = Math.min(rows, im.height - y), at = performance.now(); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, y);
+      const h = Math.min(rows, im.height - y), at = performance.now(); sent += h * im.width * 4; gl.pixelStorei(gl.UNPACK_SKIP_ROWS, y);
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y, im.width, h, gl.RGBA, gl.UNSIGNED_BYTE, im); y += h;
       const took = performance.now() - at; dear = took > 120 ? dear + 1 : 0; rows = dear > 3 ? im.height : Math.max(16, Math.min(256, Math.round(rows * 8 / Math.max(2, took))));      // (where every strip costs as much as the whole, the rest goes at once; a single slow one only means that the chip was busy)
-    } while (y < im.height && performance.now() - began < 8);
+    } while (y < im.height && performance.now() - began < 8 && sent < 2.5e6);      // (and no more than so many bytes: the calls come back at once, but the chip has to take them all in before the next picture)
     gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
     if (y < im.height) await nextPicture();
   }

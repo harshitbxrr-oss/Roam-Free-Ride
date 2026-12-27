@@ -74,6 +74,17 @@ export class Between {
           else { float e = length((q - vUv) * uRes); if (e < off) { off = e; best = g; } if (e < 0.4) break; g = clamp(g + (vUv - q) * min(1.0, near_ * near_), 0.0, 1.0); }
           s = deep(g); q = goes(g, s.x, s.y);
         }
+        if (uSame < 0.5 && off < 2.0) {                                    // the search ends on what lies behind; a sign or a trunk in front of it, which moves faster, may belong here instead
+          vec2 way_ = best - vUv; float far_ = deep(best).x * 0.85, px_ = length(way_ * uRes);
+          if (px_ > 3.0 && deep(best).y < 0.5) for (int k = 0; k < 3; k++) {
+            vec2 e = best + way_ * (k == 0 ? 0.45 : k == 1 ? 1.0 : 1.9); if (any(lessThan(e, vec2(0.003))) || any(greaterThan(e, vec2(0.997)))) break;
+            vec2 d = deep(e); if (d.y > 0.5 || d.x > far_) continue;
+            bool ok_ = true; for (int j = 0; j < 2; j++) { vec2 to_ = goes(e, d.x, d.y); if (near_ < 0.12) { ok_ = false; break; } e += vUv - to_; d = deep(e); if (d.y > 0.5 || d.x > far_) { ok_ = false; break; } }
+            if (!ok_ || length((goes(e, d.x, d.y) - vUv) * uRes) > 0.8) continue;
+            vec2 rim_ = 3.0 / uRes; if (deep(e + vec2(rim_.x, 0.0)).x > d.x * 1.12 || deep(e - vec2(rim_.x, 0.0)).x > d.x * 1.12) continue;      // (its very edge carries the colour of what is behind)
+            best = e; break;
+          }
+        }
         g = best; vec2 at = deep(g); vec3 there = vec3(0.0), from = vec3(0.0); vec2 as_ = g; float soft_ = 1.0; bool road = false, fill = false, below = false, guess = false;      // there: this piece of road in the full picture's own space; from: where its picture is taken
         if (off > 2.0) {                                                  // something stood in front of it
           if (hid >= 0 && hid < uCars) {                                  // a car

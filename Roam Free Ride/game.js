@@ -60,7 +60,7 @@ import { boom, prepareBoom } from "./boom.js";
 import { makeBeams, makeTail, setTail, setBeams, lampPlaces, lampSteps, otherSide, makeRays, streetPools, carGlow, setGlow } from "./lights.js";
 import { createJourney } from "./journey.js";
 import { photoPanel, fresh as freshPhoto, ALL as PHOTO_VIEWS, STOPS, SHUTTER, FILTERS, focusAt } from "./photo.js";
-import { Picture, AirPass, scatterSky, livingWater, waterSheet, waterU, roomU, peelingPaint, tileColours, roomsBehind, sway, fireflies } from "./effects.js";
+import { Picture, lightFormat, AirPass, scatterSky, livingWater, waterSheet, waterU, roomU, peelingPaint, tileColours, roomsBehind, sway, fireflies } from "./effects.js";
 import { makeRain, makeSpray, makeClouds } from "./weather.js";
 import { makeMountains } from "./mountains.js";
 import { makePreviews, packPreview } from "./preview.js";
@@ -4325,7 +4325,7 @@ function moveHands() {
   if (u.hands && u.hands.look !== settings.gloves) { u.hands.dispose(); u.hands = undefined; }
   if (!want && u.hands === undefined && !LOW_MEM && u.steeringWheel && settings.gloves !== "off" && !state.paused && performance.now() - (u.born ||= performance.now()) > 9000 && (glovesReady() || !(moveHands.busy ||= calmly(skinSteps(), 2).then(() => true)))) {      // made ready beforehand, so that getting in is as smooth as any other view
     u.hands = makeHands(u.steeringWheel, u.body, settings.gloves);
-    if (u.hands) { u.hands.frame.visible = false; indoors(u.hands); programsInTurn(u.hands.frame, 0).catch(() => {}); }
+    if (u.hands) { u.hands.frame.visible = false; indoors(u.hands); const h = u.hands.frame; programsInTurn(h, 0).then(() => meshPictures(h, 0)).then(() => rehearse(h)).catch(() => {}); }
   }
   if (!want || !u.steeringWheel) return;
   if (u.hands === undefined) u.hands = makeHands(u.steeringWheel, u.body, settings.gloves);
@@ -5096,7 +5096,21 @@ function drawCentre(s, now) {
 function readySeat(u) {
   if (u.seatReady || performance.now() - (u.seatBorn ||= performance.now()) < 2500) return; u.seatReady = true; const g = car, cl = u.cluster;
   if (cl) { drawCluster(cl); for (const t of [cl.tex, cl.centre?.tex]) if (t) renderer.initTexture(t); }
-  programsInTurn(g, 0).then(() => g === car && meshPictures(g, 0)).catch(() => {});
+  programsInTurn(g, 0).then(() => g === car && meshPictures(g, 0)).then(() => rehearse(g)).catch(() => {});
+}
+/** Even with everything ready the graphics chip still stops for the first picture of a thing. So each part is drawn once beforehand, out of sight, in a picture of a few dots, one part between two pictures of the drive. */
+async function rehearse(what, now) {      // now: while the loading screen is still up
+  const seen = new Set(), all = []; what.traverse((o) => { if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh) return; const k = o.geometry.uuid + [].concat(o.material).map((m) => m.uuid).join(); if (!seen.has(k)) { seen.add(k); all.push(o); } });
+  const rt = rehearse.rt ||= lightFormat(new THREE.WebGLRenderTarget(8, 8, { type: THREE.HalfFloatType })); if (!now) await new Promise((go) => setTimeout(go, 1600)); let n = 0;
+  for (const o of all) {
+    if (!now || ++n % 12 === 0) await breathe(); while (!now && (state.paused || state.photo)) { if (what !== car && !car?.userData.body.getObjectById(what.id)) return; await new Promise((go) => setTimeout(go, 300)); }
+    if (what !== car && !what.parent) return;
+    const lit = [], one = new THREE.Mesh(o.geometry, o.material), was = renderer.getRenderTarget(), kids = scene.children, up = scene.matrixWorldAutoUpdate, sh = renderer.shadowMap.autoUpdate;
+    scene.traverseVisible((l) => { if (l.isLight) lit.push([l, l.children]); });
+    one.receiveShadow = o.receiveShadow; one.castShadow = false; one.frustumCulled = false; one.layers.mask = camera.layers.mask; one.matrixWorld.copy(o.matrixWorld);
+    for (const l of lit) l[0].children = []; scene.children = [...lit.map((l) => l[0]), one]; scene.matrixWorldAutoUpdate = false; renderer.shadowMap.autoUpdate = false; renderer.setRenderTarget(rt);
+    try { renderer.render(scene, camera); } finally { scene.children = kids; for (const [l, c] of lit) l.children = c; scene.matrixWorldAutoUpdate = up; renderer.shadowMap.autoUpdate = sh; renderer.setRenderTarget(was); }
+  }
 }
 function drawCluster(cl) {
   const now = performance.now();
@@ -6914,6 +6928,8 @@ async function begin(step) {
   await step(0.85);
   updateAir(0.016); composer.render();                                                 // the first picture, while the loading screen still covers it
   findPace(); if (perf.between) composer.render();                                    // once more at the pace just found: the way straight to the screen, which a hard turn or a crash will want in an instant
+  if (settings.mirror) { renderer.setRenderTarget(mirror.rt); renderer.clear(); renderer.setRenderTarget(null); renderer.autoClear = false; renderer.render(mirror.scene, mirror.ortho); renderer.autoClear = true; }      // and the mirror over the windscreen, for the first time you sit inside
+  if (perf.between) { if (car.userData.cluster) drawCluster(car.userData.cluster); await rehearse(car, true); car.userData.seatReady = true; }      // the driver's seat too, behind the loading screen
   await step(0.99);
   $("poster").hidden = true;
   menu.close();

@@ -58,18 +58,20 @@ function wakeMaterial() {
 
 /* ---------------------------------------------------------------- water running over the ground */
 /* run: x how white it is, y 0 at its edge to 1, z how fast (m/s), w how deep (0: every stone shows through) */
+export const hullU = { uHull: { value: new THREE.Matrix4() }, uHullHalf: { value: new THREE.Vector2() } };
 function flowMaterial() {
   const m = new THREE.MeshStandardMaterial({ color: "#ffffff", transparent: true, roughness: 0.08, metalness: 0, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -20 });
   m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, U, mirror_, ripU);
+    Object.assign(sh.uniforms, U, mirror_, ripU, hullU);
     sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute vec4 run; varying vec4 vRun; varying vec2 vFlow; varying vec3 vWP;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvRun = run; vFlow = uv; vWP = (modelMatrix * vec4(position, 1.0)).xyz;");
     sh.fragmentShader = sh.fragmentShader.replace("#include <common>", `#include <common>
-        uniform float uTime; uniform vec3 uWaterTone; uniform sampler2D uPic, uFroth, uSwirl, uRefl; uniform mat4 uReflM; uniform float uReflOn, uReflY, uDay, uGlowSea; varying vec4 vRun; varying vec2 vFlow; varying vec3 vWP; float foamy; vec2 slope_, rip_ = vec2(0.0); uniform sampler2D uRip; uniform vec4 uRipAt; const float RE = 1.0 / 512.0;
+        uniform float uTime; uniform vec3 uWaterTone; uniform sampler2D uPic, uFroth, uSwirl, uRefl; uniform mat4 uReflM; uniform float uReflOn, uReflY, uDay, uGlowSea; varying vec4 vRun; varying vec2 vFlow; varying vec3 vWP; float foamy; vec2 slope_, rip_ = vec2(0.0); uniform sampler2D uRip; uniform vec4 uRipAt; uniform mat4 uHull; uniform vec2 uHullHalf; const float RE = 1.0 / 512.0;
         float caustic(vec2 p) { vec2 q = p; float c = 0.0; for (int i = 0; i < 3; i++) { float k = uTime * 0.9 + float(i) * 2.1; q = p + vec2(cos(k - q.x * 1.3) + sin(k + q.y * 1.1), sin(k - q.y * 1.2) + cos(k + q.x * 1.4)) * 0.55; c += 1.0 / max(0.12, length(vec2(sin(q.x * 1.6 + k), cos(q.y * 1.6 + k)))); } return pow(clamp(c / 7.8, 0.0, 1.6), 3.0); }
         // stones lie still under the water: it heaps up over each and breaks white behind it
         float stone_(vec2 p) { return smoothstep(0.6, 0.86, texture2D(uPic, vec2(p.x / 9.0, p.y / 11.0) + 0.31).r * 0.55 + texture2D(uFroth, vec2(p.x / 5.0 + 0.2, p.y / 6.0)).a * 0.45); }
         float waves(vec2 a, vec2 b) { return texture2D(uPic, a).r * 0.55 + texture2D(uPic, b).r * 0.3 + texture2D(uPic, b * 2.7 + 0.4).a * 0.15; }`)
       .replace("#include <map_fragment>", `
+        { vec2 in_ = abs((uHull * vec4(vWP, 1.0)).xz); if (in_.x < uHullHalf.x && in_.y < uHullHalf.y) discard; }      // none inside our own car
         // two sheets of ripples drawn along by the water, one a little faster than the other: they never move as one stiff picture
         float go = uTime * vRun.z; vec2 qa = vec2(vFlow.x, (vFlow.y - go) * 0.6) / 7.3, qb = vec2(vFlow.x + 1.7, (vFlow.y - go * 0.72) * 0.7) / 3.1;
         float h0 = waves(qa, qb), hx = waves(qa + vec2(0.02, 0.0), qb + vec2(0.047, 0.0)), hy = waves(qa + vec2(0.0, 0.012), qb + vec2(0.0, 0.033)), close = 1.0 - smoothstep(0.1, 0.9, fwidth(vFlow.x) + fwidth(vFlow.y));
@@ -82,7 +84,7 @@ function flowMaterial() {
         float lace = mix(texture2D(uFroth, (pf - swirl * a_) / 4.3).r, texture2D(uFroth, (pf - swirl * b_) / 4.3 + 0.37).r, abs(a_ * 2.0 - 1.0)) * 0.56 + texture2D(uFroth, (vec2(vFlow.x + 3.0, (vFlow.y - go * 0.84) * 0.72) - bend_) / 1.55).r * 0.44;
         vec3 see = normalize(cameraPosition - vWP); float facing_ = abs(dot(normalize(vNormal), normalize(vViewPosition))), metres = max(0.0, vRun.w * 1.6 + (h0 - 0.5) * 0.05), way_ = metres / max(facing_, 0.3), shore = (1.0 - smoothstep(0.0, 0.11, metres + (lace - 0.5) * 0.1 + 0.03 * sin(uTime * 0.8 + vFlow.y * 0.25)));
         vec2 rq = (vWP.xz - uRipAt.xy) / uRipAt.z + 0.5; if (uRipAt.w > 0.5 && all(greaterThan(rq, vec2(0.01))) && all(lessThan(rq, vec2(0.99)))) { rip_ = vec2(texture2D(uRip, rq + vec2(RE, 0.0)).x - texture2D(uRip, rq - vec2(RE, 0.0)).x, texture2D(uRip, rq + vec2(0.0, RE)).x - texture2D(uRip, rq - vec2(0.0, RE)).x) / (2.0 * RE * uRipAt.z); rip_ = clamp(rip_, -0.9, 0.9); }      // the slope of the ripples worked out in ripples.js
-        float w = vRun.x, want = clamp(w * 1.12 - 0.27 + shore * 0.55 + (patch_ - 0.5) * 0.75 + (thread - 0.5) * 0.7 + wake * (0.42 + 0.4 * w), 0.0, 1.25); foamy = smoothstep(1.0 - want, 1.46 - want * 0.98, lace + 0.12 * (h0 - 0.5)) * smoothstep(0.02, 0.25, want) * mix(0.82, 1.0, w);
+        float w = vRun.x, want = clamp(w * 1.12 - 0.27 + shore * 0.55 + (patch_ - 0.5) * 0.75 + (thread - 0.5) * 0.7 + wake * (0.42 + 0.4 * w) + 0.6 * smoothstep(0.12, 0.7, length(rip_)), 0.0, 1.25); foamy = smoothstep(1.0 - want, 1.46 - want * 0.98, lace + 0.12 * (h0 - 0.5)) * smoothstep(0.02, 0.25, want) * mix(0.82, 1.0, w);
         // clear water takes the red out of the light first: turquoise where it is shallow, deep blue where the line of sight runs far through it
         vec3 left_ = exp(-way_ * vec3(1.25, 0.5, 0.42)), shallow = vec3(0.045, 0.098, 0.092) * uWaterTone, deep = vec3(0.012, 0.042, 0.062) * uWaterTone; float clear_ = 1.0 - dot(left_, vec3(0.3333)), rim_ = pow(1.0 - facing_, 5.0);
         diffuseColor.rgb = mix(shallow, deep, 1.0 - exp(-way_ * 0.55)) + vec3(0.02, 0.055, 0.05) * smoothstep(0.58, 0.95, h0) * uDay * (0.3 + 0.7 * close); diffuseColor.rgb *= 0.9 + 0.22 * texture2D(uPic, vWP.xz / 211.0).r; diffuseColor.rgb *= 1.0 + 1.3 * clamp(rip_.x * 0.6 - rip_.y * 0.8, -0.55, 0.9);                 // light shines through the crests
@@ -99,7 +101,7 @@ function flowMaterial() {
           vec3 dx_ = dFdx(vViewPosition), dy_ = dFdy(vViewPosition); vec2 ux = dFdx(vFlow), uy = dFdy(vFlow); vec3 tu = dx_ * uy.y - dy_ * ux.y, tv = dy_ * ux.x - dx_ * uy.x; float big_ = max(dot(tu, tu), dot(tv, tv));
           if (big_ > 1e-16) { float s_ = inversesqrt(big_) * sign(ux.x * uy.y - uy.x * ux.y); normal = normalize(normal - (tu * slope_.x + tv * slope_.y) * s_); } normal = normalize(normal - (viewMatrix * vec4(rip_.x, 0.0, rip_.y, 0.0)).xyz * sign(dot(normal, (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz))); }`);
   };
-  m.customProgramCacheKey = () => "flow7"; m.envMapIntensity = 0.45; return m;
+  m.customProgramCacheKey = () => "flow10"; m.envMapIntensity = 0.45; return m;
 }
 
 /* ---------------------------------------------------------------- water falling */
@@ -191,7 +193,8 @@ export function sprayOf(list, mat) {
 /** The water the tyres throw out of a ford: fans of drops to both sides. add(x, y, z, a, b, c, life, kind) */
 export function carSplash(N = 420) {
   const list = Array.from({ length: N }, () => [0, 0, 0, 0, 0, 0, 1, 0, -99, 0]), m = sprayOf(list, sprayMaterial(true)), at = (n) => m.geometry.attributes[n], u = m.material.uniforms; for (const n of ["position", "born", "fling"]) at(n).setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.visible = false; let next = 0, last = -9, now = 0;
-  m.add = (x, y, z, a, b, c, life, kind = 0) => { at("position").setXYZ(next, x, y, z); at("fling").setXYZ(next, a, b, c); at("born").setXYZW(next, now, Math.random(), life, kind); next = (next + 1) % N; last = now; for (const n of ["position", "born", "fling"]) at(n).needsUpdate = true; };
+  m.add = (x, y, z, a, b, c, life, kind = 0, age = 0) => {      // age: how long ago (s) it was thrown up
+    at("position").setXYZ(next, x, y, z); at("fling").setXYZ(next, a, b, c); at("born").setXYZW(next, now - age, Math.random(), life, kind); next = (next + 1) % N; last = now; for (const n of ["position", "born", "fling"]) at(n).needsUpdate = true; };
   /** glass: the windscreen of the car being driven (see makeScreen), or null. */
   m.cabin = (glass) => { const p = glass?.userData.plane; if (!p) { u.uRoom.value.set(0, 0, 0); return; } glass.updateWorldMatrix(true, false); u.uCar.value.copy(glass.matrixWorld).invert(); u.uGlass.value.copy(p.at); u.uRoom.value.copy(p.room); };
   m.tick = (dt, sky) => { now += dt; u.uTime.value = now; u.uSky.value = sky; m.visible = now - last < 2.2; }; return m;

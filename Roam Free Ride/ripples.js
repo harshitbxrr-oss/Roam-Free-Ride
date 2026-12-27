@@ -2,7 +2,7 @@
    Wheels, leaping fish, the bows of ships and raindrops push it; the rings spread, cross and die away by themselves. */
 import * as THREE from "three";
 
-const N = 512, MOST = 16;
+const N = 512, MOST = 48;
 export const ripU = { uRip: { value: null }, uRipAt: { value: new THREE.Vector4(0, 0, 1, 0) } };      // the field, and where it lies: middle x, middle z, breadth (m), 1 when there is one
 let pair = null, scene, cam, mat, owed = 0, still = 99, size = 0;
 const drops = [], black = new THREE.Color(0, 0, 0), kept = new THREE.Color();
@@ -23,14 +23,14 @@ function start() {
   scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat)); scene.children[0].frustumCulled = false;
 }
 /** Something touches the water: where, how broad (m), how hard (m). */
-export function touch(x, z, broad, power) { if (drops.length < 40) drops.push([x, z, broad, power]); }
+export function touch(x, z, broad, power) { if (drops.length < 144) drops.push([x, z, broad, power]); }
 /** One moment. at: { x, z, size, speed of the waves (m/s) } or null where there is no such water near. */
 export function ripple(renderer, dt, at, rain = 0) {
   const A = ripU.uRipAt.value; if (!at) { A.w = 0; drops.length = 0; size = 0; return; } if (!pair) start(); const u = mat.uniforms, was = renderer.getRenderTarget(), auto = renderer.autoClear;
   const cell = at.size / N, x = Math.round(at.x / cell) * cell, z = Math.round(at.z / cell) * cell; let sx = 0, sz = 0;
   if (size !== at.size || Math.hypot(x - A.x, z - A.y) > at.size * 0.5) { renderer.getClearColor(kept); const a = renderer.getClearAlpha(); renderer.setClearColor(black, 0); for (const t of pair) { renderer.setRenderTarget(t); renderer.clear(true, false, false); } renderer.setClearColor(kept, a); size = at.size; still = 99; }
   else { sx = (x - A.x) / size; sz = (z - A.y) / size; }
-  A.set(x, z, size, 1); if (drops.length || rain > 0) still = 0; else still += dt; owed = Math.min(owed + dt * 60, 3);
+  A.set(x, z, size, 1); if (drops.length || rain > 0) still = 0; else still += dt; owed = Math.min(owed + dt * 60, 12);
   if (still < 14 || sx || sz) {
     let steps = Math.floor(owed); owed -= steps; if (!steps && (sx || sz)) steps = 1; renderer.autoClear = false;
     for (let k = 0; k < steps; k++) {

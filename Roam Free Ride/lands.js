@@ -52,6 +52,7 @@ export const PLACES = [
 
 /* ---------------------------------------------------------------- how the road and the land run */
 const mix = (a, b, t) => a + (b - a) * t;
+export const RISE = 0.24;                                               // how much higher than the wet stones the water of a crossing stands
 export const WET = 50, STONES = 300, DROP = 5.5;                              // half the breadth of the water lying over the road, and how far the loose stones go on before it and after it (m along the road)
 /** kind "india" (first..last: its landscapes, one after another) or "valley". len, off: the length of a landscape and where the first begins. */
 export function makeWay(kind, count, len, off, P_, noise, road) {
@@ -357,19 +358,20 @@ export const riverPiece = (way, z0, z1, side, land) => { const n = Math.round((z
   return { p: [way.riverX(z, side) + e * half, way.low + 0.35, z], u: e * half, v: -z, foam: Math.min(1, 0.14 + 0.26 * Math.max(0, Math.sin(z * 0.05) * Math.sin(z * 0.021 + 1)) + 0.75 * here), edge: Math.min(1, (1 - Math.abs(e)) * half / 3) * smooth(0.93, 0.99, w) * (side > 0 && !way.valley ? 1 - smooth(0, 0.2, way.reaches(z)) : 1) * smooth(-6, 2, way.lake(way.riverX(z, side) + e * half, z)), deep: Math.min(1, Math.max(0, (way.low + 0.35 - land(way.riverX(z, side) + e * half, z)) / 1.6)) }; }, 2.4); };
 /** The water of a crossing, 100 m broad: from the foot of the waterfall on the right, over the whole road, and down the slope on the left into the river. land(x, z): the ground as drawn. */
 export function crossingPiece(way, zf, land, F) {
-  const COLS = 50, half = FALL_W / 2 + 4, level = way.level(zf), to = -14.15, DOWN = 46, w = F.noise;
+  // rise: how far the water stands above the stones (m); it runs out to nothing where the road comes out of it
+  const COLS = 50, half = FALL_W / 2 + 4, level = way.level(zf), rise = (s) => RISE * smooth(0, 7, half - Math.abs(s)), to = -14.15, DOWN = 46, w = F.noise;
   const strongAt = (s) => smooth(0.24, 0.55, w(s / 6 + 3, 11));                               // it goes over the wall in many falls, some strong, some thin
-  const over = (s, q, off) => { const [x, z] = way.at(zf, s, to - 0.2 - off - 1.5 * Math.sqrt(q)), low = land(x, z) + 0.2; return [x, mix(level - 0.02, low, q * q), z]; };
+  const over = (s, q, off) => { const [x, z] = way.at(zf, s, to - 0.2 - off - 1.5 * Math.sqrt(q)), low = land(x, z) + 0.2; return [x, mix(level - 0.02 + rise(s), low, q * q), z]; };
   const point = (k, j) => {
     const e = j / COLS * 2 - 1, s = e * half, edge = Math.min(1, (1 - Math.abs(e)) * (k > 14 ? 4 : 9));
-    if (k <= 14) { const foot = footOf(F, s) + 0.5, d = k <= 8 ? mix(foot, 12.2, k / 8) : mix(12.2, to, (k - 8) / 6), [x, z] = way.at(zf, s, d), q = k / 8; return { p: [x, level + 0.35 * Math.max(0, 1 - q) ** 2, z], u: s, v: 30 - d, foam: k <= 8 ? 1 - 0.66 * smooth(0.05, 0.9, q) : 0.3 + 0.12 * (w(s / 9, k / 3) - 0.5), edge, deep: k <= 8 ? mix(0.35, 0.1, q) : 0.1 }; }
+    if (k <= 14) { const foot = footOf(F, s) + 0.5, d = k <= 8 ? mix(foot, 12.2, k / 8) : mix(12.2, to, (k - 8) / 6), [x, z] = way.at(zf, s, d), q = k / 8; return { p: [x, level + rise(s) + 0.35 * Math.max(0, 1 - q) ** 2, z], u: s, v: 30 - d, foam: k <= 8 ? 1 - 0.66 * smooth(0.05, 0.9, q) : 0.3 + 0.12 * (w(s / 9, k / 3) - 0.5), edge, deep: mix(0.1, 0.48, rise(s) / RISE) }; }
     const [xe, ze] = way.at(zf, s, to - 0.9), u = (k - 15) / DOWN, z = ze - s * 0.15 * u + 2 * (w(s / 11, u * 6) - 0.5) * u, end = way.riverX(z, -1) + way.RIVER - 1.5, x = xe + (end - xe) * u, l1 = land(x + 2.5, z), l2 = land(x - 2.5, z), h = Math.max(land(x, z), (l1 + l2) / 2), drop = Math.abs(l1 - l2) / 5, landing = 1 - smooth(1, 9, Math.abs(xe - x));
     return { p: [x, Math.max(way.low + 0.42, h + 0.5 + Math.min(1.2, drop * 1.3) + 0.4 * (w(s / 3, u * 30) - 0.5)), z], u: s, v: 34 - to + (xe - x) * 1.15, foam: Math.min(1, 0.16 + 0.5 * w(s / 7 + 7, u * 11) + drop * 0.9 + 0.7 * landing), edge: edge * mix(strongAt(s), smooth(0.16, 0.4, w(s / 10 + 20, u * 5)), smooth(0, 0.15, u)), deep: 0.4 };
   };
   const falls = [0, 1].map((layer) => veil(10, COLS * 2, (k, j) => { const e = j / COLS - 1, s = e * half, q = k / 10, p = over(s, q, layer * (0.15 + 0.3 * q)); return { p, u: s, t: q, fallen: 0.1 + Math.sqrt(2 * Math.max(0.3, level - p[1]) / 9.81) * (0.3 + 0.7 * q), edge: Math.min(1, (1 - Math.abs(e)) * 4) * strongAt(s) }; }, layer, (([x, z]) => [x, level, z])(way.at(zf, 0, to - 30))));
   // drops and a little mist where it lands below the wall, and small splashes all over the road where it breaks on the stones
   const list = [], R = Math.random; for (let i = 0; i < 520; i++) {
-    const s = (R() * 2 - 1) * (half - 3), road = i % 5 === 0; if (road) { const [x, z] = way.at(zf, s, 12 - 25 * R()); list.push([x, level + 0.05, z, -0.6 - 1.2 * R(), 0.5 + 1.1 * R(), (R() - 0.5) * 0.8, 0.3 + 0.25 * R(), 0, R(), R() * 0.12]); continue; }
+    const s = (R() * 2 - 1) * (half - 3), road = i % 5 === 0; if (road) { const [x, z] = way.at(zf, s, 12 - 25 * R()); list.push([x, level + rise(s) + 0.05, z, -0.6 - 1.2 * R(), 0.5 + 1.1 * R(), (R() - 0.5) * 0.8, 0.3 + 0.25 * R(), 0, R(), R() * 0.12]); continue; }
     if (strongAt(s) < 0.4) continue; const p = over(s, 1, 0.3), [x2, z2] = way.at(zf, s, to - 8), l = Math.hypot(x2 - p[0], z2 - p[2]) || 1, mist = i % 14 === 1, out = mist ? 0.5 + R() : 0.6 + 2.6 * R(), k = R() * R(); list.push([p[0], p[1] + (mist ? 1.2 : 0.2), p[2], (x2 - p[0]) / l * out + (R() - 0.5) * 1.6, mist ? 0.3 + 0.4 * R() : 1 + 3.8 * k, (z2 - p[2]) / l * out + (R() - 0.5) * 1.6, mist ? 3 + 3 * R() : 0.4 + 0.7 * k + 0.2 * R(), mist ? 1 : 0, R(), mist ? R() * 0.5 : R()]);
   }
   return { flows: [sheet(14, COLS, point, 3.6), sheet(DOWN, COLS, (k, j) => point(k + 15, j), 3.6)], falls, list };

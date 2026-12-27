@@ -84,17 +84,17 @@ import { HALF as ROAD_HALF } from "./road.js";
 import { bankNet } from "./canals.js";
 import { lakeGravel, HALF as LAKE_HALF, OUT as LAKE_OUT, buildLake, chooseLake, onPier, pierOf, PIER, lakeNear, shape as lakeShape, stockLake, swimLake, topAt } from "./lakeside.js";
 import { BEDS, GREEN, plantAll, setOut } from "./plants.js";
-import { FLOWER_SET, LANDS, Lands, MORE, PLACES, dress, layOut, live, makeWay } from "./lands.js";
+import { RISE, FLOWER_SET, LANDS, Lands, MORE, PLACES, dress, layOut, live, makeWay } from "./lands.js";
 import { sail } from "./bridges.js";
 import { ripple, touch } from "./ripples.js";
-import { FALL_W, buildFall, carSplash, footOf, sheet, stoneUnder, wander, waterLook } from "./water.js";
+import { hullU, FALL_W, buildFall, carSplash, footOf, sheet, stoneUnder, wander, waterLook } from "./water.js";
 import { CAR as WXCAR, LAND as WXLAND, makeScreen, sheltered, weatherCar } from "./weathered.js";
 import { flowTunnels, tunnelLook, TUNNEL_NAMES } from "./tunnels.js";
 import { bodyOf, drive, enginePush, fall, hitCar, hitWall, noseOf, paceOf, roadLoad, setVelocity, springs, tumble, velocityOf, roadGrain } from "./physics.js";
 import { inTurn, takeTurns } from "./turns.js";
 import { again, handOver, canUnpack, pause, askFor, fuller, readModel, readFine, readTexture, readSky, readCards, cardMaterials, forest, Crowd } from "./scenery.js";
 import { thin, thinSteps } from "./shapes.js";
-import { MOON, NOON, LOW, HEAVEN, HEAVEN_HEAD, heavenU, makeStars } from "./heavens.js";
+import { moon, moveMoon, NOON, LOW, HEAVEN, HEAVEN_HEAD, heavenU, makeStars } from "./heavens.js";
 
 // The sun's glint on polished metal or water can be brighter than the picture format holds; the glow would then spread a black square
 // from that one point. Every surface is therefore kept below a limit that is still far past white.
@@ -107,17 +107,20 @@ THREE.ShaderChunk.opaque_fragment += "\n\tgl_FragColor.rgb = clamp( gl_FragColor
   // (Written "a ? b : c", Windows works out both b and c for every dot whatever a is. So shadows are asked for with a true "if"; and by day the headlights throw none.)
   C.lights_fragment_begin = C.lights_fragment_begin.replace(/directLight\.color \*= \( directLight\.visible && receiveShadow \) \? (get\w*Shadow\(.*\)) : 1\.0;/g, (all, call) => `if ( directLight.visible && receiveShadow${call.includes("spotLightShadow") ? " && spotLightShadow.shadowIntensity > 0.0" : ""} ) directLight.color *= ${call}${call.includes("directionalShadowMap") ? " * farShade( vDirectionalShadowCoord[ i ] )" : ""};`);
   swap("lights_fragment_begin", "spotColor = texture2D( spotLightMap[ SPOT_LIGHT_MAP_INDEX ], spotLightCoord.xy );", "spotColor = vec4( 1.0 ); if ( directLight.visible && inSpotLightMap ) spotColor = textureLod( spotLightMap[ SPOT_LIGHT_MAP_INDEX ], spotLightCoord.xy, 0.0 );");
+  // A lamp that is out is passed over altogether.
+  for (const [kind, name] of [["Point", "pointLight"], ["Spot", "spotLight"]]) { const a = C.lights_fragment_begin.indexOf(`${name} = ${name}s[ i ];`), b = C.lights_fragment_begin.indexOf("#pragma unroll_loop_end", a), s = C.lights_fragment_begin; if (a < 0 || b < 0) { console.warn("light: " + kind); continue; } const end = s.lastIndexOf("}", b), from = a + name.length * 2 + 10; C.lights_fragment_begin = s.slice(0, from) + ` if ( ${name}.color.r + ${name}.color.g + ${name}.color.b > 0.0 ) {` + s.slice(from, end) + "}\n\t" + s.slice(end); }
   swap("shadowmap_pars_fragment", "unpackRGBAToDepth( texture2D( depths, uv ) )", "unpackRGBAToDepth( textureLod( depths, uv, 0.0 ) )");       // (reading a plain level lets the graphics chip really skip the readings below)
   // Soft shadows as the sun throws them: crisp where a thing touches the ground, wider and softer the farther off it is. First it is looked how far away
   // what stands in the light is; then the edge is as broad as that asks for. Fully lit and fully shaded places are told from the first look alone.
   swap("shadowmap_pars_fragment", "return mix( 1.0, shadow, shadowIntensity );", "vec2 rim_ = min( shadowCoord.xy, 1.0 - shadowCoord.xy ); return mix( 1.0, shadow, shadowIntensity * smoothstep( 0.0, 0.12, min( rim_.x, rim_.y ) ) );");      // towards the end of the square that is drawn they fade in, instead of springing up all at once
+  const ring = (n, off, wide) => Array.from({ length: n }, (_, i) => { const r = Math.sqrt((i + off) / n) * wide, t = i * 2.3999632; return [(r * Math.cos(t)).toFixed(6), (r * Math.sin(t)).toFixed(6)]; });      // the places looked at, in a spiral; each dot turns it by an angle of its own
   const soft = C.shadowmap_pars_fragment, from = soft.indexOf("shadow = (", soft.indexOf("SHADOWMAP_TYPE_PCF_SOFT")), to = soft.indexOf("#elif", from);
-  if (from > 0 && to > from) C.shadowmap_pars_fragment = soft.slice(0, from) + `float z = shadowCoord.z, met = 0.0, deep = 0.0, spin = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) ) * 6.2831853; vec2 at = shadowCoord.xy;
-      for ( int i = 0; i < 9; i ++ ) { float r = sqrt( ( float( i ) + 0.35 ) / 9.0 ) * 6.5, t = float( i ) * 2.3999632 + spin, d = unpackRGBAToDepth( textureLod( shadowMap, at + vec2( cos( t ), sin( t ) ) * r * texelSize, 0.0 ) ); if ( d < z ) { met += 1.0; deep += d; } }
+  if (from > 0 && to > from) C.shadowmap_pars_fragment = soft.slice(0, from) + `float z = shadowCoord.z, met = 0.0, deep = 0.0, spin = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) ) * 6.2831853, d; vec2 at = shadowCoord.xy, turn_ = vec2( cos( spin ), sin( spin ) ) * texelSize.x, over_ = vec2( - turn_.y, turn_.x );
+      ${ring(9, 0.35, 6.5).map(([a, b]) => `d = unpackRGBAToDepth( textureLod( shadowMap, at + turn_ * ${a} + over_ * ${b}, 0.0 ) ); if ( d < z ) { met += 1.0; deep += d; }`).join(" ")}
       if ( met > 8.5 ) shadow = 0.0;
       else if ( met > 0.5 ) {
-        float wide = clamp( ( z - deep / met ) * 700.0, 1.4, 7.0 ); shadow = 0.0;
-        for ( int i = 0; i < 16; i ++ ) { float r = sqrt( ( float( i ) + 0.5 ) / 16.0 ) * wide, t = float( i ) * 2.3999632 + spin; shadow += texture2DCompare( shadowMap, at + vec2( cos( t ), sin( t ) ) * r * texelSize, z ); }
+        float wide = clamp( ( z - deep / met ) * 700.0, 1.4, 7.0 ); shadow = 0.0; turn_ *= wide; over_ *= wide;
+        ${ring(16, 0.5, 1).map(([a, b]) => `shadow += texture2DCompare( shadowMap, at + turn_ * ${a} + over_ * ${b}, z );`).join(" ")}
         shadow *= 0.0625;
       }
     ` + soft.slice(to);
@@ -2619,7 +2622,7 @@ function updateWetRoad() {
   camera.updateMatrixWorld();
   camera.getWorldDirection(vA);
   const z = state.z + (inspect.on ? 0 : (vA.z > 0 ? 1 : -1) * 3), dz = inspect.on ? 3 : 8;
-  vP.set(roadX(z), roadY(z) + (ford ? 0.15 : 0.03), z); wetRoad.level.value = vP.y;
+  vP.set(roadX(z), roadY(z) + (ford ? 0.15 + RISE : 0.03), z); wetRoad.level.value = vP.y;
   vA.set(roadX(z - dz) - roadX(z + dz), roadY(z - dz) - roadY(z + dz), -2 * dz).normalize();
   vB.set(-vA.z, 0, vA.x); vN.crossVectors(vB, vA).normalize(); if (vN.y < 0) vN.negate();
   if (inspect.on) { vN.set(0, 1, 0).applyQuaternion(car.quaternion); vP.copy(car.position); }      // the Garage floor lies as the car stands
@@ -4605,27 +4608,32 @@ const DUST = new THREE.Color(0.62, 0.5, 0.36), SMOKE = new THREE.Color(1.05, 1.0
 const FAST_WATER = 30 / 3.6; let wash = 0;      // wash: how much of it is running down our own bonnet and windscreen (0 to 1)
 /** A car at x, z, pointing along yaw with v m/s, in the water: every wheel throws fans to its side; fast, the nose throws up a high wave as well. owner keeps count. */
 function fordWave(owner, x, z, yaw, v, size, dt) {
-  const sp = Math.abs(v), way_ = Math.sign(v) || 1, k = Math.min(1, sp / 26), rx = Math.cos(yaw), rz = -Math.sin(yaw), fx_ = -Math.sin(yaw) * way_, fz = -Math.cos(yaw) * way_, half = (size.width || 1.9) / 2, long = (size.length || 4.5) / 2, y = deckY(x, z) + 0.12, high = smooth(FAST_WATER, 20, sp), fast = sp > FAST_WATER, R = Math.random;
-  for (const e of [-1, 1]) for (const h of [-1.4, 1.4]) touch(x + rx * e * 0.95 + fx_ * h, z + rz * e * 0.95 + fz * h, 0.3, 0.004 + 0.007 * k);      // each wheel ploughs its own waves
-  owner.fordOwed = Math.min(40, (owner.fordOwed || 0) + dt * (90 + 330 * k));
+  const sp = Math.abs(v), way_ = Math.sign(v) || 1, k = Math.min(1, sp / 26), rx = Math.cos(yaw), rz = -Math.sin(yaw), fx_ = -Math.sin(yaw) * way_, fz = -Math.cos(yaw) * way_, half = (size.width || 1.9) / 2, long = (size.length || 4.5) / 2, y = deckY(x, z) + 0.12 + RISE, high = smooth(FAST_WATER, 20, sp) + 0.75 * smooth(20, 42, sp), fast = sp > FAST_WATER,      // the faster, the higher
+     R = Math.random;
+  const hard = smooth(4, 34, sp), many = Math.max(1, Math.min(7, Math.ceil(sp * dt / 0.8))), beat = Math.max(0.7, dt * 60 / many);      // the whole way since the last picture ploughs the water, however few pictures there are
+  for (let j = 0; j < many; j++) { const back = sp * dt * j / many;
+  for (const e of [-1, 1]) for (const h of many > 2 ? [1.4] : [-1.4, 1.4]) touch(x + rx * e * 0.95 + fx_ * (h - back), z + rz * e * 0.95 + fz * (h - back), 0.34, (0.005 + 0.011 * k) * Math.min(3, beat));      // each wheel ploughs its own waves
+  for (const e of [-1, 1]) touch(x + rx * e * half * 0.75 + fx_ * (long + 0.25 - back), z + rz * e * half * 0.75 + fz * (long + 0.25 - back), 0.55 + 0.35 * hard, (0.004 + 0.02 * hard) * Math.min(3, beat));      // and the nose pushes a bow wave before it, that spreads into a V behind
+  }
+  owner.fordOwed = Math.min(130, (owner.fordOwed || 0) + dt * (90 + 330 * k));
   for (; owner.fordOwed >= 1; owner.fordOwed--) {
-    const front = R() < 0.5, side = R() < 0.5 ? -1 : 1, mist = R() < 0.06, out = side * (1 + 7.5 * R()) * (0.35 + 0.8 * k) * (mist ? 0.4 : 1), carry = sp * (mist ? 0.25 : 0.35 + 0.3 * R()), up = mist ? 0.6 : (1 + (front ? 5.6 : 4) * R()) * (0.35 + 0.8 * k), along = (front ? 0.62 : -0.6) * long - sp * dt * R();
-    fordFx.add(x + rx * side * (half - 0.05) + fx_ * along, y, z + rz * side * (half - 0.05) + fz * along, rx * out + fx_ * carry, up, rz * out + fz * carry, mist ? 1.6 : 0.45 + 0.45 * R(), mist ? 1 : 0);
+    const age = dt * R(), front = R() < 0.5, side = R() < 0.5 ? -1 : 1, mist = R() < 0.06, out = side * (1 + 7.5 * R()) * (0.35 + 0.8 * k) * (mist ? 0.4 : 1), carry = sp * (mist ? 0.25 : 0.35 + 0.3 * R()), up = mist ? 0.6 : (1 + (front ? 5.6 : 4) * R()) * (0.35 + 0.8 * k), along = (front ? 0.62 : -0.6) * long - sp * age;
+    fordFx.add(x + rx * side * (half - 0.05) + fx_ * along, y, z + rz * side * (half - 0.05) + fz * along, rx * out + fx_ * carry, up, rz * out + fz * carry, mist ? 1.6 : 0.45 + 0.45 * R(), mist ? 1 : 0, age);
   }
   if (!fast) return;
-  owner.waveOwed = Math.min(40, (owner.waveOwed || 0) + dt * (150 + 260 * high));
+  owner.waveOwed = Math.min(170, (owner.waveOwed || 0) + dt * (170 + 300 * high));
   for (; owner.waveOwed >= 1; owner.waveOwed--) {
-    const over = R() < 0.5, at = R() * 2 - 1, side = over ? at : Math.sign(at) || 1, step_ = sp * dt * R();
+    const over = R() < 0.5, at = R() * 2 - 1, side = over ? at : Math.sign(at) || 1, age = dt * R(), step_ = sp * age;
     if (over) {      // up from the bumper and back over the bonnet: gone again where the windscreen ends
       const carry = sp * (0.62 + 0.24 * R()), life = Math.min(0.95, 2.1 / Math.max(1.5, sp - carry)), up = 3.1 + (1.6 + 2.2 * high) * R(), px = x + rx * at * half * 0.9 + fx_ * (long - step_), pz = z + rz * at * half * 0.9 + fz * (long - step_);
-      fordFx.add(px, y + 0.25, pz, rx * at * 1.3 + fx_ * carry, up, rz * at * 1.3 + fz * carry, life, 0);
+      fordFx.add(px, y + 0.25, pz, rx * at * 1.3 + fx_ * carry, up, rz * at * 1.3 + fz * carry, life, 0, age);
     } else {         // the two high wings of water beside the nose
       const out = side * (1.6 + 4.5 * R()), carry = sp * (0.45 + 0.35 * R()), up = 4.2 + (2.2 + 3.4 * high) * R(), px = x + rx * side * half + fx_ * (long * 0.8 - step_), pz = z + rz * side * half + fz * (long * 0.8 - step_);
-      fordFx.add(px, y + 0.1, pz, rx * out + fx_ * carry, up, rz * out + fz * carry, 0.8 + 0.7 * R(), 0);
+      fordFx.add(px, y + 0.1, pz, rx * out + fx_ * carry, up, rz * out + fz * carry, 0.8 + 0.7 * R(), 0, age);
     }
   }
 }
-function updateTyreEffects(dt, onRoad) {
+function updateTyreEffects(dt, onRoad, real = dt) {
   const sp = Math.abs(state.speed), rear = car.userData.wheels.filter((w) => !w.steer.userData.front);
   const skid = onRoad && sp > 3 && !state.air && (Math.abs(state.slide) > 0.16 || state.skid > 0.15 || state.wheelspin > 0.25 || (keys.has("Space") && sp > 6) || (state.braking && sp > 18));
   const timber = lakes.length > 0 && ((p) => !!p && onPier(p, roadSpot, state.x, state.z, 0.5))(lakeNear(lakes, besideZ(state.x, state.z), LAKE_HALF + 14));      // planks take no tyre marks
@@ -4661,16 +4669,17 @@ function updateTyreEffects(dt, onRoad) {
   });
   // through the ford: our own car, and every other one, throws the water up the same way
   if (way && !state.paused && fordFx) {
-    if (splash > 0.3 && sp > 2 && !(state.air > 0.05)) fordWave(car, state.x, state.z, state.yaw, state.speed, car.userData, dt);
-    wash = Math.max(0, wash - dt / 4.5); if (splash > 0.3 && sp > FAST_WATER) wash = Math.max(wash, 0.45 + 0.55 * smooth(FAST_WATER, 16, sp));      // over the bonnet and against the windscreen
+    if (splash > 0.3 && sp > 2 && !(state.air > 0.05)) fordWave(car, state.x, state.z, state.yaw, state.speed, car.userData, real);
+    wash = Math.max(0, wash - real / 4.5); if (splash > 0.3 && sp > FAST_WATER) wash = Math.max(wash, 0.45 + 0.55 * smooth(FAST_WATER, 16, sp));      // over the bonnet and against the windscreen
     for (const t of traffic) {
       if (t.idle || Math.abs(t.z - state.z) > 150 || !(way.wet(t.z) > 0.3)) continue; const m = t.mesh, v = Math.abs(t.speed || 0); if (v < 2) continue;
-      fordWave(t, m.position.x, m.position.z, m.rotation.y, v, m.userData, dt);
+      fordWave(t, m.position.x, m.position.z, m.rotation.y, v, m.userData, real);
       const dx = Math.hypot(m.position.x - state.x, m.position.z - state.z); if (v > FAST_WATER && dx < 9) wash = Math.max(wash, 1 - dx / 14);      // its water comes over us too
     }
-    for (const f of friends.values()) { const m = f.mesh; if (m?.visible && Math.abs(f.speed || 0) > 2 && Math.abs(m.position.z - state.z) < 150 && way.wet(m.position.z) > 0.3) fordWave(f, m.position.x, m.position.z, m.rotation.y, f.speed, m.userData, dt); }
+    for (const f of friends.values()) { const m = f.mesh; if (m?.visible && Math.abs(f.speed || 0) > 2 && Math.abs(m.position.z - state.z) < 150 && way.wet(m.position.z) > 0.3) fordWave(f, m.position.x, m.position.z, m.rotation.y, f.speed, m.userData, real); }
   } else if (!way) wash = 0;
-  if (fordFx && !state.paused) fordFx.cabin(car.userData.screen), fordFx.tick(dt, mats.waters.spray.uniforms.uSky.value);
+  if (way) { car.updateWorldMatrix(true, false); hullU.uHull.value.copy(car.matrixWorld).invert(); hullU.uHullHalf.value.set(car.userData.width * 0.41, car.userData.length * 0.4); }
+  if (fordFx && !state.paused) fordFx.cabin(car.userData.screen), fordFx.tick(real, mats.waters.spray.uniforms.uSky.value);
   if (sprayFx && tyres.length) sprayFx.update(state.paused ? 0 : dt, camera, rainO.high || 720, rainO.sky, tyres, new THREE.Vector3(Math.sin(state.yaw), 0, Math.cos(state.yaw)).multiplyScalar(state.speed < 0 ? -1 : 1), sp, onRoad && !tunnelAt(p.z) ? Math.max(wx.wet, wx.settle * 0.8, splash) : 0);
   const pos = fx.dust.geometry.attributes.position, col = fx.dust.geometry.attributes.color;
   fx.parts.forEach((q, i) => {
@@ -4727,6 +4736,8 @@ function initMusic(ctx) {
   const lp = ctx.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 1500;
   const delay = ctx.createDelay(2), fb = ctx.createGain(); delay.delayTime.value = 0.48; fb.gain.value = 0.38;
   lp.connect(out); lp.connect(delay); delay.connect(fb).connect(delay); delay.connect(out); out.connect(ctx.destination);
+  // Its voices are made once and take turns: making new ones for every chord held the whole game up for as long as half a second.
+  music.voices = Object.fromEntries([["triangle", 8], ["sine", 6]].map(([type, n]) => [type, Array.from({ length: n }, () => { const o = ctx.createOscillator(), g = ctx.createGain(); o.type = type; g.gain.value = 0; o.connect(g).connect(lp); o.start(); return { o, g, until: 0 }; })]));
   music.out = out; music.in = lp; music.ctx = ctx; music.next = ctx.currentTime + 0.5;
 }
 const TRACKS = {                                          // four chords each; how long a chord lasts (s), and how often a high note is heard
@@ -4736,11 +4747,11 @@ const TRACKS = {                                          // four chords each; h
 };
 const hz = (n) => 440 * Math.pow(2, (n - 69) / 12);
 function tone(f, t, len, vol, type) {
-  const ctx = music.ctx, o = ctx.createOscillator(), g = ctx.createGain();
-  o.type = type; o.frequency.value = f; o.detune.value = (Math.random() - 0.5) * 8;
+  const v = music.voices[type].reduce((a, b) => (b.until < a.until ? b : a)), { o, g } = v; v.until = t + len + 0.1;
+  g.gain.cancelScheduledValues(t); o.frequency.setValueAtTime(f, t); o.detune.setValueAtTime((Math.random() - 0.5) * 8, t);
   g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + (type === "sine" ? 0.02 : 1.6));
   g.gain.exponentialRampToValueAtTime(0.0001, t + len);
-  o.connect(g).connect(music.in); o.start(t); o.stop(t + len + 0.1);
+  g.gain.setValueAtTime(0, t + len + 0.05);
 }
 function updateMusic() {
   if (sound.ctx && sound.noiseBuf) flapping(sound.ctx, sound.noiseBuf, sound.muted || state.paused || state.photo || state.wrecked ? 0 : carVol(), state.speed, performance.now());
@@ -4968,7 +4979,7 @@ function keepShadows(u) {
 function hourLook(h) {
   const t = TIMES[h] || TIMES.dusk, own = h === "day" ? daySky() : h === "blue" ? blueSky() : null, fog = (own ? own.fog : FOG0).clone().multiplyScalar(t.fog), raw = (own ? own.raw : FOG_RAW0).clone().multiplyScalar(t.fog);
   if (t.warm) for (const c of [fog, raw]) { c.r *= t.warm[0]; c.g *= t.warm[1]; c.b *= t.warm[2]; }                    // golden hour: the far air turns to honey
-  return { t, fog, raw, dir: h === "night" ? MOON : h === "golden" || h === "sunset" ? LOW : own ? own.dir : sunset0.dir, tex: own ? own.tex : sunset0.bg, env: own ? own.env : sunset0.env, grade: GRADES[h] || GRADES.dusk, col: new THREE.Color(t.sunCol) };
+  return { t, fog, raw, dir: h === "night" ? moon : h === "golden" || h === "sunset" ? LOW : own ? own.dir : sunset0.dir, tex: own ? own.tex : sunset0.bg, env: own ? own.env : sunset0.env, grade: GRADES[h] || GRADES.dusk, col: new THREE.Color(t.sunCol) };
 }
 const looks = {};
 let nowT = TIMES.golden;                 // the numbers of TIMES as they stand now
@@ -5210,7 +5221,7 @@ function initWeather() {
   { const g = flake.getContext("2d"), gr = g.createRadialGradient(16, 16, 0, 16, 16, 16); gr.addColorStop(0, "rgba(255,255,255,1)"); gr.addColorStop(0.5, "rgba(255,255,255,0.6)"); gr.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = gr; g.fillRect(0, 0, 32, 32); }
   snowFx = new THREE.Points(sg, new THREE.PointsMaterial({ map: new THREE.CanvasTexture(flake), color: "#ffffff", size: 0.2, transparent: true, opacity: 0, depthWrite: false, fog: false }));
   snowFx.frustumCulled = false;
-  scene.add(rainFx, snowFx, sprayFx, (fordFx = carSplash(1800)), (seaFx = carSplash(900)));
+  scene.add(rainFx, snowFx, sprayFx, (fordFx = carSplash(3600)), (seaFx = carSplash(900)));
   wx.kind = weatherWanted(); Object.assign(wx, WEATHERS[wx.kind]); if (wx.kind === "snow") wx.settle = 0.45;
 }
 /** The rain's light: the sky's, and the car's own headlamps at night. */
@@ -6692,6 +6703,11 @@ function setScene(t, dt) {
     if (renderer.userData?.baseExposure) renderer.toneMappingExposure = renderer.userData.baseExposure * P(state.z, "exposure");
     mats.water.color.copy(WATER_BASE).multiply(tmpColor.setRGB(Wt[0], Wt[1], Wt[2]));
   }
+  {      // the moon stands ahead over the road; once you turn in to the lake it glides over the water, behind the mountains there
+    const p = lakes.length && TIMES[hourNow()]?.moon > 0 ? lakeNear(lakes, besideZ(state.x, state.z), 620) : null, D = p && pierOf(p, roadSpot), there = !!p && across(state.x, state.z) * p.side > RAIL + 0.5 && !!lakeGround(state.x, state.z, 1);
+    if (D) lakeMoon.out = { x: D.ux, z: D.uz }; lakeMoon.near = p ? Math.min(1, Math.max(0, lakeMoon.near + (there ? 1 : -1) * dt / 4)) : 0;
+    if (moveMoon(mountains, camera.position, lakeMoon.out, lakeMoon.near) && hourNow() === "night") SUN_DIR.copy(moon);
+  }
   stars.position.copy(camera.position); { const u = stars.material.uniforms; u.uOn.value = (stars.userData.on || 0) * (1 - shut()); u.uT.value = t / 1000 % 3600; u.uDots.value = Math.max(1, composer.world.height / 900); }
   mountains.position.set(camera.position.x, roadY(state.z), camera.position.z); mountains.scale.y = way ? 0.22 + 0.78 * way.hilly(state.z) : 1;      // the plains have low hills on the horizon
   { greyed(farTone.copy(FOG_RAW), shut() * 0.92).multiplyScalar(1 - 0.35 * shut() * (1 - wx.sky)); const u = mountains.material.userData.u; u.uDust.value = P(state.z, "sandy"); mats.terrain.userData.haze.value = Math.min(0.5, 0.18 + 0.045 * wx.fog * wx.fog); waterU.uFarMost.value = mats.terrain.userData.hazeLow.value = Math.min(0.5, 0.1 + 0.05 * wx.fog * wx.fog); u.uSnowLine.value = 330 - 240 * P(state.z, "snow") + (way ? 700 * (1 - smooth(0, 0.4, P(state.z, "icy"))) - 190 * P(state.z, "icy") : 0) + 130 * u.uDust.value; u.uAir.value = 0.14 + 0.1 * wx.fog * wx.fog; u.uThick.value = smooth(1.2, 2.8, wx.fog); }      // ice caps on every range: far down on the pass, only on the highest tops over the desert
@@ -6699,7 +6715,7 @@ function setScene(t, dt) {
 }
 /** And what lives and moves by itself: clouds, birds, animals, the weather. */
 function setLife(t, dt) {
-  clouds.update(renderer, state.paused ? 0 : dt, wx.wind);
+  clouds.update(renderer, state.paused ? 0 : dt, wx.wind, perf.tight ? 15 : 45);
   updateBirds(t / 1000);
   if (!state.paused && !state.photo) { updateFoxes(dt); updateCritters(dt); }
   journey?.update(dt, t / 1000);
@@ -6774,10 +6790,11 @@ function smoothFrame(t, real) {
   } while (!between.ready || --parts > 0 && !whole);
   takeEye(liveEye); between.show(renderer, t); renderMirror(3);
 }
+const lakeMoon = { near: 0, out: null };
 /** The ripples: round the car at a crossing, and round the middle of a bridge. */
 function ripplesNow(dt) {
   if (way && !state.paused && !inspect.on && settings.quality !== "low" && settings.quality !== "verylow") {      // the ripples: round the car at a crossing, and round the middle of a bridge
-    const f = Math.abs(way.ford(state.z)), B = way.span(state.z), at = f < 110 ? { x: car.position.x, z: car.position.z, size: 44, speed: 2.4, fade: 0.985 } : B.b && Math.abs(B.d) < B.b.hb + 260 ? { x: B.b.cx, z: state.z - B.d, size: 300, speed: 6, fade: 0.994 } : null; ripple(renderer, dt, at, f < 110 ? wetRoad.u.uRain.value : 0);
+    const f = Math.abs(way.ford(state.z)), B = way.span(state.z), at = f < 110 ? { x: car.position.x, z: car.position.z, size: 72, speed: 2.6, fade: 0.987 } : B.b && Math.abs(B.d) < B.b.hb + 260 ? { x: B.b.cx, z: state.z - B.d, size: 300, speed: 6, fade: 0.994 } : null; ripple(renderer, dt, at, f < 110 ? wetRoad.u.uRain.value : 0);
   } else if (!state.paused) ripple(renderer, dt, null);
 }
 let pausedFrames = 0;
@@ -6803,7 +6820,7 @@ function frame(t) {
     placeCamera(real, false); watchSwing(t, real);
     updateWrecks(dt);
     if (!smooth) { updateLods(); updateTrafficDetail(); }
-    updateTyreEffects(dt, onRoad);
+    updateTyreEffects(dt, onRoad, real);
     if (!onRoad && Math.abs(state.speed) > 3 && (car.userData.dirt || 0) < 1) {
       car.userData.dirt = Math.min(1, (car.userData.dirt || 0) + dt * Math.abs(state.speed) / 900);
       applyDirt(car);
@@ -6824,7 +6841,7 @@ function frame(t) {
   // Each of the extra views (the wet road's mirror image, the mirrors, what the paint reflects) draws the world again: a modest device does one at a time, with a picture free of them between
   const turn = perf.between && swing.hard && !inspect.on && !state.photo && !state.paused ? 3 : (perf.scale < 1 || perf.tight) && !inspect.on && !state.photo ? [0, 1, 0, 2][frame.n = ((frame.n || 0) + 1) % 4] : -1;      // (what they show is the same, only made anew a little less often)
   wetRoad.u.uPom.value = settings.quality === "high" || settings.quality === "ultra" ? stoneDepth() : 0;
-  ripplesNow(dt);
+  ripplesNow(Math.min(real, 0.2));
   if (turn < 1) updateWetRoad(); else if (turn > 0) camera.updateMatrixWorld();
   if (turn < 0 || turn === 1) updateCarMirrors();
   updateCrowd();

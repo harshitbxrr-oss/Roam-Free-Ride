@@ -27,7 +27,7 @@ function also(m, key, fn) {
 const VERT = "varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }";
 const DEPTH = `
   uniform sampler2D tDepth; uniform mat4 uInvProj; varying vec2 vUv;
-  vec3 viewAt(vec2 uv) { float d = texture2D(tDepth, uv).x; vec4 p = uInvProj * vec4(vec3(uv, d) * 2.0 - 1.0, 1.0); return p.xyz / p.w; }`;
+  vec3 viewAt(vec2 uv) { vec3 n = vec3(uv, textureLod(tDepth, uv, 0.0).x) * 2.0 - 1.0; return vec3(n.xy * vec2(uInvProj[0][0], uInvProj[1][1]) + uInvProj[3].xy, uInvProj[3][2]) / (n.z * uInvProj[2][3] + uInvProj[3][3]); }`;
 /** Drawn between the world and the glow. Shade and sunbeams are worked out at half size, smoothed, then laid over the picture. */
 export class AirPass extends Pass {
   constructor(camera, sun) {

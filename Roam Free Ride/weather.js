@@ -266,9 +266,9 @@ export function makeClouds(uSun, uSky) {
   let n = 0, full = 0, turn = 0, due = 0;
   cloudNoise().then((t) => { mat.uniforms.uNoise.value = march.uniforms.uNoise.value = t; });
   /** Every picture: wind moves the clouds, and the next tiles of the new map are drawn. */
-  dome.update = (renderer, dt, wind) => {
+  dome.update = (renderer, dt, wind, pace = 45) => {
     if (!mat.uniforms.uNoise.value) return;
-    due = Math.min(4, due + Math.max(dt, 0.004) * 45); const some = Math.floor(due); due -= some;      // a new sky about every three seconds, however fast the pictures come
+    due = Math.min(4, due + Math.max(dt, 0.004) * pace); const some = Math.floor(due); due -= some;      // a new sky about every three seconds, however fast the pictures come (nine where the chip has its hands full: the old one is blended into the new all the while)
     const u = mat.uniforms, m = march.uniforms, step = dt * (0.007 + 0.006 * wind); blown.x += step; blown.y += step * 0.35;
     const jump = drawn.distanceTo(uSun) > 0.02 || Math.abs(m.uCover.value - u.uCover.value) > 0.35; if (jump && full) { n = 0; full = 1; }      // another hour of day: begin again, and quickly
     if (n === 0) { drawn.copy(uSun); m.uCover.value = u.uCover.value; when[2].copy(blown); m.uBlown.value.copy(blown); m.uTurn.value = ++turn % 64; }

@@ -13,6 +13,7 @@ import { drawBadge, badgeURL } from "./badges.js";
 import { dialsFor, drawDials } from "./dials.js";
 import { dressCabin, drawMid } from "./cabin.js";
 import { CRAFTED, isCrafted, craftedFile, craftedPlate } from "./crafted.js";
+import { FarShade, farTarget } from "./farshade.js";
 
 /* Reliable loading: the world asks for hundreds of files. Over a real connection a flood like that can get some of them
    reset, which would leave the loading screen stuck. So files are requested a few at a time, and any that fail are retried. */
@@ -103,7 +104,7 @@ THREE.ShaderChunk.opaque_fragment += "\n\tgl_FragColor.rgb = clamp( gl_FragColor
   swap("lights_fragment_begin", "RE_Direct( directLight, geometryPosition", "if ( directLight.visible ) RE_Direct( directLight, geometryPosition");
   swap("lights_fragment_begin", "getDirectionalLightInfo( directionalLight, directLight );", "getDirectionalLightInfo( directionalLight, directLight ); directLight.visible = dot( geometryNormal, directLight.direction ) > 0.0;");
   // (Written "a ? b : c", Windows works out both b and c for every dot whatever a is. So shadows are asked for with a true "if"; and by day the headlights throw none.)
-  C.lights_fragment_begin = C.lights_fragment_begin.replace(/directLight\.color \*= \( directLight\.visible && receiveShadow \) \? (get\w*Shadow\(.*\)) : 1\.0;/g, (all, call) => `if ( directLight.visible && receiveShadow${call.includes("spotLightShadow") ? " && spotLightShadow.shadowIntensity > 0.0" : ""} ) directLight.color *= ${call};`);
+  C.lights_fragment_begin = C.lights_fragment_begin.replace(/directLight\.color \*= \( directLight\.visible && receiveShadow \) \? (get\w*Shadow\(.*\)) : 1\.0;/g, (all, call) => `if ( directLight.visible && receiveShadow${call.includes("spotLightShadow") ? " && spotLightShadow.shadowIntensity > 0.0" : ""} ) directLight.color *= ${call}${call.includes("directionalShadowMap") ? " * farShade( vDirectionalShadowCoord[ i ] )" : ""};`);
   swap("lights_fragment_begin", "spotColor = texture2D( spotLightMap[ SPOT_LIGHT_MAP_INDEX ], spotLightCoord.xy );", "spotColor = vec4( 1.0 ); if ( directLight.visible && inSpotLightMap ) spotColor = textureLod( spotLightMap[ SPOT_LIGHT_MAP_INDEX ], spotLightCoord.xy, 0.0 );");
   swap("shadowmap_pars_fragment", "unpackRGBAToDepth( texture2D( depths, uv ) )", "unpackRGBAToDepth( textureLod( depths, uv, 0.0 ) )");       // (reading a plain level lets the graphics chip really skip the readings below)
   // Soft shadows as the sun throws them: crisp where a thing touches the ground, wider and softer the farther off it is. First it is looked how far away
@@ -1867,7 +1868,7 @@ function initScene() {
   renderer.toneMappingExposure = EXPOSURE;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  patient(renderer); bothSides(renderer);
+  patient(renderer); bothSides(renderer); renderer.initRenderTarget(farTarget);
   {                                                                 // only while the shadows are drawn, lighter shapes stand in for the scenery and the traffic
     const map = renderer.shadowMap, draw = map.raw = map.render;
     map.render = function (lights, s, cam) {
@@ -1877,6 +1878,7 @@ function initScene() {
       crowd?.shadows(true);
       draw.call(map, lights, s, cam);
       crowd?.shadows(false);
+      if (inspect.on || perf.scale < 1) farShade?.away(); else if (PACKED && !LOW_MEM) (farShade ||= new FarShade()).update((l, w, c) => { map.needsUpdate = true; draw.call(map, l, w, c); map.needsUpdate = false; }, cam, sun, SUN_DIR, car.position, state.yaw, farThings);
       for (const t of near) { const u = t.mesh.userData; u.far.visible = false; u.detail.forEach((o, i) => { o.visible = u.kept[i]; }); }
     };
   }
@@ -2441,14 +2443,12 @@ function buildImpostors() {
     const ia = a.index.array, idx = [...ia, ...Array.from(ia, (i) => i + a.attributes.position.count)];
     geo.setIndex(idx);
     const mat = new THREE.MeshBasicMaterial({ map: rt.texture, alphaTest: 0.45, side: THREE.DoubleSide });
-    mat.onBeforeCompile = (sh) => {                       // tree tops sway, harder in a gale
+    mat.onBeforeCompile = (sh) => {                       // far trees
       // mist only pales a far tree so far: fully faded it would stand white against the dark hills behind it
       sh.fragmentShader = sh.fragmentShader.replace("#include <fog_fragment>", THREE.ShaderChunk.fog_fragment.replace("gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );", "gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, min( fogFactor, 0.4 ) );"));
       sh.uniforms.uWind = mats.grass.userData.time; sh.uniforms.uGust = mats.grass.userData.gust;
       sh.vertexShader = "uniform float uWind, uGust;\n" + sh.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
-        vec2 at = vec2(instanceMatrix[3].x, instanceMatrix[3].z);
-        float k = position.y * position.y * 0.0009 * (0.3 + uGust);
-        transformed.x += sin(uWind * 1.1 + at.x * 0.07 + at.y * 0.05) * k; transformed.z += cos(uWind * 0.9 + at.y * 0.06) * k * 0.6;`);
+`);
     };
     const card = { geo, mat, kind: piece.kind };
     impostors.push(card);
@@ -2492,7 +2492,7 @@ function grassMaterial() {
       vH = uv.y;
       vec2 at = vec2(instanceMatrix[3].x, instanceMatrix[3].z);
       float gust = sin(uWind * 1.3 + at.x * 0.05 + at.y * 0.04) * 0.5 + 0.5;
-      float sway = (sin(uWind * 2.1 + at.x * 0.7 + at.y * 0.5) * 0.6 + gust * 0.9) * uv.y * uv.y * 0.13 * (0.5 + uGust * 0.7);
+      float sway = 0.0;      // trees and plants stand still
       transformed.x += sway; transformed.z += sway * 0.4;`);
     sh.fragmentShader = "varying float vH;\n" + sh.fragmentShader.replace("#include <color_fragment>", `
       #include <color_fragment>
@@ -3719,6 +3719,20 @@ function updateCrowd(cam = camera, high = composer.world.height, near = 70) {
   crowd.fine = perf.scale < 1 && !inspect.on && !state.photo ? 1 / 0.42 : 1;
   crowd.update(cam, high / 2 * Math.abs(cam.projectionMatrix.elements[5]) * (perf.scale < 1 && !inspect.on && !state.photo ? 0.42 : 1), lists, near);      // a modest device changes to the lighter shapes a little sooner
 }
+/** What throws shadows far off: the hills, whatever is built, and the scenery in its coarsest shapes. */
+let farShade = null;
+function farThings(p, reach, earth) {
+  const out = [], lists = [];
+  for (const [i, g] of chunks) {
+    const mid = -(i + 0.5) * CHUNK; if (Math.abs(mid - p.z) > reach + CHUNK / 2) continue; lists.push(g.userData.props, g.userData.things);
+    for (const o of g.children) {
+      if (!o.isMesh || !o.visible) continue;
+      if (o.material === mats.terrain) { const e = o.userData.stand ||= Object.assign(new THREE.Mesh(o.geometry, earth), { castShadow: true, matrixAutoUpdate: false, matrixWorldAutoUpdate: false }); e.geometry = o.geometry; e.matrixWorld.copy(o.matrixWorld); out.push(e); }
+      else if (o.castShadow) out.push(o);
+    }
+  }
+  return crowd ? out.concat(crowd.farShades(lists, p, reach)) : out;
+}
 const lodMeshes = new Set();
 const LOD_FAR = 80;
 function farShape(geo) {
@@ -4499,7 +4513,7 @@ function setPhoto(on) {
     const w = photo.was; photo.was = null; photo.inside = false; const hour = settings.time !== w.time; Object.assign(settings, { time: w.time, weather: w.weather, grade: w.grade }); if (hour) applyTime(); Object.assign(wx, w.wx); lamps.on = w.on; lamps.high = w.high; look.dist = w.dist; look.yaw = look.pitch = 0;
     if (photo.opened) { photo.opened = false; for (const p of car.userData.openings) p.want = 0; } camera.up.set(0, 1, 0); glide.mode = null; glide.fov = 54;
   }
-  photoLens(); photoTone();
+  photoLens(); photoTone(); if (perf.scale < 1) applyQuality();      // a photo is always taken at full size
   keys.clear();
   updateSound();
 }
@@ -4759,12 +4773,13 @@ if (settings.look !== 3) { settings.look = 3; settings.time = "auto"; }         
 state.color = CAR_COLORS.includes(settings.paint) ? settings.paint : null; state.finish = isFinish(settings.finish) ? settings.finish : "";      // the paint you chose last time
 const saveSettings = () => localStorage.setItem("rfr-settings", JSON.stringify(settings));
 if (!localStorage.getItem("rfr-flow")) { settings.between = true; saveSettings(); localStorage.setItem("rfr-flow", "1"); }      // once, for everybody: smooth driving first (only a device that can't keep up makes any use of it)
+if (!localStorage.getItem("rfr-light")) { settings.between = settings.autoRes = true; saveSettings(); localStorage.setItem("rfr-light", "1"); }      // once, for everybody: with either of them off a modest device can't keep up at all (both switches stay)
 const speedIn = (ms) => Math.round(Math.abs(ms) * (settings.units === "mph" ? 2.23694 : 3.6));
 const unitLabel = () => (settings.units === "mph" ? "MPH" : "KM/H");
 
 /* Frame counter (` key or the menu): frames per second, once a second. */
 let between = null, goes = null, plan = null;              // the in-between pictures of a device that can't draw a full one for every turn of the screen (between.js)
-const perf = { between: true, first: 0.42, full: 0, frames: 0, fpsShown: 0, fpsAt: 0, scale: 1, slow: 0, fast: 0 };
+const perf = { between: true, first: 0.42, full: 0, frames: 0, fpsShown: 0, fpsAt: 0, scale: 1, slow: 0, fast: 0, stride: 1, most: 3, good: 0, few: 0 };
 function countFrames(now) {
   perf.frames++;
   if (now > perf.fpsAt) {                               // frame counter, once a second
@@ -4780,34 +4795,47 @@ function adaptResolution() {
   if (!settings.autoRes || !state.running || state.paused || state.photo || document.hidden) { perf.slow = perf.fast = 0; return; }
   const fps = perf.fpsShown, goal = settings.fpsLimit === 30 ? 0.5 : 1;          // a frame limit is not a slow device
   if (fps < (goal < 1 ? 24 : 50)) { perf.slow++; perf.fast = 0; } else if (fps >= 56 * goal) { perf.fast++; perf.slow = 0; } else perf.slow = perf.fast = 0;
+  const whole = perf.full - (perf.fullAt || 0); perf.fullAt = perf.full;
+  if (smoothNow() && PACES.indexOf(perf.scale) >= 2) {      // with in-between pictures: first as many parts of the full one for each turn of the screen as the chip bears, and only if those are still too few a smaller picture
+    if (whole < 40) perf.fast = 0;
+    if (perf.most < 3 && performance.now() > (perf.again || 0)) { perf.most++; perf.again = performance.now() + 12000; }      // it may only have been something being fetched: tried again after a while
+    if (fps < (perf.stride > 1 ? 34 : 42)) { perf.good = 0;      // (forty pictures a second with many full ones among them look calmer than fifty with few)
+      if (perf.stride > 1) { if (perf.slow >= 2) { perf.stride--; perf.most = perf.stride; perf.slow = 0; perf.again = performance.now() + 12000; } else perf.slow = Math.min(perf.slow, 1); } }
+    else { perf.slow = 0; if (fps >= (perf.stride > 1 ? 52 : 43) && ++perf.good >= 2 && perf.stride < perf.most) { perf.stride++; perf.good = 0; } }
+    if (whole < 14 && perf.stride >= perf.most && PACES.indexOf(perf.scale) < 4) { if (++perf.few >= 3) { perf.few = 0; perf.slow = 2; } } else perf.few = 0;
+  }
   const n = PACES.indexOf(perf.scale), now = performance.now(); if (perf.slow >= 2 && fps < 45 && n === PACES.length - 1 && !perf.between) { perf.between = true; applyQuality(); }
-  if (perf.slow >= 2 && n < PACES.length - 1) { if (now < (perf.raised || 0) + 30000) perf.top = n + 1; perf.scale = PACES[n + 1]; perf.slow = 0; applyQuality(); }      // a step up that didn't hold isn't tried again
+  if (perf.slow >= 2 && n < PACES.length - 1) { if (now < (perf.raised || 0) + 30000) perf.top = n + 1; perf.scale = PACES[n + 1]; perf.slow = 0; perf.most = 3; applyQuality(); }      // a step up that didn't hold isn't tried again
   else if (perf.fast >= 10 && n > (perf.top || 0)) { perf.raised = now; perf.scale = PACES[n - 1]; perf.fast = 0; applyQuality(); }
 }
-const PACES = [1, 0.9, 0.8];                   // how much of the picture's width a device that can't keep up draws itself; the rest is worked out along the edges
+const PACES = [1, 0.9, 0.8, 0.68, 0.58, 0.5];           // how much of the picture's width a device that can't keep up draws itself; the rest is worked out along the edges
+const SHEETS = [1, 1, 1, 0.8, 0.66, 0.5];              // and how finely the finished picture is laid on the screen: that work is done for every turn of the screen, so on a weak chip it counts most (the menus and dials always keep every dot)
+const paceNow = () => (settings.autoRes && !inspect.on && !state.photo ? Math.max(0, PACES.indexOf(perf.scale)) : 0);
 /** Before the drive opens, one picture is timed, so a modest device starts at a pace that suits it instead of finding out on the road. */
 function findPace() {
   if (!settings.autoRes || perf.scale < 1 || inspect.on) return;
   const gl = renderer.getContext(), dot = new Uint8Array(4), done = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, dot);
   done(); let t = performance.now(); composer.render(); done(); t = performance.now() - t;
-  if (t > 16) { perf.scale = PACES.find((k) => t * (0.3 + 0.7 * k * k) <= 16) || PACES.at(-1); applyQuality(); }
+  if (t > 16) { perf.scale = PACES.slice(0, 3).find((k) => t * (0.3 + 0.7 * k * k) <= 16) || PACES.slice(2, 5).find((k) => t * (0.15 + 0.85 * k * k) <= 34) || PACES[4]; applyQuality(); }      // (a device that works with in-between pictures is to draw some thirty full ones a second)
   if (t > 40) { perf.between = true; applyQuality(); }
 }
 function applyQuality() {
   // Resolution: how many pixels are drawn for each pixel of the window. The screen scales the picture to fit.
   // The screen itself always gets every one of its dots; only the world may be drawn with fewer and is then sharpened up to them.
   const full = Math.min(devicePixelRatio, 2), dots = viewW() * viewH() * full * full;
-  const least = Math.min(1, Math.max(0.64, Math.sqrt(750000 / dots)));                  // a small window or phone is never drawn with so few dots that it blurs
+  const n = paceNow(), sheet = SHEETS[n] < 1 ? Math.min(1, Math.max(SHEETS[n], Math.sqrt([0, 0, 0, 900000, 680000, 500000][n] / dots))) : 1;
+  const least = Math.min(1, Math.max(n > 2 ? 0.3 : 0.64, Math.sqrt([750000, 750000, 750000, 640000, 560000, 500000][n] / dots)));                  // a small window or phone is never drawn with so few dots that it blurs
   let k = { ultra: 1, high: Math.min(1, 1.5 / full), medium: 0.8, low: 0.72, verylow: 0.64 }[inspect.on ? "ultra" : settings.quality] ?? 1;
-  k = Math.max(least, k * (settings.autoRes && !inspect.on ? perf.scale : 1)); if (k > 0.97) k = 1; if (inspect.on) k = Math.max(1, Math.min(1.6, Math.sqrt((LOW_MEM ? 2.1e6 : 3.3e6) / dots)));      // the Garage: finer than the screen, so that thin lines never break up
-  if (renderer.getPixelRatio() !== full) renderer.setPixelRatio(full);
+  k = Math.max(least, k * PACES[n]); if (k > 0.97) k = 1; if (inspect.on) k = Math.max(1, Math.min(1.6, Math.sqrt((LOW_MEM ? 2.1e6 : 3.3e6) / dots)));      // the Garage: finer than the screen, so that thin lines never break up
+  k = Math.min(k, sheet); if (k > sheet * 0.97) k = Math.max(k, sheet);
+  if (renderer.getPixelRatio() !== full * sheet) renderer.setPixelRatio(full * sheet);
   renderer.setSize(viewW(), viewH());
   composer.smooth(!inspect.on && (LOW_MEM || ["medium", "low", "verylow"].includes(settings.quality) || perf.between && settings.between !== false) ? 0 : 4);      // smooth edges always: drawn four times over in High and Ultra, worked out from the finished picture where speed is wanted (Smooth motion needs that, too)
   if (sun?.shadow && !FULL_DETAIL && !LOW_MEM) {                       // a modest device: a smaller shadow square, just as fine
     const slow = perf.scale < 0.9 && !inspect.on, half = slow ? 36 : 45, c = sun.shadow.camera;
     if (c.right !== half) { Object.assign(c, { left: -half, right: half, top: half, bottom: -half }); c.updateProjectionMatrix(); sun.shadow.mapSize.setScalar(slow ? 1640 : 2048); sun.shadow.map?.dispose(); sun.shadow.map = null; }
   }
-  composer.scale = k; composer._pixelRatio = full * k;
+  composer.scale = k > 1 ? k : k / sheet; composer._pixelRatio = full * k;
   composer.setSize(viewW(), viewH());
   lensPass.uniforms.uPx.value.set(1 / composer.world.width, 1 / composer.world.height);
   lensPass.uniforms.uSharp.value = !composer.world.samples ? 0.08 : 0.07; lensPass.uniforms.uGrain.value = k < 1 ? 0 : 0.03;
@@ -4927,7 +4955,7 @@ function setInspect(on) {
   if (on) inspect.wx = { ...wx }; else Object.assign(wx, inspect.wx);
   wetRoad.filled = false;
   // A new one each time the size changes: three.js works out the soft reflections of both sizes in one workplace, and a picture it had begun in the other size would come out dark.
-  { const k = on ? "big" : "small"; reflect[k]?.dispose(); reflect.rt = reflect[k] = makeReflectRt(on ? 256 : FULL_DETAIL ? 256 : 128); } reflect.face = 6; reflect.next = 0;
+  { const k = on ? "big" : "small"; reflect[k]?.dispose(); reflect.rt = reflect[k] = makeReflectRt(256); } reflect.face = 6; reflect.next = 0;
   wetRoad.rt.dispose(); wetRoad.rt.samples = on ? 4 : 0; wetRoad.rt.setSize(on ? 1600 : 640, on ? 900 : 320); wetRoad.drawn = false;      // smooth edges on the mirrored car, too
   renderer.shadowMap.autoUpdate = !on; renderer.shadowMap.needsUpdate = true; inspect.fresh = 0;
   applyTime(); applyQuality(); if (state.running) placeCar(0);
@@ -5604,7 +5632,7 @@ function updateBirds(t) {
 const reflect = { rt: null, cam: null, next: 0, face: 6 };
 const makeReflectRt = (size) => new THREE.WebGLCubeRenderTarget(size, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
 function initReflections() {
-  reflect.rt = reflect.small = makeReflectRt(FULL_DETAIL ? 256 : 128);
+  reflect.rt = reflect.small = makeReflectRt(256);      // as large as the Garage's: with another size every paint, glass and metal would need a second program, made in the middle of the drive
   reflect.cam = new THREE.CubeCamera(0.5, 900, reflect.rt); for (const c of reflect.cam.children) c.userData.paint = true;
   scene.add(reflect.cam);
 }
@@ -6716,11 +6744,11 @@ function* fullPicture(t, dt, pose, cars) {
   { const c = Math.floor(-state.z / CHUNK), here = chunks.has(c) && chunks.has(c + 1); updateChunks(99, here); }
   updateLods(); updateTrafficDetail(); setScene(t, dt); lightInCar();
   const turn = [0, 3, 1, 0, 3, 2][frame.n = ((frame.n || 0) + 1) % 6];
-  camera.updateMatrixWorld(); scene.updateMatrixWorld(); wetRoad.u.uPom.value = settings.quality === "high" || settings.quality === "ultra" ? 1 : 0;
+  camera.updateMatrixWorld(); scene.updateMatrixWorld(); wetRoad.u.uPom.value = paceNow() < 3 && (settings.quality === "high" || settings.quality === "ultra") ? 1 : 0;
   ripplesNow(dt);
   if (turn < 1) { updateWetRoad(); yield; }
   updateCrowd(); wetRoad.u.uReflOn.value = wetRoad.show; { const W = composer.world, S = renderer.getDrawingBufferSize(tmpSize); between.setSize(S.x, S.y, W.width, W.height); between.has = false; goes.sun = sun; goes.dark = () => cars.slice(0, 3).map((c) => (c.mesh.userData.blob ??= (() => { let b = null; c.mesh.traverse((o) => { if (o.material === carMats.shadow) b = o; }); return b; })())).filter((o) => o?.visible); goes.last = new Set(cars.slice(0, 3).map((c) => c.mesh)); goes.between = () => between.putBy(renderer, W, camera, pose, cars); } goes.begin(composer.world, camera); between.shade(sun, goes.maps, pose, cars); wetRoad.u.uReflOn.value = 0; yield;
-  const half = Math.ceil(goes.left * perf.first); let end = false;
+  const half = perf.stride > 1 ? goes.left : Math.ceil(goes.left * perf.first); let end = false;
   while (!end) { wetRoad.u.uReflOn.value = wetRoad.show; end = goes.go(composer.world, camera, half === goes.left || goes.at ? 1e5 : half); wetRoad.u.uReflOn.value = 0; yield; }
   const w = composer.world, full = renderer.getDrawingBufferSize(tmpSize); between.setSize(full.x, full.y, w.width, w.height);
   lensPass.uniforms.uTime.value = t / 1000; lensPass.uniforms.uBlur.value = !settings.motionBlur ? 0 : Math.max(0, Math.abs(state.speed) - 25) / 50;
@@ -6736,11 +6764,12 @@ function smoothFrame(t, real) {
   if (P && (P.pos.distanceTo(camera.position) > 4 + Math.abs(state.speed) * real * 2.5 || t - P.t > 700)) { plan = null; between.forget(); }      // the view was cut to another place
   const pose = between.note(t, camera, cars), size = renderer.getDrawingBufferSize(tmpSize); if (between.picture.width !== size.x || between.picture.height !== size.y || between.deep.width !== composer.world.width) { plan = null; between.ready = false; }
   holdEye(liveEye); const chosen = car;
+  let parts = perf.stride, whole = false;
   do {
     if (plan && plan.car !== chosen) plan = null;
     if (!plan) { takeEye(liveEye); plan = { car: chosen, steps: fullPicture(t, Math.min(0.15, (t - (smoothFrame.t || t)) / 1000), pose, cars) }; smoothFrame.t = t; camera.updateMatrixWorld(); holdEye(heldEye); } else takeEye(heldEye);
-    if (plan.steps.next().done) plan = null;
-  } while (!between.ready);
+    if (plan.steps.next().done) { plan = null; whole = true; }
+  } while (!between.ready || --parts > 0 && !whole);
   takeEye(liveEye); between.show(renderer, t); renderMirror(3);
 }
 /** The ripples: round the car at a crossing, and round the middle of a bridge. */
@@ -6792,7 +6821,7 @@ function frame(t) {
   setScene(t, dt); setLife(t, dt); shakeView(dt);
   // Each of the extra views (the wet road's mirror image, the mirrors, what the paint reflects) draws the world again: a modest device does one at a time, with a picture free of them between
   const turn = perf.between && swing.hard && !inspect.on && !state.photo && !state.paused ? 3 : perf.scale < 1 && !inspect.on ? [0, 3, 1, 0, 3, 2][frame.n = ((frame.n || 0) + 1) % 6] : -1;
-  wetRoad.u.uPom.value = settings.quality === "high" || settings.quality === "ultra" ? 1 : 0;
+  wetRoad.u.uPom.value = paceNow() < 3 && (settings.quality === "high" || settings.quality === "ultra") ? 1 : 0;
   ripplesNow(dt);
   if (turn < 1) updateWetRoad(); else if (turn > 0) camera.updateMatrixWorld();
   if (turn < 0 || turn === 1) updateCarMirrors();
@@ -6960,7 +6989,7 @@ async function begin(step) {
 }
 
 // Testing aid: open the page with #debug to reach the game state from the browser console.
-if (location.hash === "#debug") window.__rfr = { packs: () => packs, get composer() { return composer; }, get wetRoad() { return wetRoad; }, get sun() { return sun; }, get crowd() { return crowd; }, get between() { return between; }, wild: () => wild, setPhoto, photoLens, look, fine, heard, checkCollisions, lakes: () => lakes, togetherTo, landName: (z) => BIOMES[biomeIndex(z)].name, lakeWhy: (z) => ({ tunnel: tunnelAt(z, 74), cov: way.covered(z, 84), ford: way.ford(z), span: way.onSpan(z, 130), rough: way.rough(z), bend: way.bends(z), wide: wide(z), canal: way.canalWithin(z, -1, LAKE_HALF + 16), hilly: way.hilly(z), lakeL: P(z, 'lakeL'), kept: way.kept(z) }), lakeGround, fetchGreen, traffic, sendOncoming, fordSpeed, startAt, fallOf, goTo, settings, across, ground, landAt, roadY, roadX, wx, critters, RAIL, get chunks() { return chunks; }, get laying() { return laying; }, get way() { return way; }, get lay() { return lay; }, CARS, setCamera, state, hours, applyTime, readHours, mixLight, get nowT() { return nowT; }, physics, keys, updateCrowd, updateReflections, updateChunks, updateTraffic, look, songs, harm, pace, damagePlayer, mend, settleWeather, updateWeather, packPreview, garage, get previews() { return previews; },  get rainFx() { return rainFx; }, get clouds() { return clouds; }, critters, updateCritters, landAt, roadX, roadY, RAIL, get journey() { return journey; }, get car() { return car; }, get composer() { return composer; }, get wild() { return wild; }, packs, BIOMES, renderer, menu, inspect, garage, wetRoad, get railOpen() { return railOpen; }, chooseCar, setCarColor, setCarFinish, startTrial, race, party, friends, startRace, setPhoto, perf, togglePart, updateParts, updateCritters, across, tunnelAt, checkRails, wreckTraffic, resetToRoad, updateChunks, physics, updateTraffic, checkCollisions, repairAll, wreckPlayer, foxes, critters, roadX, roadY, roadYaw, LANE, CARS, wx, WEATHERS, setRoute, setCar, settings, applyTime, applyQuality, mirror, drawCluster, box, lamps, updateHud, updateLamps, signal, fx, updateTyreEffects, physics, keys, state, pieces, resetToRoad, placeCar, placeCamera, updateChunks, updateTraffic, biomeIndex, traffic, chunks,
+if (location.hash === "#debug") window.__rfr = { packs: () => packs, get farShade() { return farShade; }, get composer() { return composer; }, get wetRoad() { return wetRoad; }, get sun() { return sun; }, get crowd() { return crowd; }, get between() { return between; }, wild: () => wild, setPhoto, photoLens, look, fine, heard, checkCollisions, lakes: () => lakes, togetherTo, landName: (z) => BIOMES[biomeIndex(z)].name, lakeWhy: (z) => ({ tunnel: tunnelAt(z, 74), cov: way.covered(z, 84), ford: way.ford(z), span: way.onSpan(z, 130), rough: way.rough(z), bend: way.bends(z), wide: wide(z), canal: way.canalWithin(z, -1, LAKE_HALF + 16), hilly: way.hilly(z), lakeL: P(z, 'lakeL'), kept: way.kept(z) }), lakeGround, fetchGreen, traffic, sendOncoming, fordSpeed, startAt, fallOf, goTo, settings, across, ground, landAt, roadY, roadX, wx, critters, RAIL, get chunks() { return chunks; }, get laying() { return laying; }, get way() { return way; }, get lay() { return lay; }, CARS, setCamera, state, hours, applyTime, readHours, mixLight, get nowT() { return nowT; }, physics, keys, updateCrowd, updateReflections, updateChunks, updateTraffic, look, songs, harm, pace, damagePlayer, mend, settleWeather, updateWeather, packPreview, garage, get previews() { return previews; },  get rainFx() { return rainFx; }, get clouds() { return clouds; }, critters, updateCritters, landAt, roadX, roadY, RAIL, get journey() { return journey; }, get car() { return car; }, get composer() { return composer; }, get wild() { return wild; }, packs, BIOMES, renderer, menu, inspect, garage, wetRoad, get railOpen() { return railOpen; }, chooseCar, setCarColor, setCarFinish, startTrial, race, party, friends, startRace, setPhoto, perf, togglePart, updateParts, updateCritters, across, tunnelAt, checkRails, wreckTraffic, resetToRoad, updateChunks, physics, updateTraffic, checkCollisions, repairAll, wreckPlayer, foxes, critters, roadX, roadY, roadYaw, LANE, CARS, wx, WEATHERS, setRoute, setCar, settings, applyTime, applyQuality, mirror, drawCluster, box, lamps, updateHud, updateLamps, signal, fx, updateTyreEffects, physics, keys, state, pieces, resetToRoad, placeCar, placeCamera, updateChunks, updateTraffic, biomeIndex, traffic, chunks,
   get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; } };
 
 applyHud();

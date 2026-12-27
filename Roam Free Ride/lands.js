@@ -233,7 +233,7 @@ const SWAY = `attribute vec4 more; attribute float what; uniform float uTime; va
       here = instanceMatrix[3].xyz;
     #endif
     if (id > 5.5 && id < 6.5) { float k = p.x * 1.3 + here.z * 0.4; p.z += sin(uTime * 3.1 + k) * 0.13; p.y += sin(uTime * 2.3 + k * 1.7) * 0.05; }
-    else if (id > 6.5) { float g = here.x * 0.31 + here.z * 0.27; p.x += (sin(uTime * 1.3 + g) + 0.5 * sin(uTime * 2.9 + g * 2.0 + p.y)) * 0.035 * p.y; p.z += sin(uTime * 1.1 + g * 1.4) * 0.03 * p.y; }
+    // (id 7: what grows. Plants stand still.)
     #ifdef PEOPLE
       float walk = act.y, own = act.w * 6.2832;
       if (id > 0.5 && id < 2.5) { float s = id < 1.5 ? 1.0 : -1.0, a = sin(act.x) * 0.5 * walk * s + sin(uTime * 0.9 + own) * 0.05 * (1.0 - walk); vec2 o = vec2(1.39, 0.0) * uTall;

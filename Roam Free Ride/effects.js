@@ -307,7 +307,10 @@ export function roomsBehind(m) {
 
 /* ------------------------------------------------------------- plants */
 /** Nearby trees, ferns and flowers move as the far ones and the grass do. `give`: how far a point one metre up is pushed (m), growing with the square of its height. */
+/** Trees and plants stand still: nothing is done to their shapes any more. */
+export const STILL = true;
 export function sway(m, give, time, gust) {
+  if (STILL) return;
   if (m.userData.sways) return; m.userData.sways = true;
   also(m, "sway", (sh) => {
     sh.uniforms.uWindT = time; sh.uniforms.uGustT = gust; sh.uniforms.uGive = { value: give };

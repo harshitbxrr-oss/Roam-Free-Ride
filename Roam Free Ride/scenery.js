@@ -226,7 +226,7 @@ export function cardMaterials(map, wind, gust) {
     sh.vertexShader = "uniform float uWind, uGust;\n" + CARD + sh.vertexShader.replace("#include <uv_vertex>", "#include <uv_vertex>\nvMapUv = card.xy + uv * card.zw;").replace("#include <begin_vertex>", `#include <begin_vertex>
       ${cardSize}
       vec2 at = vec2(instanceMatrix[3].x, instanceMatrix[3].z);
-      float k = transformed.y * transformed.y * 0.0009 * (0.3 + uGust);
+      float k = 0.0;      // trees stand still
       transformed.x += sin(uWind * 1.1 + at.x * 0.07 + at.y * 0.05) * k; transformed.z += cos(uWind * 0.9 + at.y * 0.06) * k * 0.6;`);
   };
   const shade = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map, alphaTest: 0.45, side: THREE.DoubleSide });
@@ -292,6 +292,24 @@ export class Crowd {
       const im = s.mesh = new THREE.InstancedMesh(s.geo, t.part.mat, 0); im.instanceMatrix = new THREE.InstancedBufferAttribute(s.m, 16); im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       im.frustumCulled = false; im.castShadow = true; im.matrixAutoUpdate = false; im.visible = false; if (!t.part.mat.alphaTest) im.customDepthMaterial = MANY_SHADE; if (t.low) im.layers.set(1); this.scene.add(im);
     }
+  }
+  /** The same for the far shadows: every copy round `p`, in its coarsest shape. Gives the meshes (they belong to no scene). */
+  farShades(groups, p, reach_) {
+    const F = this.far ||= new Map(), out = []; for (const s of F.values()) s.n = 0;
+    for (const things of groups) for (const t of things) {
+      if (!t.shadow || t.low) continue; const shapes = t.part.shapes; let s = F.get(t.part); if (!s || s.shapes !== shapes) { s?.mesh?.dispose(); F.set(t.part, s = { shapes, geo: shapes.at(-1)[0], n: 0, m: new Float32Array(0), mesh: null, mat: t.part.mat }); }
+      const ball = t.part.geo.boundingSphere || (t.part.geo.computeBoundingSphere(), t.part.geo.boundingSphere), tall = ball.center.length() + ball.radius;
+      for (let j = 0; j < t.n; j++) {
+        const o = j * 16, M = t.m; if (Math.abs(M[o + 12] - p.x) > reach_ || Math.abs(M[o + 14] - p.z) > reach_ || tall * Math.hypot(M[o], M[o + 1], M[o + 2]) < 0.9) continue;      // (what is lower than a dot of it can't be told)
+        if ((s.n + 1) * 16 > s.m.length) { const m = new Float32Array(Math.max(16, s.n * 2) * 16); m.set(s.m); s.m = m; } for (let i = 0; i < 16; i++) s.m[s.n * 16 + i] = M[o + i]; s.n++;
+      }
+    }
+    for (const s of F.values()) {
+      if (!s.n) continue;
+      if (s.mesh?.instanceMatrix.array !== s.m) { s.mesh?.dispose(); const im = s.mesh = new THREE.InstancedMesh(s.geo, s.mat, 0); im.instanceMatrix = new THREE.InstancedBufferAttribute(s.m, 16); im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.frustumCulled = false; im.castShadow = true; im.matrixAutoUpdate = false; if (!s.mat.alphaTest) im.customDepthMaterial = MANY_SHADE; }
+      s.mesh.count = s.n; s.mesh.instanceMatrix.needsUpdate = true; out.push(s.mesh);
+    }
+    return out;
   }
   /** Shows (or puts away) the shadow throwers. */
   shadows(on) { for (const s of this.shades.values()) if (s.mesh) s.mesh.visible = on && s.n > 0; }

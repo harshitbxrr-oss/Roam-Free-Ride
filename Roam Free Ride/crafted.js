@@ -24,7 +24,7 @@ export const CRAFTED = [
   car("levanter", "Levanter", "Hand-built V12", 90, 22, 1.7, 7000, MID),
   car("hydra", "Hydra", "Endurance racer", 92, 22, 1.8, 7400, MID),
   car("quasar", "Quasar", "Electric track monster", 93, 25, 1.85, 8800, MID),
-  car("nemesis", "Nemesis", "Rival racer", 88, 22, 1.8, 5400, null),
+  car("nemesis", "Nemesis", "Rival racer", 88, 22, 1.8, 5400, MID),
   car("minotaur", "Minotaur", "Raging V12 wedge", 89, 22, 1.6, 6200, MID),
   // twenty supercars, each with a body, steering wheel, emblem and instruments of its own
   car("vajra", "Vajra", "Record hunter with a visor screen", 94, 24, 1.85, 9200, MID),

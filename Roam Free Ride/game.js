@@ -6735,6 +6735,7 @@ function takeEye(e) { camera.position.copy(e.p); camera.quaternion.copy(e.q); ca
 /** Is the view being swung round, or the car sliding about? Too much then comes into sight that the last full picture never saw: only pictures drawn in full are shown until it is steady again. */
 const swing = { q: new THREE.Quaternion(), rate: 0, hard: false, since: 0 };
 function watchSwing(t, real) {
+  if (swing.view !== glide.mode) { swing.view = glide.mode; swing.q.copy(camera.quaternion); swing.rate = 0; swing.hard = false; }      // another camera is a cut, not a hard turn: whole pictures one upon the other would then hold the chip up for most of a second
   if (real > 0) swing.rate += (camera.quaternion.angleTo(swing.q) / real - swing.rate) * Math.min(1, real * 14); swing.q.copy(camera.quaternion);
   if (swing.rate > 0.65 || state.whirl || state.wrecked && Math.abs(state.speed) > 0.3 || Math.abs(state.slide) > 0.2) { swing.hard = true; swing.since = t; } else if (swing.hard && swing.rate < 0.4 && t - swing.since > 250) swing.hard = false;
 }
@@ -6950,8 +6951,16 @@ async function build(step) {
   await step(1);
   if (wantPlay) initSound();      // here, while the last files are still on their way: opening the sound can take a second or more
 }
+/** The browser needs up to a second for the first painting of a rounded, softly shaded frame, and the whole picture waits for it. So what appears over the drive later on (the mirror's frame
+    when you sit inside, the banners) is painted once behind the loading screen, too faint to be seen. */
+function paintOnce() {
+  const box = document.createElement("div"), hud = document.createElement("div"); box.setAttribute("aria-hidden", "true"); box.style.cssText = "position:absolute;inset:0;z-index:9999;opacity:.01;pointer-events:none;will-change:opacity"; hud.className = "hud"; box.append(hud);
+  for (const [id, to] of [["mirrorFrame", box], ["hudWarn", hud], ["banner", hud], ["hudFps", hud]]) { const el = $(id)?.cloneNode(true); if (!el) continue; el.removeAttribute("id"); el.hidden = false; if (id !== "mirrorFrame") el.textContent = "Driver's seat"; to.append(el); }
+  $("stage").append(box); return box;
+}
 /** The last part, once Play was pressed and every file is here. */
 async function begin(step) {
+  const painted = paintOnce();
   updateCrowd();
   { const u = car.userData; if (!LOW_MEM && settings.gloves !== "off" && u.steeringWheel && u.hands === undefined) try { atOnce(skinSteps()); u.hands = makeHands(u.steeringWheel, u.body, settings.gloves); if (u.hands) { u.hands.frame.visible = false; indoors(u.hands); } } catch (e) { console.warn("Gloves", e); } }      // the driver's gloves too: whoever sits inside at once finds them there
   initSound(); songs.load();
@@ -6969,6 +6978,7 @@ async function begin(step) {
   if (settings.mirror) { renderer.setRenderTarget(mirror.rt); renderer.clear(); renderer.setRenderTarget(null); renderer.autoClear = false; renderer.render(mirror.scene, mirror.ortho); renderer.autoClear = true; }      // and the mirror over the windscreen, for the first time you sit inside
   if (perf.between) { between.tryOut(renderer); if (car.userData.cluster) drawCluster(car.userData.cluster); await rehearse(car, true); car.userData.seatReady = true; sitOnce(); await breathe(); }      // the driver's seat too, behind the loading screen
   await step(0.99);
+  painted.remove();
   $("poster").hidden = true;
   menu.close();
   applyMode(); applyHud();

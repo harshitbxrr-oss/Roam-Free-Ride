@@ -231,10 +231,10 @@ function art(g, name, c, s, col) {
 }
 
 /** An emblem as a square canvas with a clear background. */
-export function drawBadge(name, size = 512) {
+export function drawBadge(name, size = 512, read = false) {      // read: it is read back at once, so it is drawn in ordinary memory; asking the graphics chip for it would wait for everything the chip still has to do
   const st = STYLE[name] || STYLE.Viper;
   const cv = document.createElement("canvas"); cv.width = cv.height = size;
-  const g = cv.getContext("2d"), c = size / 2, R = size * 0.47;
+  const g = cv.getContext("2d", read ? { willReadFrequently: true } : undefined), c = size / 2, R = size * 0.47;
   // metal rim with a light edge, then the dark field
   outline(g, st.shape, c, R);
   const rim = g.createLinearGradient(0, 0, size, size); rim.addColorStop(0, st.rim); rim.addColorStop(0.5, st.rim2); rim.addColorStop(1, st.rim);
@@ -260,4 +260,4 @@ export function drawBadge(name, size = 512) {
 
 /** A small picture of an emblem for menus. */
 const urls = {};
-export const badgeURL = (name) => (urls[name] ||= drawBadge(name, 96).toDataURL());
+export const badgeURL = (name) => (urls[name] ||= drawBadge(name, 96, true).toDataURL());

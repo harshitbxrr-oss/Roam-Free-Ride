@@ -96,7 +96,7 @@ const LAY = {      // where the round dials stand: [what, x, y, radius]
 function ground(k, d, top) {      // the still part
   const key = [k.kind, k.face, k.ink, k.rim, k.hand, top, d.unit].join(); if (still.has(key)) return still.get(key);
   if (still.size > 6) still.delete(still.keys().next().value);
-  const cv = document.createElement("canvas"); cv.width = W; cv.height = H; const g = cv.getContext("2d"), b = g.createLinearGradient(0, 0, 0, H); b.addColorStop(0, k.back); b.addColorStop(1, "#050607"); g.fillStyle = ROUND.has(k.kind) ? b : k.face; g.fillRect(0, 0, W, H);
+  const cv = document.createElement("canvas"); cv.width = W; cv.height = H; const g = cv.getContext("2d", { willReadFrequently: true }), b = g.createLinearGradient(0, 0, 0, H); b.addColorStop(0, k.back); b.addColorStop(1, "#050607"); g.fillStyle = ROUND.has(k.kind) ? b : k.face; g.fillRect(0, 0, W, H);
   for (const [what, x, y, R] of LAY[k.kind] || []) {
     if (what === "speed") { const step = R > 110 ? 40 : top > 320 ? 80 : 40; face(g, k, x, y, R, { max: top, step, sub: 4, label: d.unit, size: 0.15 }); }
     else if (what === "rev") face(g, k, x, y, R, { max: 9000, step: 1000, over: 1000, red: d.red, label: "× 1000", size: 0.19, labelY: k.kind === "five" || k.kind === "centre" || k.kind === "sport" ? -0.36 : -0.27 });

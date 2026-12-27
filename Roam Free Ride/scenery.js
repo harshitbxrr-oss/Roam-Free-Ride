@@ -2,6 +2,8 @@
 import * as THREE from "three";
 import { linked } from "./linked.js";
 import { openPack, unpackShapes } from "./shapes.js";
+import { cutBlack } from "./black.js";
+import { inTurn } from "./turns.js";
 
 const DIR = "models/packed/", utf8 = new TextDecoder();
 export const canUnpack = () => typeof DecompressionStream === "function" && typeof createImageBitmap === "function";
@@ -55,10 +57,10 @@ async function helper() {
   })).catch(() => []);
   const all = await helpers; return all[jobs % (all.length || 1)];
 }
-async function opened(name, skip, cells) {
+async function opened(name, skip, cells, rank = 1) {
   let b = await bytesOf(name); const w = window.RFR_FILES ? null : await helper();
   if (w) try {      // the file itself goes over to the worker, not a second copy of it: the memory is needed for the drive
-    const id = ++jobs; return unpackShapes(await new Promise((ok, no) => { waiting.set(id, { ok, no }); w.postMessage({ id, b, skip, cells }, [b]); }));
+    const id = ++jobs; return await inTurn(rank, async () => unpackShapes(await new Promise((ok, no) => { waiting.set(id, { ok, no }); w.postMessage({ id, b, skip, cells }, [b]); })));
   } catch (e) { console.warn("Opened inside the game instead:", name, e.message); if (!b.byteLength) b = await fetchBytes(name); }
   return openPack(new Uint8Array(b), skip, cells);
 }
@@ -69,8 +71,8 @@ export async function unpack(name) {
 }
 /** The picture is only needed until it is on the graphics chip; letting go of it then frees a few MB each. */
 const letGo = (img) => () => setTimeout(() => img.close?.(), 0);
-async function bitmap(bytes, max, flip) {
-  for (let n = 0; ; n++) try { return await decode(bytes, max, flip); } catch (e) { if (n >= 4) throw e; await nap(500 * 2 ** n); }      // no memory for it just now: a moment later there is
+async function bitmap(bytes, max, flip, rank = 1) {
+  for (let n = 0; ; n++) try { return await inTurn(rank, () => decode(bytes, max, flip)); } catch (e) { if (n >= 4) throw e; await nap(500 * 2 ** n); }      // no memory for it just now: a moment later there is
 }
 async function decode(bytes, max, flip) {
   const o = { premultiplyAlpha: "none", colorSpaceConversion: "none", imageOrientation: flip ? "flipY" : "from-image" };
@@ -78,6 +80,14 @@ async function decode(bytes, max, flip) {
   const k = max / Math.max(b.width, b.height);
   if (k < 1) { const s = await createImageBitmap(b, { ...o, imageOrientation: "from-image", resizeWidth: Math.round(b.width * k), resizeHeight: Math.round(b.height * k), resizeQuality: "high" }); b.close(); b = s; }
   return b;
+}
+/** Leaves whose pictures came with black round them instead of clear: that black is cut away. (Measured: these show it on 5 to 72 % of their leaves.) */
+const BLACK = new Set(["celandine_01", "dandelion_01", "fir_sapling_medium", "flower_empodium", "flower_stinkkruid", "flower_ursinia", "jacaranda_tree", "moss_01", "nettle_plant", "othonna_cerarioides", "searsia_burchellii", "searsia_lucida", "wild_rooibos_bush"]);
+/** Done beside the game where possible: every dot of the picture is looked at, which would hold up the drive. */
+async function clearBlack(img) {
+  const w = window.RFR_FILES ? null : await helper();
+  if (w) try { const id = ++jobs; return await new Promise((ok, no) => { waiting.set(id, { ok, no }); w.postMessage({ id, black: img }); }); } catch (e) { console.warn("Cut out inside the game instead:", e.message); }
+  return cutBlack(img);
 }
 const dots = {};
 function dot(r, g, b, colour) {
@@ -90,7 +100,7 @@ function dot(r, g, b, colour) {
 let twoGoes = null;
 const inTwoGoes = () => (twoGoes ||= get("first.json").then((r) => r.json()).then((l) => new Set(l)).catch(() => new Set()));
 export async function readFine(id, pieces) {
-  const all = pieces.flatMap((p) => p.parts), changed = [], { parts } = await opened(id + ".rfr", all.map((p) => !!p.whole), all.map((p) => p.cell || 0));
+  const all = pieces.flatMap((p) => p.parts), changed = [], { parts } = await opened(id + ".rfr", all.map((p) => !!p.whole), all.map((p) => p.cell || 0), 4);
   parts.forEach((x, k) => {
     if (!x) return;
     const part = all[k], cell = part.cell, from = part.shapes;
@@ -103,37 +113,67 @@ export async function readModel(id, { big, small, aniso, glow }) {
   let at = 0;
   const size = head.images.map(() => small);
   for (const m of head.mats) if (m.map) size[m.map.i] = big;
-  const pics = []; for (let i = 0; i < head.images.length; i++) { pics.push(await bitmap(b.subarray(at, at + head.images[i]), size[i])); at += head.images[i]; }
-  const made = new Map(), tex = (t, colour) => {
+  const pics = await Promise.all(head.images.map((n, i) => bitmap(b.subarray(at, at += n), size[i])));
+  const cuts = new Map(); if (BLACK.has(id)) for (const m of head.mats) if (m.cut && m.map) { if (!cuts.has(m.map.i)) cuts.set(m.map.i, await inTurn(1, () => clearBlack(pics[m.map.i]))); m.solid = 0; }
+  const made = new Map(), tex = (t, colour, cut) => {
     if (!t) return null;
-    const key = JSON.stringify(t) + !!colour; if (made.has(key)) return made.get(key);
-    const x = new THREE.Texture(pics[t.i]); x.flipY = false; x.wrapS = t.ws; x.wrapT = t.wt; x.anisotropy = colour ? aniso : Math.min(aniso, 4);
+    const key = JSON.stringify(t) + !!colour + !!cut; if (made.has(key)) return made.get(key);
+    const x = new THREE.Texture(cut || pics[t.i]); x.flipY = false; x.wrapS = t.ws; x.wrapT = t.wt; x.anisotropy = colour ? aniso : Math.min(aniso, 4);
     if (colour) x.colorSpace = THREE.SRGBColorSpace;
     if (t.o) { x.offset.fromArray(t.o); x.repeat.fromArray(t.r); x.rotation = t.a; }
-    x.onUpdate = letGo(pics[t.i]); x.needsUpdate = true; made.set(key, x); return x;
+    x.onUpdate = letGo(cut || pics[t.i]); x.needsUpdate = true; made.set(key, x); return x;
   };
   const mats = head.mats.map((m) => {
     if (m.glow) return glow;
     const x = new THREE.MeshPhysicalMaterial(m.phys ? { ior: m.ior, specularIntensity: m.spec } : {});
     if (m.phys) x.specularColor.fromArray(m.specCol);
     x.name = m.name; x.color.fromArray(m.c); x.roughness = m.r; x.metalness = m.m; x.side = m.cut ? THREE.DoubleSide : m.side; x.normalScale.fromArray(m.ns);
-    if (m.cut && !m.solid) x.alphaTest = 0.5;
+    if (m.cut && !m.solid) x.alphaTest = cuts.size ? 0.33 : 0.5;
     // A picture that is missing is replaced by one plain dot: the look is the same, and all scenery can share the same few programs,
     // which the graphics chip needs a good half second each to prepare.
-    x.map = tex(m.map, true) || dot(255, 255, 255, true); x.normalMap = tex(m.nor) || dot(128, 128, 255); x.roughnessMap = tex(m.rough) || dot(255, 255, 255); x.metalnessMap = tex(m.metal) || dot(255, 255, 255); x.aoMap = tex(m.ao) || dot(255, 255, 255);
+    x.map = tex(m.map, true, m.cut && cuts.get(m.map?.i)) || dot(255, 255, 255, true); x.normalMap = tex(m.nor) || dot(128, 128, 255); x.roughnessMap = tex(m.rough) || dot(255, 255, 255); x.metalnessMap = tex(m.metal) || dot(255, 255, 255); x.aoMap = tex(m.ao) || dot(255, 255, 255);
     return x;
   });
   let k = 0;
   return head.pieces.map((list) => ({ first, parts: list.map((p) => ({ shapes: parts[k].list, geo: parts[k++].list[0][0], mat: mats[p.m], whole: !first || !!p.whole, cell: p.cell })) }));
 }
+const nextPicture = () => new Promise((go) => { const t = setTimeout(go, 120); requestAnimationFrame(() => setTimeout(() => { clearTimeout(t); go(); }, 0)); });
+/** Hands a picture to the graphics chip. A large one (4096 dots across take a whole second in one go) goes over in strips, a few milliseconds of
+    them between two frames; it ends up there dot for dot the same. Only for a picture that nothing on the screen is using yet. */
+export async function handOver(renderer, t) {
+  const im = t.image, P = renderer.properties, gl = renderer.getContext();
+  if (!(im instanceof ImageBitmap) || im.width * im.height < 1.5e6 || t.flipY || t.format !== THREE.RGBAFormat || t.type !== THREE.UnsignedByteType || t.mipmaps.length || P.get(t.source).__version !== undefined) { renderer.initTexture(t); return; }
+  const told = t.onUpdate; t.onUpdate = null; t.source.dataReady = false;
+  try { renderer.initTexture(t); } finally { t.source.dataReady = true; t.onUpdate = told; }      // makes room for it, still empty
+  const own = P.get(t).__webglTexture; let y = 0, rows = 32, dear = 0;
+  while (y < im.height) {
+    const began = performance.now(); let sent = 0;
+    renderer.state.bindTexture(gl.TEXTURE_2D, own);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, t.premultiplyAlpha); gl.pixelStorei(gl.UNPACK_ALIGNMENT, t.unpackAlignment); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+    do {
+      const h = Math.min(rows, im.height - y), at = performance.now(); sent += h * im.width * 4; gl.pixelStorei(gl.UNPACK_SKIP_ROWS, y);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y, im.width, h, gl.RGBA, gl.UNSIGNED_BYTE, im); y += h;
+      const took = performance.now() - at; dear = took > 120 ? dear + 1 : 0; rows = dear > 3 ? im.height : Math.max(16, Math.min(256, Math.round(rows * 8 / Math.max(2, took))));      // (where every strip costs as much as the whole, the rest goes at once; a single slow one only means that the chip was busy)
+    } while (y < im.height && performance.now() - began < 8 && sent < 2.5e6);      // (and no more than so many bytes: the calls come back at once, but the chip has to take them all in before the next picture)
+    gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+    if (y < im.height) await nextPicture();
+  }
+  renderer.state.bindTexture(gl.TEXTURE_2D, own); if (t.generateMipmaps) gl.generateMipmap(gl.TEXTURE_2D);
+  told?.(t);
+}
+/** Puts a sharper picture in place of the one that is on show: it is handed over first, then the two change places. */
+async function changePicture(renderer, t, im) {
+  const n = t.clone(), was = t.image; n.source = new THREE.Source(im); n.needsUpdate = true;
+  await handOver(renderer, n); t.dispose(); t.source = n.source; t.version++; renderer.initTexture(t); n.dispose(); was.close?.();
+}
 /** A ground, road or wall picture. */
 export function readTexture(name, max) {
   const t = new THREE.Texture(null);                       // usable at once; its picture follows
   t.flipY = false; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 16;
-  const read = async (file) => bitmap(await (await get(file, true)).arrayBuffer(), max, true);
+  const read = async (file) => bitmap(await (await get(file, true)).arrayBuffer(), max, true, 1);
   t.userData.ready = (async () => {
     const first = (await inTwoGoes()).has(name); t.image = await read(name + (first ? "-first.webp" : ".webp")); t.needsUpdate = true;
-    if (first && max > t.image.width) fuller.push(async () => { const im = await read(name + ".webp"), was = t.image; t.dispose(); t.image = im; t.needsUpdate = true; was.close?.(); });
+    if (first && max > t.image.width) fuller.push(async (renderer) => changePicture(renderer, t, await read(name + ".webp")));
   })();
   return t;
 }
@@ -186,7 +226,7 @@ export function cardMaterials(map, wind, gust) {
     sh.vertexShader = "uniform float uWind, uGust;\n" + CARD + sh.vertexShader.replace("#include <uv_vertex>", "#include <uv_vertex>\nvMapUv = card.xy + uv * card.zw;").replace("#include <begin_vertex>", `#include <begin_vertex>
       ${cardSize}
       vec2 at = vec2(instanceMatrix[3].x, instanceMatrix[3].z);
-      float k = transformed.y * transformed.y * 0.0009 * (0.3 + uGust);
+      float k = 0.0;      // trees stand still
       transformed.x += sin(uWind * 1.1 + at.x * 0.07 + at.y * 0.05) * k; transformed.z += cos(uWind * 0.9 + at.y * 0.06) * k * 0.6;`);
   };
   const shade = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map, alphaTest: 0.45, side: THREE.DoubleSide });
@@ -199,8 +239,8 @@ const POS = [-1, 1, 0, 1, 1, 0, -1, 0, 0, 1, 0, 0, 0, 1, 1, 0, 1, -1, 0, 0, 1, 0
 THREE.ShaderChunk.color_fragment = `
 #ifdef USE_COLOR
   if ( vColor.r >= 3.9 ) {
-    vec3 own = diffuseColor.rgb; float lum = dot( own, vec3( 0.3, 0.6, 0.1 ) ), green = smoothstep( -0.02, 0.16, min( own.g - own.b * 1.05, own.g - own.r * 0.94 ) / max( own.g, 0.002 ) );
-    diffuseColor.rgb = mix( own, ( vColor.rgb - 4.0 ) * min( 1.25, 0.3 + lum * 7.0 ), green );
+    vec3 own = diffuseColor.rgb; float day = min( 1.0, max( diffuse.r, max( diffuse.g, diffuse.b ) ) ), lum = dot( own, vec3( 0.3, 0.6, 0.1 ) ), green = smoothstep( -0.06, 0.05, min( own.g - own.b * 1.05, own.g - own.r * 0.94 ) / max( own.g, 0.002 ) );
+    diffuseColor.rgb = mix( own, ( vColor.rgb - 4.0 ) * min( 1.25 * day, 0.3 * day + lum * 7.0 ), green );      // (day: how light it is, so that they don't shine in the dark)
   } else {
 ` + THREE.ShaderChunk.color_fragment + `
   }
@@ -234,13 +274,13 @@ function moved(s) {
   s.sent.set(s.m.subarray(0, n)); s.sentN = s.n; return true;
 }
 export class Crowd {
-  constructor(scene) { this.scene = scene; this.pools = new Map(); this.sight = new THREE.Frustum(); this.ball = new THREE.Sphere(); this.m = new THREE.Matrix4(); this.shades = new Map(); }
+  constructor(scene) { this.scene = scene; this.pools = new Map(); this.sight = new THREE.Frustum(); this.ball = new THREE.Sphere(); this.m = new THREE.Matrix4(); this.shades = new Map(); this.fine = 1; }
   /** A part has got new shapes: its copies are set out afresh with the next picture. */
   forget(part) { for (const s of this.pools.get(part) || []) if (s.mesh) { this.scene.remove(s.mesh); s.mesh.dispose(); } this.pools.delete(part); }
   /** What throws shadows: the copies within the shadows' reach, in the coarsest shape a shadow's edge can still tell. These are only there while the shadows are drawn. */
   shade(t, shapes, reach, cx, cy, cz) {
     let s = this.shades.get(t.part);
-    if (!s || s.shapes !== shapes) { if (s?.mesh) { this.scene.remove(s.mesh); s.mesh.dispose(); } let k = shapes.length - 1; while (k && shapes[k][1] > 0.12) k--; this.shades.set(t.part, s = { shapes, geo: shapes[k][0], n: 0, m: new Float32Array(0), mesh: null }); }
+    if (!s || s.shapes !== shapes) { if (s?.mesh) { this.scene.remove(s.mesh); s.mesh.dispose(); } let k = shapes.length - 1; while (k && shapes[k][1] > (t.exact ? 0.03 : 0.12)) k--; this.shades.set(t.part, s = { shapes, geo: shapes[k][0], n: 0, m: new Float32Array(0), mesh: null }); }
     for (let j = 0; j < t.n; j++) {
       const o = j * 16, M = t.m, size = Math.hypot(M[o], M[o + 1], M[o + 2]);
       if (Math.hypot(M[o + 12] - cx, M[o + 13] - cy, M[o + 14] - cz) - reach * size > 72) continue;
@@ -252,6 +292,24 @@ export class Crowd {
       const im = s.mesh = new THREE.InstancedMesh(s.geo, t.part.mat, 0); im.instanceMatrix = new THREE.InstancedBufferAttribute(s.m, 16); im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       im.frustumCulled = false; im.castShadow = true; im.matrixAutoUpdate = false; im.visible = false; if (!t.part.mat.alphaTest) im.customDepthMaterial = MANY_SHADE; if (t.low) im.layers.set(1); this.scene.add(im);
     }
+  }
+  /** The same for the far shadows: every copy round `p`, in its coarsest shape. Gives the meshes (they belong to no scene). */
+  farShades(groups, p, reach_) {
+    const F = this.far ||= new Map(), out = []; for (const s of F.values()) s.n = 0;
+    for (const things of groups) for (const t of things) {
+      if (!t.shadow || t.low) continue; const shapes = t.part.shapes; let s = F.get(t.part); if (!s || s.shapes !== shapes) { s?.mesh?.dispose(); F.set(t.part, s = { shapes, geo: shapes.at(-1)[0], n: 0, m: new Float32Array(0), mesh: null, mat: t.part.mat }); }
+      const ball = t.part.geo.boundingSphere || (t.part.geo.computeBoundingSphere(), t.part.geo.boundingSphere), tall = ball.center.length() + ball.radius;
+      for (let j = 0; j < t.n; j++) {
+        const o = j * 16, M = t.m; if (Math.abs(M[o + 12] - p.x) > reach_ || Math.abs(M[o + 14] - p.z) > reach_ || tall * Math.hypot(M[o], M[o + 1], M[o + 2]) < 0.9) continue;      // (what is lower than a dot of it can't be told)
+        if ((s.n + 1) * 16 > s.m.length) { const m = new Float32Array(Math.max(16, s.n * 2) * 16); m.set(s.m); s.m = m; } for (let i = 0; i < 16; i++) s.m[s.n * 16 + i] = M[o + i]; s.n++;
+      }
+    }
+    for (const s of F.values()) {
+      if (!s.n) continue;
+      if (s.mesh?.instanceMatrix.array !== s.m) { s.mesh?.dispose(); const im = s.mesh = new THREE.InstancedMesh(s.geo, s.mat, 0); im.instanceMatrix = new THREE.InstancedBufferAttribute(s.m, 16); im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.frustumCulled = false; im.castShadow = true; im.matrixAutoUpdate = false; if (!s.mat.alphaTest) im.customDepthMaterial = MANY_SHADE; }
+      s.mesh.count = s.n; s.mesh.instanceMatrix.needsUpdate = true; out.push(s.mesh);
+    }
+    return out;
   }
   /** Shows (or puts away) the shadow throwers. */
   shadows(on) { for (const s of this.shades.values()) if (s.mesh) s.mesh.visible = on && s.n > 0; }
@@ -269,7 +327,7 @@ export class Crowd {
       for (let j = 0; j < t.n; j++) {
         const o = j * 16, M = t.m, size = Math.hypot(M[o], M[o + 1], M[o + 2]), whole = Math.hypot(M[o + 12] - cx, M[o + 13] - cy, M[o + 14] - cz), d = Math.max(1, whole - reach * size * 0.5);
         this.ball.center.set(M[o + 12], M[o + 13], M[o + 14]); this.ball.radius = reach * size; if (!this.sight.intersectsSphere(this.ball)) continue;
-        let k = shapes.length - 1; while (k && shapes[k][1] * size * dots > d) k--;
+        let k = shapes.length - 1; while (k && shapes[k][1] * size * dots * (t.exact ? this.fine : 1) > d) k--;
         const s = pool[k];
         grow(s);
         for (let i = 0; i < 16; i++) s.m[s.n * 16 + i] = M[o + i];

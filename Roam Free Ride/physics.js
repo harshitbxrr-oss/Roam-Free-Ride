@@ -49,7 +49,7 @@ export function drive(s, b, i, w, dt) {
   const x0 = nose;
   for (let k = 0; k < n; k++) {
     const sp = Math.abs(u), dir = u < 0 ? -1 : 1;
-    const film = w.onRoad ? clamp((sp - 24) / 40, 0, 1) * w.wet * 0.28 : 0;                  // a wet road at speed: the tyres begin to ride on the water
+    const film = w.onRoad ? clamp((sp - 24) / 40, 0, 1) * w.wet * 0.28 + (w.ford || 0) * clamp((sp - 13) / 14, 0, 1) * 0.45 : 0;                  // a wet road at speed: the tyres begin to ride on the water
     const grip = (w.onRoad ? w.grip : 0.62 * (0.5 + 0.5 * w.grip)) * (1 - film), mu = b.mu * grip, muL = b.muLong * grip;
     const press = Math.max(1, G - (w.sag || 0) + b.lift * sp * sp), shift = clamp(ax * b.h / b.L, -press * 0.3, press * 0.3);
     const Nf = Math.max(0.5, press * b.b / b.L - shift), Nr = Math.max(0.5, press * b.a / b.L + shift);          // weight on each axle, per kilo of car
@@ -76,14 +76,15 @@ export function drive(s, b, i, w, dt) {
       cut = Math.max(cut, Math.abs(Math.atan2(v - b.b * r, sp)) / 0.16, Math.abs(Math.atan2(v + b.a * r, sp) - delta * dir) / 0.2);
     }
     // everything that holds it back
+    const wade = (w.ford || 0) * 0.014 * sp * u;      // deep water over the road: the faster the car runs into it, the harder it is held
     const soft = w.onRoad ? 0 : 1.1 + sp * 0.03 + (w.soft || 0) * (4 + sp * 1.2), air = b.drag * (1 - 0.32 * (w.tow || 0)) * sp * u;
     const still = b.roll + soft, held = sp < 0.25 && !i.push && !i.brake ? 1 : 0;
-    let du = ff * Math.cos(delta) + fr - fyf * Math.sin(delta) - air - dir * still * Math.min(1, sp * 4) - G * w.slope + v * r;
+    let du = ff * Math.cos(delta) + fr - fyf * Math.sin(delta) - air - wade - dir * still * Math.min(1, sp * 4) - G * w.slope + v * r;
     if (held) { du = 0; u *= 1 - Math.min(1, h * 12); }                                                             // it stands: nothing rolls away
     if ((i.brake || i.hand) && Math.sign(u + du * h) !== Math.sign(u) && u) { u = 0; du = 0; }                     // brakes stop a car, they don't push it back
     const wx = w.wind ? -Math.cos(nose) * w.wind[0] + Math.sin(nose) * w.wind[1] : 0, dv = fyr + fyf * Math.cos(delta) - r * u + wx * Math.min(1, sp / 8);
     const dr = (b.a * fyf * Math.cos(delta) - b.b * fyr) / b.k2;
-    ax += ((ff + fr - air) - ax) * Math.min(1, h * 14);
+    ax += ((ff + fr - air - wade) - ax) * Math.min(1, h * 14);
     u += du * h; v += dv * h; r += dr * h; ay = dv + r * u;
     if (sp <= 5) {                                                                                                  // walking pace: the wheels simply roll where they point
       const t = 1 - Math.max(0, sp - 3) / 2, rr = u * Math.tan(i.steer * 0.6) / b.L, e = Math.min(1, h * 14 * t);
@@ -112,10 +113,20 @@ export function fall(s, groundY, dt) {
   s.vy = gv; s.air = 0; return hit;
 }
 
+/** The road under one tyre, in metres above its level: a few millimetres of unevenness everywhere, patched and joined places to run over now and then, and
+    (firm: 0..1) nothing of it under deep snow. `step`: how far the car goes between two pictures, so that no joint is ever jumped over. */
+export function roadGrain(x, z, firm = 1, step = 0) {
+  const calm = 1 / (1 + step * step * 0.6), patch = 0.55 + 0.45 * Math.sin(z * 0.023 + 1.7) * Math.sin(z * 0.0091 + x * 0.05);
+  let y = 0.0075 * Math.sin(z * 0.29 + x * 0.12) * Math.sin(z * 0.047 + 0.9) + patch * (0.0042 * Math.sin(z * 0.83 + x * 0.55) + calm * (0.0030 * Math.sin(z * 1.9 + x * 0.9 + 0.6) + 0.0022 * Math.sin(z * 3.3 - x * 1.7 + 2)));
+  const cell = Math.floor(z / 26), h = Math.abs(Math.sin(cell * 127.1 + 311.7) * 43758.5453) % 1;                // about every second stretch of 26 m has a joint or the edge of a patch
+  if (h > 0.45) { const at = (cell + 0.2 + 0.6 * ((h * 97) % 1)) * 26 + x * 0.04, w = Math.max(0.16, step * 0.55), d = (z - at) / w; y += (h > 0.8 ? -0.011 : 0.010) * Math.exp(-d * d); }
+  return y * firm;
+}
+
 /** The body on its springs: lean, dip and bounce, each a mass on a spring with a damper. */
 export function springs(q, want, dt) {
   const n = Math.max(1, Math.ceil(dt / 0.008)), h = Math.min(dt, 0.25) / n;
-  for (let k = 0; k < n; k++) for (const [p, stiff, damp] of [["lean", 120, 13.5], ["dip", 105, 12.5], ["lift", 150, 16]]) {
+  for (let k = 0; k < n; k++) for (const [p, stiff, damp] of [["lean", 120, 13.5], ["dip", 105, 12.5], ["lift", 150, 11]]) {
     const v = p + "V"; q[v] = (q[v] || 0) + ((want[p] - (q[p] || 0)) * stiff - (q[v] || 0) * damp) * h; q[p] = clamp((q[p] || 0) + q[v] * h, -0.12, 0.12);
   }
   return q;

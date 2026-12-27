@@ -132,8 +132,12 @@ function fallMaterial() {
 /* Water in the air. Each piece is a handful of drops that fly, spread and thin out together, drawn out along the way they fly, or a billow of mist.
    born: x when (0 to 1; from the car: the moment), y its own number, z how long it lives (s), w 0 drops thrown up, 1 mist, 2 drops falling clear of the rock. fling: how it starts (m/s). */
 function sprayMaterial(car = false) {
-  return new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, defines: car ? { CAR: 1, BIG: "1.7" } : { BIG: "1.0" }, uniforms: { uTime: car ? { value: 0 } : U.uTime, uFroth: U.uFroth, uSky: { value: 1 } },
-    vertexShader: `attribute vec4 born; attribute vec3 fling; uniform float uTime; varying vec2 vQ; varying float vA, vKind, vOwn, vT;
+  return new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, defines: car ? { CAR: 1, BIG: "1.7" } : { BIG: "1.0" }, uniforms: { uTime: car ? { value: 0 } : U.uTime, uFroth: U.uFroth, uSky: { value: 1 }, ...(car ? { uCar: { value: new THREE.Matrix4() }, uGlass: { value: new THREE.Vector4() }, uRoom: { value: new THREE.Vector3() } } : {}) },
+    vertexShader: `attribute vec4 born; attribute vec3 fling; uniform float uTime;
+      #ifdef CAR
+        uniform mat4 uCar; varying vec3 vIn;
+      #endif
+      varying vec2 vQ; varying float vA, vKind, vOwn, vT;
       void main() {
         #ifdef CAR
           float t = (uTime - born.x) / born.z; if (t < 0.0 || t > 1.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
@@ -144,12 +148,35 @@ function sprayMaterial(car = false) {
         float size = mix(mix((0.32 + 0.75 * born.y) * (0.45 + 1.2 * t) * BIG, 0.35 + 0.6 * born.y, falls), (3.0 + 4.2 * born.y) * (0.55 + 0.9 * t), mist);
         vec4 mv = viewMatrix * modelMatrix * vec4(p, 1.0); vec2 run_ = (viewMatrix * vec4(now, 0.0)).xy, q = (uv - 0.5) * size; float fast = length(run_); vec2 dir = mix(run_ / max(fast, 0.01), vec2(0.0, 1.0), max(mist, 1.0 - smoothstep(0.0, 0.6, fast)));
         mv.xy += dir * q.y * mix(1.0 + fast * mix(0.09, 0.24, falls), 0.72, mist) + vec2(dir.y, -dir.x) * q.x;
+        #ifdef CAR
+          vIn = (uCar * inverse(viewMatrix) * mv).xyz;
+        #endif
         vA = mix(mix(smoothstep(0.0, 0.07, t) * pow(1.0 - t, 0.6), 0.8 * smoothstep(0.0, 0.12, t) * (1.0 - smoothstep(0.82, 1.0, t)), falls) * (1.0 - smoothstep(110.0, 210.0, -mv.z)), 0.15 * sin(3.1416 * t) * smoothstep(3.0, 14.0, -mv.z), mist); gl_Position = projectionMatrix * mv; }`,
     fragmentShader: `uniform sampler2D uFroth; uniform float uSky, uTime; varying vec2 vQ; varying float vA, vKind, vOwn, vT;
-      void main() { float d = length(vQ - 0.5) * 2.0, a; if (d > 1.0) discard; vec2 own = vec2(vOwn * 7.31, vOwn * 3.17);
+      #ifdef CAR
+        uniform vec4 uGlass; uniform vec3 uRoom; varying vec3 vIn;
+      #endif
+      #ifdef CAR
+        float dH(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+        vec3 drops(vec2 p, float n, float s, float t) {      // x how much water is here, y the light in it, z its bright spot
+          vec2 g = p * n, c = floor(g), f = fract(g) - 0.5; float h = dH(c + s), k = dH(c + s + 17.0), r = 0.1 + 0.26 * k * k; if (h > 0.78 - 0.34 * t) return vec3(0.0); vec2 q = (f - (vec2(k, dH(c + s + 5.0)) - 0.5) * 0.5) / r; float d = length(q), w = fwidth(g.x) / r;
+          return vec3(1.0 - smoothstep(1.0 - min(0.8, w + 0.15), 1.0, d), 0.45 + 0.55 * smoothstep(-0.9, 0.9, q.y) - 0.3 * smoothstep(0.6, 1.0, d), smoothstep(0.42, 0.1, length(q - vec2(-0.25, 0.35)))); }
+      #endif
+      void main() {
+        #ifdef CAR
+          float in_ = dot(uGlass.xyz, vIn) + uGlass.w; if (in_ < 0.0 && in_ > -uRoom.z && abs(vIn.x) < uRoom.x && vIn.y < uRoom.y) discard;      // the water stays outside: none behind the windscreen, in the cabin
+        #endif
+        float d = length(vQ - 0.5) * 2.0, a, lit = 1.0; if (d > 1.0) discard; vec2 own = vec2(vOwn * 7.31, vOwn * 3.17);
         if (vKind > 0.5) a = (1.0 - smoothstep(0.1, 1.0, d)) * smoothstep(0.2, 0.75, texture2D(uFroth, vQ * 0.24 + own + vec2(0.0, -vT * 0.05)).a);
+        #ifdef CAR
+        else {
+          vec3 A = drops(vQ, 9.0, vOwn * 91.0, vT), B = drops(vQ + 0.37, 19.0, vOwn * 47.0, vT); if (B.x > A.x) A = B; float soft = 1.0 - smoothstep(0.3, 1.0, d), veil = texture2D(uFroth, vQ * 0.2 + own).a;
+          a = soft * max(A.x * (0.42 + 0.5 * A.z), 0.5 * veil * soft * (1.0 - vT)); lit = mix(1.0, A.y + 0.75 * A.z, A.x);
+        }
+        #else
         else { float drop = max(texture2D(uFroth, vQ * 0.34 + own).b, 0.8 * texture2D(uFroth, vQ * 0.17 + own.yx).b), soft = 1.0 - smoothstep(0.35, 1.0, d); a = soft * smoothstep(0.12 + 0.4 * vT, 0.6 + 0.4 * vT, drop) + 0.2 * soft * soft * (1.0 - vT); }
-        a *= vA; if (a < 0.004) discard; gl_FragColor = vec4(vec3(0.80, 0.86, 0.885) * uSky, a);
+        #endif
+        a *= vA; if (a < 0.004) discard; gl_FragColor = vec4(vec3(0.80, 0.86, 0.885) * uSky * lit, a);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }` });
@@ -165,12 +192,15 @@ export function sprayOf(list, mat) {
 export function carSplash(N = 420) {
   const list = Array.from({ length: N }, () => [0, 0, 0, 0, 0, 0, 1, 0, -99, 0]), m = sprayOf(list, sprayMaterial(true)), at = (n) => m.geometry.attributes[n], u = m.material.uniforms; for (const n of ["position", "born", "fling"]) at(n).setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.visible = false; let next = 0, last = -9, now = 0;
   m.add = (x, y, z, a, b, c, life, kind = 0) => { at("position").setXYZ(next, x, y, z); at("fling").setXYZ(next, a, b, c); at("born").setXYZW(next, now, Math.random(), life, kind); next = (next + 1) % N; last = now; for (const n of ["position", "born", "fling"]) at(n).needsUpdate = true; };
+  /** glass: the windscreen of the car being driven (see makeScreen), or null. */
+  m.cabin = (glass) => { const p = glass?.userData.plane; if (!p) { u.uRoom.value.set(0, 0, 0); return; } glass.updateWorldMatrix(true, false); u.uCar.value.copy(glass.matrixWorld).invert(); u.uGlass.value.copy(p.at); u.uRoom.value.copy(p.room); };
   m.tick = (dt, sky) => { now += dt; u.uTime.value = now; u.uSky.value = sky; m.visible = now - last < 2.2; }; return m;
 }
+const atOnce = (steps) => { let r; do r = steps.next(); while (!r.done); return r.value; }, net = (...all) => atOnce(netSteps(...all));
 /** A net of points, `rows` by `cols`, as a surface. at(k, j) gives [x, y, z]; more: { name: [size, (k, j) => values] } */
-function net(rows, cols, at, more, flip) {
+function* netSteps(rows, cols, at, more, flip) {
   const pos = [], idx = [], extra = Object.fromEntries(Object.keys(more).map((n) => [n, []])), W = cols + 1;
-  for (let k = 0; k <= rows; k++) for (let j = 0; j <= cols; j++) { pos.push(...at(k, j)); for (const n in more) extra[n].push(...more[n][1](k, j)); }
+  for (let k = 0; k <= rows; k++) for (let j = 0; j <= cols; j++) { if (j % 24 === 23) yield; pos.push(...at(k, j)); for (const n in more) extra[n].push(...more[n][1](k, j)); }
   for (let k = 0; k < rows; k++) for (let j = 0; j < cols; j++) { const a = k * W + j; if (flip) idx.push(a, a + 1, a + W, a + 1, a + W + 1, a + W); else idx.push(a, a + W, a + 1, a + 1, a + W, a + W + 1); }
   const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); for (const n in more) g.setAttribute(n, new THREE.Float32BufferAttribute(extra[n], more[n][0])); g.setIndex(idx); g.computeVertexNormals(); g.computeBoundingSphere(); return g;
 }
@@ -194,13 +224,14 @@ const edgeOf = (F, s, f) => f + Math.max(3, F.top - f) * (1 - (F.fan ? 0.82 * sm
 /** About how high the rock stands s metres along and d metres off the road's middle. */
 export const slopeOf = (F, s, d) => { const f = F.foot(s), t = 1 - (d - F.d - 2) / (F.run || 9); return mix(edgeOf(F, s, f), f, Math.min(1, Math.max(0, t))) + Math.max(0, d - F.d - (F.run || 9) - F.back) * 1.2; };
 /** F: { d how far off the road's middle its foot is, at(s, d) → [x, z], foot(s) the ground at its foot, top its height above the sea, noise, seed, tint, snow } → the rock, the water before it, and the spray. */
-export function buildFall(F, mats, rockMat) {
+export function* buildFall(F, mats, rockMat) {
+  { const low = new Map(), foot = F.foot; F = { ...F, foot: (s) => { let y = low.get(s); if (y === undefined) low.set(s, y = foot(s)); return y; } }; }      // the ground at its foot is asked for hundreds of times at the same few places: found out once each
   const group = new THREE.Group(), w = F.noise, half = FALL_W / 2, ROWS = 46, BACK = 5, COLS = 70, REACH = half + 20, mid = F.at(0, 0), midY = F.foot(0) + 4;
   const topAt = (s) => edgeOf(F, s, F.foot(s)), spread = (t) => 0.66 + 0.34 * Math.pow(t, 0.75);      // it spreads as it comes down: broadest where it lands
   const face = (s, t, off = 0) => { const [x, z] = F.at(s, faceD(F, s, t) - off), f = F.foot(s); return [x, mix(topAt(s), f, t), z]; };
   const back = (s, u, lift = 0) => { const [x, z] = F.at(s, faceD(F, s, 0) + u * F.back); return [x, topAt(s) + lift + u * 1.5, z]; };      // the level ground behind the edge, running back into the hill
   const col = new THREE.Color(), rowAt = (k) => (k - BACK) / (ROWS - BACK) * 1.12;
-  const rock = net(ROWS, COLS, (k, j) => { const s = -REACH + 2 * REACH * j / COLS; if (k < BACK) { const p = back(s, 1 - k / BACK); p[1] -= 0.25; return p; } const t = rowAt(k); return face(s, t); }, {
+  const rock = yield* netSteps(ROWS, COLS, (k, j) => { const s = -REACH + 2 * REACH * j / COLS; if (k < BACK) { const p = back(s, 1 - k / BACK); p[1] -= 0.25; return p; } const t = rowAt(k); return face(s, t); }, {
     uv: [2, (k, j) => [(-REACH + 2 * REACH * j / COLS) / 9, k < BACK ? -k : rowAt(k) * (F.top - F.foot(0)) / 9]],
     color: [3, (k, j) => { const s = -REACH + 2 * REACH * j / COLS, t = rowAt(k), wide_ = half * spread(Math.min(1, Math.max(0, t))), wet = 1 - smooth(wide_ - 3, wide_ + 5, Math.abs(s)), n = w(s / 5, k * 0.8 + 60), g = (0.62 + 0.6 * n) * mix(1.15, 0.5, wet); col.setRGB(g * F.tint[0], g * F.tint[1] * (1 + 0.1 * (1 - wet)), g * F.tint[2]); if (wet < 0.7 && t < 0.06) F.snow > 0.3 ? col.setRGB(2.2, 2.3, 2.5) : F.tint[2] < 0.86 * F.tint[0] ? 0 : col.lerp(new THREE.Color(0.3, 0.52, 0.16), 0.75 * (1 - wet)); return [col.r, col.g, col.b]; }] });
   const stone = new THREE.Mesh(facing(rock, mid[0], midY, mid[1]), rockMat); stone.castShadow = stone.receiveShadow = true; group.add(stone);
@@ -209,22 +240,24 @@ export function buildFall(F, mats, rockMat) {
   for (const layer of [0, 1]) {
     const R = 50, LIP = 5, C = 64, tOf = (k) => (k < LIP ? 0 : (k - LIP) / (R - LIP));
     const sOf = (k, j) => (j / C * 2 - 1) * (half + 1) * spread(tOf(k)), H = F.top - F.foot(0), downTo = [0]; for (let k = 1; k <= R; k++) { const at = (n) => (n < LIP ? back(0, (1 - n / LIP) * 0.95) : face(0, tOf(n))), a = at(k - 1), b = at(k); downTo.push(downTo[k - 1] + Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])); }
-    const g = net(R, C, (k, j) => { const s = sOf(k, j), t = tOf(k); if (k < LIP) return back(s, (1 - k / LIP) * 0.95, 0.3 + 0.15 * layer); const p = face(s, t, 0.45 + layer * (0.5 + 0.9 * t)); if (!t) p[1] += 0.3 + 0.15 * layer; return p; }, {
+    const g = yield* netSteps(R, C, (k, j) => { const s = sOf(k, j), t = tOf(k); if (k < LIP) return back(s, (1 - k / LIP) * 0.95, 0.3 + 0.15 * layer); const p = face(s, t, 0.45 + layer * (0.5 + 0.9 * t)); if (!t) p[1] += 0.3 + 0.15 * layer; return p; }, {
       uv: [2, (k, j) => [(j / C * 2 - 1) * half * 0.8, downTo[k]]],
       fallen: [4, (k, j) => { const t = tOf(k), v0 = 2.2; return [k < LIP ? (k - LIP) * 0.5 : (Math.sqrt(v0 * v0 + 2 * G * 0.8 * H * t) - v0) / (G * 0.8), Math.min(1, (1 - Math.abs(j / C * 2 - 1)) * 7) * (k ? 1 : 0) * (layer && k < LIP ? 0 : 1) * (k < LIP ? 1 : rib(sOf(k, j), t)), layer, t]; }] });
     const m = new THREE.Mesh(facing(g, mid[0], midY, mid[1]), mats.fall); m.renderOrder = 7 + layer; m.receiveShadow = !layer; group.add(m);
   }
   // boulders standing in the water and beside it: it breaks white round them
   { const r = dice(F.seed + 9), N = 170, b = boulder(), im = new THREE.InstancedMesh(b, rockMat, N), m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), c = new THREE.Color();
-    for (let i = 0; i < N; i++) { let t, s, n = 0; do { t = 0.1 + 0.88 * Math.pow(r(), 0.7); s = (r() * 2 - 1) * (half * spread(t) + 5); } while (rib(s, t) > 0.55 && r() < 0.97 && n++ < 30); const k = 0.4 + 1.5 * r() * r() + (r() < 0.06 ? 1.1 : 0), p = face(s, t, k * 0.42 + 0.25); im.setMatrixAt(i, m.compose(new THREE.Vector3(...p), q.setFromEuler(e.set(r() * 6, r() * 6, r() * 6)), new THREE.Vector3(k * (0.9 + 0.5 * r()), k * (0.7 + 0.3 * r()), k))); const g = 0.42 + 0.4 * r(); im.setColorAt(i, c.setRGB(g * F.tint[0], g * F.tint[1], g * F.tint[2])); }
+    for (let i = 0; i < N; i++) { if (i % 8 === 7) yield; let t, s, n = 0; do { t = 0.1 + 0.88 * Math.pow(r(), 0.7); s = (r() * 2 - 1) * (half * spread(t) + 5); } while (rib(s, t) > 0.55 && r() < 0.97 && n++ < 30); const k = 0.4 + 1.5 * r() * r() + (r() < 0.06 ? 1.1 : 0), p = face(s, t, k * 0.42 + 0.25); im.setMatrixAt(i, m.compose(new THREE.Vector3(...p), q.setFromEuler(e.set(r() * 6, r() * 6, r() * 6)), new THREE.Vector3(k * (0.9 + 0.5 * r()), k * (0.7 + 0.3 * r()), k))); const g = 0.42 + 0.4 * r(); im.setColorAt(i, c.setRGB(g * F.tint[0], g * F.tint[1], g * F.tint[2])); }
     im.castShadow = im.receiveShadow = true; im.computeBoundingSphere(); group.add(im); }
   // drops thrown up at its foot and off every shelf, strands falling clear of the rock, and mist drifting off
   const r = dice(F.seed), list = [], dirAt = (s, t, p) => { const o = F.at(s, faceD(F, s, t) - 6), l = Math.hypot(o[0] - p[0], o[1] - p[2]) || 1; return [(o[0] - p[0]) / l, (o[1] - p[2]) / l]; }, tall = F.top - F.foot(0);
   for (let i = 0; i < 640; i++) {
+    if (i % 32 === 31) yield;
     const shelf = r() < 0.5 ? [0.25, 0.5, 0.75][Math.floor(r() * 3)] : 1, s = (r() * 2 - 1) * (half - 2) * spread(shelf); if (rib(s, Math.min(0.98, shelf)) < 0.35) continue;
     const p = face(s, shelf, 0.9), [ox, oz] = dirAt(s, shelf, p), out = 0.8 + r() * (shelf < 1 ? 2.4 : 3.8), k = r() * r(); list.push([p[0], p[1] + 0.1, p[2], ox * out + (r() - 0.5) * 2.4, 1.2 + 5.2 * k, oz * out + (r() - 0.5) * 2.4, 0.55 + 0.7 * k + 0.3 * r(), 0, r(), r()]);
   }
   for (let i = 0; i < 420; i++) {
+    if (i % 32 === 31) yield;
     const from = [0.02, 0.27, 0.52, 0.76][Math.floor(r() * 4)], s = (r() * 2 - 1) * (half - 2) * spread(from); if (rib(s, from + 0.05) < 0.4) continue;
     const p = face(s, from, 0.7), [ox, oz] = dirAt(s, from, p), out = 1.4 + r() * 2.2, h = tall / STEPS; list.push([p[0], p[1] + 0.2, p[2], ox * out + (r() - 0.5) * 0.6, -r() * 1.5, oz * out + (r() - 0.5) * 0.6, Math.sqrt(2 * h / 9) * (0.85 + 0.2 * r()), 2, r(), r()]);
   }
@@ -245,7 +278,7 @@ export function sheet(rows, cols, at, speed) {
 }
 
 /* ---------------------------------------------------------------- the bed of loose stones */
-const PATCH = 8, WIDE = 12.3; let beds = null;
+const PATCH = 8, WIDE = 5.7; let beds = null;
 /** One stone, rounded by the water; fine: with more corners. */
 function pebble(fine, seed) {
   const g = new THREE.IcosahedronGeometry(1, fine ? 1 : 0), p = g.attributes.position, key = new Map(), r = dice(seed), v = new THREE.Vector3(), n = [];

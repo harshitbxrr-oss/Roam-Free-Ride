@@ -113,7 +113,7 @@ export function makeSpray() {
 
 export function makeRain() {
   const all = new THREE.Group(), light = { value: new THREE.Color() }, px = { value: 0.002 }, slant = { value: new THREE.Vector3(0, -8, 0) };
-  const shared = { uLight: light, uPx: px, uSlant: slant, uShut: { value: 1 / 28 }, uLampAt: { value: new THREE.Vector3() }, uLampTo: { value: new THREE.Vector3(0, 0, -1) }, uLamp: { value: 0 }, uCar: { value: new THREE.Matrix4() }, uCarBox: { value: new THREE.Vector3(0.95, 1.25, 2.3) }, uMany: { value: 1 } };
+  const shared = { uLight: light, uPx: px, uSlant: slant, uShut: { value: 1 / 36 }, uLampAt: { value: new THREE.Vector3() }, uLampTo: { value: new THREE.Vector3(0, 0, -1) }, uLamp: { value: 0 }, uCar: { value: new THREE.Matrix4() }, uCarBox: { value: new THREE.Vector3(0.95, 1.25, 2.3) }, uMany: { value: 1 } };
   const quad = new THREE.PlaneGeometry(1, 1);
   const layer = (n, box, tall, wide) => {
     const g = new THREE.InstancedBufferGeometry(); g.index = quad.index; g.setAttribute("position", quad.attributes.position);
@@ -122,8 +122,8 @@ export function makeRain() {
     const m = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: { ...shared, uOff: { value: new THREE.Vector3() }, uBox: { value: box }, uTall: { value: tall }, uWide: { value: wide }, uAlpha: { value: 0 } }, vertexShader: RAIN_VERT, fragmentShader: RAIN_FRAG, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
     m.frustumCulled = false; m.renderOrder = 5; all.add(m); return m;
   };
-  const near = layer(1500, 18, 14, 0.0042), veil = layer(7000, 64, 30, 0.0075);
-  const N = 420, sg = new THREE.InstancedBufferGeometry(); sg.index = quad.index; sg.setAttribute("position", quad.attributes.position);
+  const near = layer(2600, 16, 12, 0.0045), veil = layer(12000, 58, 26, 0.0085);
+  const N = 900, sg = new THREE.InstancedBufferGeometry(); sg.index = quad.index; sg.setAttribute("position", quad.attributes.position);
   const spots = new THREE.InstancedBufferAttribute(new Float32Array(N * 4).fill(-99), 4).setUsage(THREE.DynamicDrawUsage), sd = new Float32Array(N); for (let i = 0; i < N; i++) sd[i] = Math.random();
   sg.setAttribute("spot", spots); sg.setAttribute("seedling", new THREE.InstancedBufferAttribute(sd, 1)); sg.instanceCount = N;
   const splash = new THREE.Mesh(sg, new THREE.ShaderMaterial({ uniforms: { uLight: light, uPx: px, uNow: { value: 0 }, uAlpha: { value: 0 } }, vertexShader: SPLASH_VERT, fragmentShader: SPLASH_FRAG, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
@@ -140,7 +140,7 @@ export function makeRain() {
     slant.value.set(gust, -fall, gust * 0.35).sub(vel);
     px.value = 2 * Math.tan(o.camera.fov * Math.PI / 360) / Math.max(300, o.high);
     light.value.copy(o.sky); shared.uMany.value = 0.35 + 0.65 * o.amount;
-    near.material.uniforms.uAlpha.value = 0.42 * Math.min(1, o.amount * 1.6); veil.material.uniforms.uAlpha.value = 0.9 * Math.min(1, o.amount * 1.5); splash.material.uniforms.uAlpha.value = 0.42 * Math.min(1, o.amount * 1.6);
+    near.material.uniforms.uAlpha.value = 0.62 * Math.min(1, o.amount * 1.6); veil.material.uniforms.uAlpha.value = 0.9 * Math.min(1, o.amount * 1.5); splash.material.uniforms.uAlpha.value = 0.8 * Math.min(1, o.amount * 1.6);
     shared.uCar.value.copy(o.car.matrixWorld).invert(); const e = shared.uCar.value.elements; e[13] -= 0.3;
     shared.uLamp.value = o.lamps ? o.lamps.power : 0; if (o.lamps) { shared.uLampAt.value.copy(o.lamps.at); shared.uLampTo.value.copy(o.lamps.to); }
     // splashes: each lands somewhere on the road in view, lives a moment, and lands again elsewhere
@@ -148,7 +148,7 @@ export function makeRain() {
     o.camera.getWorldDirection(look); const turn = Math.atan2(look.x, look.z);
     for (let i = 0; i < live; i++) {
       if (now - a[i * 4 + 3] < 0.2 + 0.14 * sd[i] + 0.12 * ((i * 7) % 5) / 5) continue;
-      const r = 2.5 + 25 * Math.random() ** 1.5, t = turn + (Math.random() - 0.5) * 1.9, x = c.x + Math.sin(t) * r, z = c.z + Math.cos(t) * r, y = o.ground(x, z);
+      const r = 2 + 27 * Math.random() ** 1.3, t = turn + (Math.random() - 0.5) * 1.9, x = c.x + Math.sin(t) * r, z = c.z + Math.cos(t) * r, y = o.ground(x, z);
       a[i * 4] = x; a[i * 4 + 1] = y ?? -999; a[i * 4 + 2] = z; a[i * 4 + 3] = now; moved = true;
     }
     if (moved) spots.needsUpdate = true;

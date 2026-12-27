@@ -3,7 +3,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<link rel="preload" as="image" href="slides/cover.webp" imagesrcset="slides/hd/cover.webp 1920w, slides/cover.webp 3840w" imagesizes="100vw" fetchpriority="high">
+<link rel="preload" as="image" href="slides/cover.webp?v=2" imagesrcset="slides/hd/cover.webp?v=2 1920w, slides/cover.webp?v=2 3840w" imagesizes="100vw" fetchpriority="high">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="modulepreload" href="game.js">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -32,7 +32,7 @@
 <body>
 <main class="stage" id="stage" aria-label="Roam Free Ride">
   <div class="poster has-slides" id="poster">
-    <div class="slides" aria-hidden="true"><img class="on" src="slides/cover.webp" srcset="slides/hd/cover.webp 1920w, slides/cover.webp 3840w" sizes="100vw" alt="" fetchpriority="high"></div>
+    <div class="slides" aria-hidden="true"><img class="on" src="slides/cover.webp?v=2" srcset="slides/hd/cover.webp?v=2 1920w, slides/cover.webp?v=2 3840w" sizes="100vw" alt="" fetchpriority="high"></div>
     <div class="logo"><b>ROAM</b><small>FREE RIDE</small></div>
     <div class="center">
       <p class="load-msg" id="loadMsg" aria-live="polite"></p>
@@ -63,11 +63,11 @@
   </div>
 
   <div class="photo-top">
-    <div class="p-strip"><b id="photoView">Chase</b><span>Drag to orbit</span><span>Scroll or pinch to zoom</span></div>
+    <div class="p-strip"><b id="photoView">Chase</b><span>Drag to turn</span><span>Scroll or pinch to move closer</span><span class="keys-only">W A S D R F move, Z X tilt, H hide</span></div>
     <div class="p-strip p-lens"><button type="button" id="photoLens" aria-label="Aperture"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="m8 4.500 6.500 7.500M20 9l-9.500 1.500M18.500 17.500 14 9M16 19.500 9.500 12M4 15l9.500-1.500M5.500 6.500 10 15"/></svg><b>Deep focus</b></button><span id="photoFocus" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><circle cx="12" cy="12" r="3"/></svg><b>Car</b></span></div>
   </div>
   <div class="photo-bar" role="toolbar" aria-label="Photo mode">
-    <button type="button" id="photoCam"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><circle cx="12" cy="12" r="3"/></svg>Camera</button><button type="button" id="photoLight"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.800"/><path d="M12 3v2.500M12 18.500V21M3 12h2.500M18.500 12H21M5.600 5.600l1.800 1.800M16.600 16.600l1.800 1.800M5.600 18.400l1.800-1.800M16.600 7.400l1.800-1.800"/></svg>Light</button>
+    <button type="button" id="photoOptions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>Options</button>    <button type="button" id="photoCam"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><circle cx="12" cy="12" r="3"/></svg>Camera</button><button type="button" id="photoLight"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.800"/><path d="M12 3v2.500M12 18.500V21M3 12h2.500M18.500 12H21M5.600 5.600l1.800 1.800M16.600 16.600l1.800 1.800M5.600 18.400l1.800-1.800M16.600 7.400l1.800-1.800"/></svg>Light</button>
     <button type="button" id="photoSave"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v10.500M7.500 10.500 12 15l4.500-4.500M4.500 16v3.500h15V16"/></svg>Save photo</button><button type="button" id="photoExit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>Exit</button>
   </div>
   <div class="loader" id="loader" hidden role="status" aria-live="polite">
@@ -202,17 +202,17 @@
   // Loading screen: pictures from the game, every landscape and every car, fading one into the next, with tips.
   // The pictures are large, so only the next one is ever fetched and only two are kept: the game's own files come first.
   (() => {
-    const lands = ["Pine Forest", "Lakeside", "Hill Village", "Coast Road", "Desert Canyon", "Snowy Pass", "Autumn Woods", "Highland Moor", "Savanna", "Island Causeway"];
+    const lands = ["Pine Forest", "Lakeside", "Hill Village", "Coast Road", "Desert Canyon", "Snowy Pass", "Autumn Woods", "Highland Moor", "Savanna", "Island Causeway", "Journey through India", "Valley of Flowers"];
     const tips = ["Press C to change camera — try the driver's seat or the cinematic view.", "Esc opens the menu: pick a landscape, the weather and the time of day.",
       "Wet roads have less grip — brake earlier in the rain.", "Press O for photo mode, then Enter to save a picture.",
       "T switches to manual gears: X shifts up, Z down.", "Drive slowly past a fox and watch it run.", "Waterfalls hide in the forests, the mountains and by the lake."];
     const mix = (a) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
     // The pictures are 3840 x 2160; a screen too small to show that gets the same picture at 1920 x 1080, which arrives sooner.
     const DIR = Math.max(screen.width, screen.height) * (window.devicePixelRatio || 1) > 1920 && !matchMedia("(pointer: coarse)").matches ? "slides/" : "slides/hd/";
-    const land = mix(lands.map((n, i) => [DIR + "land-" + i + ".webp", n, "Landscape " + (i + 1) + " of 10"]));
+    const land = mix(lands.map((n, i) => [DIR + "land-" + i + ".webp?v=2", n, "Landscape " + (i + 1) + " of " + lands.length]));
     let cars = [], turn = 0, il = 0, ic = 0;
     // The game tells us its cars as soon as it knows them, so a car with no picture on this copy is simply passed over.
-    window.RFR_slideCars = (all) => { cars = mix(all.map((c) => [DIR + (c.own ? "own-" : "car-") + c.name.toLowerCase().replace(/[^a-z0-9]+/g, "-") + ".webp", c.name, "Car"])); };
+    window.RFR_slideCars = (all) => { cars = mix(all.map((c) => [DIR + (c.own ? "own-" : "car-") + c.name.toLowerCase().replace(/[^a-z0-9]+/g, "-") + ".webp?v=2", c.name, "Car"])); };
     const pick = () => (turn++ % 3 === 0 || !cars.length ? land[il++ % land.length] : cars[ic++ % cars.length]);      // one place, two cars
     const box = document.getElementById("slides"), cap = document.getElementById("slideCap"), loader = document.getElementById("loader"), tip = document.getElementById("loadTip");
     const imgs = [0, 1].map(() => { const im = new Image(); im.alt = ""; im.fetchPriority = "low";      // the game itself comes first

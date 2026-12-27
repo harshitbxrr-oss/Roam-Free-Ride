@@ -19,6 +19,7 @@ function start() {
         for (int i = 0; i < ${MOST}; i++) { if (i >= uMany) break; vec4 d = uDrops[i]; float l = length(vQ - d.xy) / d.z; if (l < 3.0) s.y += d.w * (1.0 - l * l) * exp(-l * l); }      // pushed down in the middle, up round it: no water is made
         if (uRain > 0.0) { vec2 c = floor(vQ * ${N / 8}.0); float h = hh(c + uSeed); if (h < uRain) { float l = length(fract(vQ * ${N / 8}.0) - 0.5) * 6.0; s.y -= 0.004 * exp(-l * l); } }
         vec2 rim = min(p, 1.0 - p); s *= smoothstep(0.0, 0.05, min(rim.x, rim.y)); gl_FragColor = vec4(clamp(s, -3.0, 3.0), 0.0, 1.0); }` });
+  mat.patient = true;                                              // it needn't be there the very moment it is first wanted
   scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat)); scene.children[0].frustumCulled = false;
 }
 /** Something touches the water: where, how broad (m), how hard (m). */

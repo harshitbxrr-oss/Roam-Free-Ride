@@ -45,11 +45,11 @@ export function makeMountains(kit) {
   const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(pos, 3)); g.setAttribute("lie", new THREE.BufferAttribute(lie, 1)); g.setIndex(idx); g.computeVertexNormals();
   const n = g.attributes.normal; for (let j = 0; j <= RINGS; j++) { const a = j * (SEG + 1), b = a + SEG, x = n.getX(a) + n.getX(b), y = n.getY(a) + n.getY(b), z = n.getZ(a) + n.getZ(b), l = Math.hypot(x, y, z) || 1; for (const q of [a, b]) n.setXYZ(q, x / l, y / l, z / l); }      // no seam where the ring closes
   const m = new THREE.MeshStandardMaterial({ roughness: 0.93, fog: false });
-  m.userData.u = { uHaze: { value: kit.haze }, uSnowLine: { value: 300 }, uAir: { value: 1 }, uDust: { value: 0 }, uRockTex: { value: kit.rock }, uCrag: { value: crags() } };
+  m.userData.u = { uHaze: { value: kit.haze }, uSnowLine: { value: 300 }, uAir: { value: 1 }, uThick: { value: 0 }, uDust: { value: 0 }, uRockTex: { value: kit.rock }, uCrag: { value: crags() } };
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, m.userData.u);
     sh.vertexShader = "attribute float lie; varying float vLie; varying vec3 vMW; varying vec3 vMN;\n" + sh.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvMW = position; vMN = normal; vLie = lie;");
-    sh.fragmentShader = `uniform vec3 uHaze; uniform float uSnowLine, uAir, uDust; uniform sampler2D uRockTex, uCrag; varying vec3 vMW; varying vec3 vMN; varying float vLie; vec3 peakN;
+    sh.fragmentShader = `uniform vec3 uHaze; uniform float uSnowLine, uAir, uDust, uThick; uniform sampler2D uRockTex, uCrag; varying vec3 vMW; varying vec3 vMN; varying float vLie; vec3 peakN;
       // the broken rock seen from above and from the two sides, so it never smears down a cliff
       vec4 crag(vec3 p, vec3 w, out vec3 lean) {
         vec4 a = texture2D(uCrag, p.xz), b = texture2D(uCrag, vec2(p.z, p.y * 0.62) + 0.31), c = texture2D(uCrag, vec2(p.x, p.y * 0.62) + 0.67); vec2 la = a.xy * 2.0 - 1.0, lb = b.xy * 2.0 - 1.0, lc = c.xy * 2.0 - 1.0;
@@ -77,7 +77,7 @@ export function makeMountains(kit) {
       .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.62, snow);")
       .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\nnormal = normalize((viewMatrix * vec4(mix(peakN, normalize(peakN + mn), snow * 0.7), 0.0)).xyz);")
       .replace("#include <dithering_fragment>", `#include <dithering_fragment>
-        float dist = length(vMW.xz), air = 1.0 - exp(-uAir * (0.05 + 0.62 * smoothstep(620.0, 2300.0, dist)) * (1.15 - 0.45 * smoothstep(0.0, 520.0, vMW.y)));
+        float dist = length(vMW.xz), air = 1.0 - exp(-uAir * (0.05 + 0.62 * smoothstep(620.0, 2300.0, dist)) * (1.15 - 0.45 * smoothstep(0.0, 520.0, vMW.y)) - uThick * (0.95 + 0.35 * smoothstep(620.0, 2300.0, dist)));      // in fog the far ranges are always paler than the hills before them
         gl_FragColor.rgb = mix(gl_FragColor.rgb, uHaze, air);                                                                    // the air between: more of it far off and low down`);
   };
   const mesh = new THREE.Mesh(g, m); mesh.frustumCulled = false; mesh.renderOrder = 6;                                  // behind everything: only what still shows of them is worked out

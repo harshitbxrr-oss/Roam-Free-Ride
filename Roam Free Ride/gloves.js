@@ -32,8 +32,11 @@ const melt = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; retu
 
 let skin = null;
 /** The glove's surface: a net of points laid where the distance to the bones is nothing. */
-function gloveSkin() {
-  if (skin) return skin;
+function gloveSkin() { if (skin) return skin; const work = skinSteps(); while (!work.next().done); return skin; }
+/** The same worked out bit by bit while the drive goes on, so that it never stops for it. */
+export const glovesReady = () => !!skin;
+export function* skinSteps() {
+  if (skin) return;
   const B = bones(), group = (list, k, x, y, z) => list.reduce((d, b) => melt(d, away(x, y, z, b), k), 1);
   const padAt = (x, y, z) => B.pads.reduce((d, b) => Math.min(d, away(x, y, z, b)), 1);
   const field = (x, y, z) => {
@@ -46,11 +49,13 @@ function gloveSkin() {
   const D = new Float32Array(nx * ny * nz), id = (i, j, k) => i + nx * (j + ny * k);
   D.fill(1);
   for (let K = 0; K < nz; K += 4) for (let J = 0; J < ny; J += 4) for (let I = 0; I < nx; I += 4) {
+    if (!I) yield;
     const mid = field(lo[0] + (I + 1.5) * S, lo[1] + (J + 1.5) * S, lo[2] + (K + 1.5) * S), far = Math.abs(mid) > 0.0135;      // nowhere near the surface: the whole block is in or out
     for (let k = K; k < Math.min(nz, K + 4); k++) for (let j = J; j < Math.min(ny, J + 4); j++) for (let i = I; i < Math.min(nx, I + 4); i++) D[id(i, j, k)] = far ? mid : field(lo[0] + i * S, lo[1] + j * S, lo[2] + k * S);
   }
   const at = new Int32Array(D.length).fill(-1), P = [], N = [], C = [], U = [], I = [];
   for (let k = 0; k < nz - 1; k++) for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
+    if (!i) yield;
     let sx = 0, sy = 0, sz = 0, c = 0;
     const edge = (a, b, c1, d, e, f) => { const p = D[id(i + a, j + b, k + c1)], q = D[id(i + d, j + e, k + f)]; if (p < 0 === q < 0) return; const t = p / (p - q); sx += a + (d - a) * t; sy += b + (e - b) * t; sz += c1 + (f - c1) * t; c++; };
     for (let u = 0; u < 2; u++) for (let v = 0; v < 2; v++) { edge(0, u, v, 1, u, v); edge(u, 0, v, u, 1, v); edge(u, v, 0, u, v, 1); }
@@ -66,7 +71,7 @@ function gloveSkin() {
     if (inside !== D[id(i, j + 1, k)] < 0) quad(at[id(i - 1, j, k - 1)], at[id(i - 1, j, k)], at[id(i, j, k)], at[id(i, j, k - 1)], !inside);
     if (inside !== D[id(i, j, k + 1)] < 0) quad(at[id(i - 1, j - 1, k)], at[id(i, j - 1, k)], at[id(i, j, k)], at[id(i - 1, j, k)], !inside);
   }
-  return (skin = { P, N, C, U, I });
+  skin = { P, N, C, U, I };
 }
 function gloveShape(side, look) {
   const s = gloveSkin(), g = new THREE.BufferGeometry(), P = new Float32Array(s.P), N = new Float32Array(s.N), I = s.I.slice();

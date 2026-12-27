@@ -108,6 +108,7 @@ THREE.ShaderChunk.opaque_fragment += "\n\tgl_FragColor.rgb = clamp( gl_FragColor
   swap("shadowmap_pars_fragment", "unpackRGBAToDepth( texture2D( depths, uv ) )", "unpackRGBAToDepth( textureLod( depths, uv, 0.0 ) )");       // (reading a plain level lets the graphics chip really skip the readings below)
   // Soft shadows as the sun throws them: crisp where a thing touches the ground, wider and softer the farther off it is. First it is looked how far away
   // what stands in the light is; then the edge is as broad as that asks for. Fully lit and fully shaded places are told from the first look alone.
+  swap("shadowmap_pars_fragment", "return mix( 1.0, shadow, shadowIntensity );", "vec2 rim_ = min( shadowCoord.xy, 1.0 - shadowCoord.xy ); return mix( 1.0, shadow, shadowIntensity * smoothstep( 0.0, 0.12, min( rim_.x, rim_.y ) ) );");      // towards the end of the square that is drawn they fade in, instead of springing up all at once
   const soft = C.shadowmap_pars_fragment, from = soft.indexOf("shadow = (", soft.indexOf("SHADOWMAP_TYPE_PCF_SOFT")), to = soft.indexOf("#elif", from);
   if (from > 0 && to > from) C.shadowmap_pars_fragment = soft.slice(0, from) + `float z = shadowCoord.z, met = 0.0, deep = 0.0, spin = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) ) * 6.2831853; vec2 at = shadowCoord.xy;
       for ( int i = 0; i < 9; i ++ ) { float r = sqrt( ( float( i ) + 0.35 ) / 9.0 ) * 6.5, t = float( i ) * 2.3999632 + spin, d = unpackRGBAToDepth( textureLod( shadowMap, at + vec2( cos( t ), sin( t ) ) * r * texelSize, 0.0 ) ); if ( d < z ) { met += 1.0; deep += d; } }
@@ -2013,6 +2014,8 @@ function initLens() {
   setLens(settings.effects !== false);
 }
 let air = null, glowFlies = null, cabin = null;
+/** The light in the car stays in the car: it is put there anew for every picture, or it would hang on the road behind. */
+function lightInCar() { const u = car?.userData; if (cabin?.intensity > 0.002 && u?.body) { cabin.position.copy(u.eye || cabinAt.set(-0.36, u.height * 0.83, u.length * 0.06)); cabin.position.x = 0; cabin.position.y += 0.1; cabin.position.z -= 0.12; u.body.updateWorldMatrix(true, false); u.body.localToWorld(cabin.position); } }
 /** The air for this picture: which parts of it the graphics setting allows, and how thick the haze is here and now. */
 function updateAir(dt) {
   const q = settings.quality, rich = q === "ultra" || q === "high" && !LOW_MEM || inspect.on, night = lamps.head && TIMES[hourNow()]?.lights, sea = Math.max(P(state.z, "seaR"), P(state.z, "seaL"), way?.valley ? 0.7 : 0), mild = 1 - Math.max(P(state.z, "snow"), P(state.z, "sandy"));
@@ -2036,7 +2039,7 @@ function updateAir(dt) {
   if (cabin && car) {                                       // the light in the car: in the dark when you sit in it or a door is open
     const u = car.userData, open = (u.openings || []).some((p) => p.kind === "door" && p.a > 0.05), dark = TIMES[hourNow()]?.lights || tunnelAt(state.z, 0), want = settings.cabin === "off" || state.wrecked ? 0 : settings.cabin === "on" || dark ? (open ? 1.2 : 1) : 0.12;      // (by day only as much as the bright road throws up into the car)
     cabin.intensity += (want * (state.cam === "cockpit" ? 3.2 : 4) - cabin.intensity) * Math.min(1, dt * 4 + 0.02);
-    if (cabin.intensity > 0.002 && u.body) { cabin.position.copy(u.eye || cabinAt.set(-0.36, u.height * 0.83, u.length * 0.06)); cabin.position.x = 0; cabin.position.y += 0.1; cabin.position.z -= 0.12; u.body.localToWorld(cabin.position); }
+    lightInCar();
   }
 }
 const cabinAt = new THREE.Vector3();
@@ -2135,7 +2138,7 @@ function initWorldMaterials() {
         float hollow = 0.0; if (uWater > 0.01) hollow = tg(uMarks, rp, rx, ry, 1.0 / 34.0, 0.0).r * 0.62 + tg(uMarks, rp.yx, rx.yx, ry.yx, 1.0 / 13.0, 0.4).r * 0.38 + tracks * 0.035 + edge * 0.05;
         float cracks = texture2D(uMarks, own_ / 11.0).g * smoothstep(0.42, 0.62, texture2D(uMarks, rp / 71.0 + 0.2).b);
         float stain = texture2D(uMarks, rp / 17.0).b;
-        float level = mix(0.9, 0.44, uWater);
+        float level = mix(0.9, 0.54, uWater);
         float puddle = smoothstep(level, level + 0.035, hollow) * step(0.01, uWater), damp = smoothstep(level - 0.2, level, hollow) * step(0.01, uWater);
         diffuseColor.rgb *= (0.84 + 0.32 * stain) * (1.0 - 0.6 * cracks * (1.0 - puddle)) * (1.0 - 0.3 * damp) * (1.0 - 0.45 * puddle);
         // snow: first in the hollows and along the edges, then everywhere; wheels press it to grey slush in their tracks
@@ -2186,16 +2189,16 @@ function initWorldMaterials() {
         }`)
       .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>
         roughnessFactor = max(roughnessFactor * (1.0 - 0.1 * tracks - 0.05 * patchOn), 0.62);
-        roughnessFactor = mix(roughnessFactor * (1.0 - 0.28 * damp), 0.16, puddle); roughnessFactor = mix(roughnessFactor, 0.9 - 0.35 * tracks * tracks * 0.6, snowy); roughnessFactor = mix(roughnessFactor, 0.96, sandy); roughnessFactor = mix(roughnessFactor, mix(mix(0.93, 0.34, soaked), 0.12, film), rocky);`)
+        roughnessFactor = mix(roughnessFactor * (1.0 - 0.28 * damp), 0.24, puddle); roughnessFactor = mix(roughnessFactor, 0.9 - 0.35 * tracks * tracks * 0.6, snowy); roughnessFactor = mix(roughnessFactor, 0.96, sandy); roughnessFactor = mix(roughnessFactor, mix(mix(0.93, 0.34, soaked), 0.12, film), rocky);`)
       .replace("#include <normal_fragment_maps>", "#define vNormalMapUv pUv_\n#include <normal_fragment_maps>\n        if (relief != 0.0) { float near_ = 1.0 - smoothstep(25.0, 90.0, length(vViewPosition)); normal = normalize(mix(normal, nonPerturbedNormal, max(sandy, rocky))); vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition), r1 = cross(py, normal), r2 = cross(normal, px); float dt_ = dot(px, r1) * faceDirection; vec2 dh = clamp(vec2(dFdx(relief), dFdy(relief)), -0.08, 0.08) * near_ * 1.6; vec3 pn = abs(dt_) * normal - sign(dt_) * (dh.x * r1 + dh.y * r2); if (dot(pn, pn) > 1e-12) normal = normalize(pn); }\n        vec3 bumpy = normal; normal = normalize(mix(normal, nonPerturbedNormal, puddle * 0.97));")
-      .replace("#include <aomap_fragment>", "#include <aomap_fragment>\n        { float still_ = max(puddle, film); reflectedLight.indirectSpecular *= mix(0.4, 1.0, still_); reflectedLight.directSpecular *= mix(0.55, 1.0, still_); }      // tarmac is dull: only standing water shines")
+      .replace("#include <aomap_fragment>", "#include <aomap_fragment>\n        { float still_ = max(puddle, film); reflectedLight.indirectSpecular *= mix(0.32, 1.0, still_); reflectedLight.directSpecular *= mix(0.22, 1.0, still_); }      // tarmac is dull: only standing water shines")
       .replace("#include <opaque_fragment>", `{
           vec4 mp = uReflM * vec4(vRoad, 1.0); vec2 muv = mp.xy / max(mp.w, 0.001) + (bumpy - nonPerturbedNormal).xy * vec2(0.012, 0.03) * (0.15 + damp) * (1.0 - 0.88 * puddle);
           if (uRain > 0.01 && puddle > 0.01 && length(vViewPosition) < 34.0) muv += (rings(vRoad.xz * 3.1, 1.0) + rings(vRoad.xz * 4.7 + 0.37, 5.0) + 0.7 * rings(vRoad.zx * 7.3 + 0.7, 9.0)) * vec2(0.016, 0.04) * uRain * puddle * (1.0 - smoothstep(14.0, 34.0, length(vViewPosition)));
           float facing = 1.0 - clamp(dot(normalize(vViewPosition), nonPerturbedNormal), 0.0, 1.0), away = length(vViewPosition);
           float show = 0.1 + 0.9 * pow(facing, 2.4);
-          float amount = uReflOn * step(0.0, mp.w) * show * (puddle * 0.6 + (damp - damp * puddle) * 0.1) * (1.0 - 0.75 * smoothstep(45.0, 150.0, away));
-          if (amount > 0.0) { vec3 mirrored = textureLod(uRefl, clamp(muv, 0.002, 0.998), mix(3.2, 1.3 * uRain, puddle)).rgb;
+          float amount = uReflOn * step(0.0, mp.w) * show * (puddle * 0.36 + (damp - damp * puddle) * 0.05) * (1.0 - 0.75 * smoothstep(45.0, 150.0, away));
+          if (amount > 0.0) { vec3 mirrored = textureLod(uRefl, clamp(muv, 0.002, 0.998), mix(3.4, 0.8 + 1.4 * uRain, puddle)).rgb;
           outgoingLight = mix(outgoingLight, clamp(mirrored, 0.0, 30.0), clamp(amount, 0.0, 1.0)); }
           outgoingLight = min(outgoingLight, vec3(24.0));          // the sun's glint in still water would be brighter than the picture can hold
         }
@@ -6622,10 +6625,15 @@ addEventListener("pointermove", (e) => {
 });
 addEventListener("wheel", (e) => { if (state.photo) { if (e.target.closest?.(".ph-panel")) return; const S = photo.set, k = e.deltaY > 0 ? 1.08 : 1 / 1.08; if (PHOTO_VIEWS[S.view].dist) S.dist = Math.max(0.4, Math.min(120, S.dist * k)); else S.mm = Math.max(10, Math.min(300, S.mm / k)); photo.rev++; photo.panel?.follow(); return; } if (state.running) look.dist = Math.max(4, Math.min(30, look.dist * (e.deltaY > 0 ? 1.1 : 0.9))); }, { passive: true });
 
+const snapA = new THREE.Vector3(), snapB = new THREE.Vector3();
 /** Everything round the drive that has to stand right before a picture is begun: the light, the mist, the water, the far hills. */
 function setScene(t, dt) {
   sun.target.position.copy(car.position);                           // keep the shadow square round the car
   if (sun.shadow.camera.right < 45) { const ahead = ["hood", "cockpit", "bumper", "chase", "far"].includes(state.cam) && !state.photo ? 14 : 0; sun.target.position.x -= Math.sin(state.yaw) * ahead; sun.target.position.z -= Math.cos(state.yaw) * ahead; }      // the smaller one reaches further forward than back
+  {      // the square moves on by whole dots of its own picture: the edges of the shadows then stand still on the ground instead of trembling
+    const c = sun.shadow.camera, dot = (c.right - c.left) / sun.shadow.mapSize.x, a = snapA.set(SUN_DIR.z, 0, -SUN_DIR.x).normalize(), b = snapB.crossVectors(SUN_DIR, a).normalize(), p = sun.target.position, x = p.dot(a), y = p.dot(b);
+    p.addScaledVector(a, Math.round(x / dot) * dot - x).addScaledVector(b, Math.round(y / dot) * dot - y);
+  }
   sun.position.copy(sun.target.position).addScaledVector(SUN_DIR, 200);
   if (lakes.length || waterU.uHills.value) { const p = lakes.length ? lakeNear(lakes, state.z, 1000) : null, to = p && (p.own || !way) ? 1 - Math.min(1, Math.max(0, (Math.abs(state.z - p.c) - 750) / 250)) : 0; waterU.uHills.value += (to - waterU.uHills.value) * Math.min(1, dt * 2); }
   if (mats.water) mats.water.normalMap.offset.set(t * 0.00002, t * 0.000035);   // drifting ripples
@@ -6683,7 +6691,7 @@ const smoothNow = () => perf.between && !swing.hard && settings.between !== fals
 /** One full picture, a part of it for each turn of the screen. */
 function* fullPicture(t, dt, pose, cars) {
   { const c = Math.floor(-state.z / CHUNK), here = chunks.has(c) && chunks.has(c + 1); updateChunks(99, here); }
-  updateLods(); updateTrafficDetail(); setScene(t, dt);
+  updateLods(); updateTrafficDetail(); setScene(t, dt); lightInCar();
   const turn = [0, 3, 1, 0, 3, 2][frame.n = ((frame.n || 0) + 1) % 6];
   camera.updateMatrixWorld(); scene.updateMatrixWorld(); wetRoad.u.uPom.value = settings.quality === "high" || settings.quality === "ultra" ? 1 : 0;
   ripplesNow(dt);

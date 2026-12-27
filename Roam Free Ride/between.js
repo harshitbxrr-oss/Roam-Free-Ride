@@ -57,7 +57,8 @@ export class Between {
           vec2 d = textureLod(tDeep, g, 0.0).xy; if (d.y > 0.01 || abs(d.x * -c.z - 1.0) > 0.03) continue;
           float s = shadeIn(tShade, (uW * uOld * vec4(c, 1.0)).xyz); vec4 col = vec4(textureLod(tPic, g, 0.0).rgb, 1.0); if (s > 0.97) dark += col; else if (s < 0.03) lit += col;
         }
-        gl_FragColor = dark.a > 11.5 && lit.a > 11.5 ? vec4(clamp((dark.rgb / dark.a) / max(lit.rgb / lit.a, vec3(0.004)), 0.2, 1.0), 0.25) : vec4(0.0);
+        vec3 t_ = clamp((dark.rgb / max(dark.a, 1.0)) / max(lit.rgb / max(lit.a, 1.0), vec3(0.004)), 0.2, 1.0);
+        gl_FragColor = dark.a > 11.5 && lit.a > 11.5 && t_.b > t_.r * 1.08 && t_.r < 0.8 ? vec4(t_, 0.25) : vec4(0.0);      // (shade out of doors is bluer than the sun: anything else, as by lamplight in a tunnel, is not it)
       }` });
     this.lay = new THREE.ShaderMaterial({ ...plain, uniforms: { ...own, tTone: { value: this.tone.texture }, tUnder: { value: this.under.texture }, uRect: this.edges, uB: three(M4), uO: three(M4), uFloor: three(() => new THREE.Vector4()), uBack: three(V3), uFrom: { value: M4() }, uOld: { value: M4() }, uLensNow: { value: new THREE.Vector4() }, tPic: { value: this.picture.texture }, tDeep: { value: this.deep.texture }, uTo: { value: mats(MOST + 1) }, uLens: { value: new THREE.Vector4() }, uRes: { value: new THREE.Vector2() }, uSame: { value: 0 } }, fragmentShader: `
       uniform sampler2D tPic, tUnder; uniform vec4 uRect; uniform highp sampler2D tDeep; uniform mat4 uTo[${MOST + 1}]; uniform vec4 uLens, uLensNow, uFloor[${NEAR}]; uniform vec2 uRes; uniform float uSame, uLit; uniform highp sampler2D tShade, tCars; uniform mat4 uA[${NEAR}], uB[${NEAR}], uM[${NEAR}], uFrom, uW, uOld; uniform vec3 uH[${NEAR}], uS[${NEAR}]; uniform mat4 uO[${NEAR}]; uniform vec3 uBack[${NEAR}]; uniform int uCars; uniform sampler2D tTone; varying vec2 vUv; ${SHADE}

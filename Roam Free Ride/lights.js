@@ -221,6 +221,7 @@ function glowKit() {
   const throwT = soft(128, 256, (g) => { const im = g.createImageData(128, 256); for (let y = 0; y < 256; y++) for (let x = 0; x < 128; x++) { const d = 1 - y / 255, w = 0.05 + Math.sqrt(d) * 0.42, s = Math.exp(-(((x / 127 - 0.5) / w) ** 2) * 2.2) * Math.min(1, d * 9) ** 1.5 * Math.pow(1 - d, 1.3) * Math.min(1, Math.min(x, 127 - x) / 14), v = 255 * Math.pow(s, 1 / 2.2), i = (y * 128 + x) * 4; im.data[i] = im.data[i + 1] = im.data[i + 2] = v; im.data[i + 3] = 255; } g.putImageData(im, 0, 0); });
   const flat = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   kit = { flat, up: new THREE.PlaneGeometry(1, 1), street: added(round, new THREE.Color(1, 0.66, 0.34)), beam: added(throwT, new THREE.Color(1, 0.94, 0.84)), rear: added(round, new THREE.Color(2.2, 0.09, 0.045)) };
+  kit.street.userData.floor = true;      // it lies on the road itself (see floors in between.js)
   return kit;
 }
 /** Street lamps: a warm pool under each. spots: [x, y, z] on the ground. */

@@ -184,7 +184,7 @@ export class Between {
     for (const o of list) { const s = o.userData.thinOwn ||= Object.assign(new THREE.InstancedMesh(o.geometry, this.thinMat(o.userData.thin === true ? null : o.userData.thin), o.count), { frustumCulled: false, instanceMatrix: o.instanceMatrix }); s.count = o.count; s.matrixWorld.copy(o.matrixWorld); kids.push(s); }
     return kids.length;
   }
-  from(P) { const u = this.thinU; u.uEye.value.compose(P.pos, P.turn, one).invert(); u.uThen.value.multiplyMatrices(P.proj, u.uEye.value); }
+  from(P) { const u = this.thinU; u.uEye.value.compose(P.pos, P.turn, one).invert(); u.uThen.value.multiplyMatrices(P.seen || P.proj, u.uEye.value); }
   over(renderer, scene, to) { const auto = renderer.autoClear, sh = renderer.shadowMap.autoUpdate; renderer.autoClear = renderer.shadowMap.autoUpdate = false; renderer.setRenderTarget(to); renderer.render(scene, this.thinCam); renderer.autoClear = auto; renderer.shadowMap.autoUpdate = sh; }
   setThin(renderer, now, P) {      // now: from the world to the screen as it is to be shown
     if (!this.gather(this.thinScene.children)) return; this.thinU.uNow.value.copy(now); this.from(P); this.over(renderer, this.thinScene, null);
@@ -192,7 +192,7 @@ export class Between {
   /** Where the camera and the cars stand at this moment. */
   note(t, camera, cars) {
     const p = this.poses.length > 40 ? this.poses.shift() : { pos: new THREE.Vector3(), turn: new THREE.Quaternion(), proj: new THREE.Matrix4(), cars: new Map() };
-    p.t = t; p.pos.copy(camera.position); p.turn.copy(camera.quaternion); p.proj.copy(camera.projectionMatrix); p.cars.clear();
+    p.t = t; p.seen = null; p.most = 0; p.pos.copy(camera.position); p.turn.copy(camera.quaternion); p.proj.copy(camera.projectionMatrix); p.cars.clear();
     for (const c of cars) p.cars.set(c.mesh, { pos: c.mesh.position.clone(), turn: c.mesh.quaternion.clone() });
     this.poses.push(p); return p;
   }
@@ -240,9 +240,9 @@ export class Between {
   }
   show(renderer, now) {
     const u = this.lay.uniforms, was = renderer.getRenderTarget(), P = this.pose; let t = Math.max(P.t, Math.min(P.t + 260, Math.max(this.last, now - this.lag * 0.94)));
-    for (const p of this.poses) if (p.t > P.t && p.t <= t && p.turn.angleTo(P.turn) > MOST_TURN) { t = p.t; break; }      // in a hard turn too much comes into view that the last full picture never saw: it is only turned so far, and the next one takes over
+    for (const p of this.poses) if (p.t > P.t && p.t <= t && p.turn.angleTo(P.turn) > (P.most || MOST_TURN)) { t = p.t; break; }      // in a hard turn too much comes into view that the last full picture never saw: it is only turned so far, and the next one takes over
     this.last = t;      // (after a hold-up it rather waits than guesses too far)
-    const same = Math.abs(t - P.t) < 0.5, o = this.when(t), E = P.proj.elements; u.uSame.value = same ? 1 : 0; u.uLens.value.set(E[0], E[5], E[8], E[9]);
+    const same = Math.abs(t - P.t) < 0.5 && !P.seen, o = this.when(t), E = (P.seen || P.proj).elements; u.uSame.value = same ? 1 : 0; u.uLens.value.set(E[0], E[5], E[8], E[9]);
     u.uOld.value.compose(P.pos, P.turn, one);
     let world = null; {
       const view = mA.copy(o.cam).invert().premultiply(o.proj).clone(), old = new THREE.Matrix4().compose(P.pos, P.turn, one); world = view; u.uTo.value[0].copy(view).multiply(old);

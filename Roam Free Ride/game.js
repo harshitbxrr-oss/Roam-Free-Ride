@@ -4802,40 +4802,38 @@ function adaptResolution() {
     if (fps < (perf.stride > 1 ? 34 : 42)) { perf.good = 0;      // (forty pictures a second with many full ones among them look calmer than fifty with few)
       if (perf.stride > 1) { if (perf.slow >= 2) { perf.stride--; perf.most = perf.stride; perf.slow = 0; perf.again = performance.now() + 12000; } else perf.slow = Math.min(perf.slow, 1); } }
     else { perf.slow = 0; if (fps >= (perf.stride > 1 ? 52 : 43) && ++perf.good >= 2 && perf.stride < perf.most) { perf.stride++; perf.good = 0; } }
-    if (whole < 14 && perf.stride >= perf.most && PACES.indexOf(perf.scale) < 4) { if (++perf.few >= 3) { perf.few = 0; perf.slow = 2; } } else perf.few = 0;
+    
   }
   const n = PACES.indexOf(perf.scale), now = performance.now(); if (perf.slow >= 2 && fps < 45 && n === PACES.length - 1 && !perf.between) { perf.between = true; applyQuality(); }
   if (perf.slow >= 2 && n < PACES.length - 1) { if (now < (perf.raised || 0) + 30000) perf.top = n + 1; perf.scale = PACES[n + 1]; perf.slow = 0; perf.most = 3; applyQuality(); }      // a step up that didn't hold isn't tried again
   else if (perf.fast >= 10 && n > (perf.top || 0)) { perf.raised = now; perf.scale = PACES[n - 1]; perf.fast = 0; applyQuality(); }
 }
-const PACES = [1, 0.9, 0.8, 0.68, 0.58, 0.5];           // how much of the picture's width a device that can't keep up draws itself; the rest is worked out along the edges
-const SHEETS = [1, 1, 1, 0.8, 0.66, 0.5];              // and how finely the finished picture is laid on the screen: that work is done for every turn of the screen, so on a weak chip it counts most (the menus and dials always keep every dot)
+const PACES = [1, 0.9, 0.8];           // how much of the picture's width a device that can't keep up draws itself; the rest is worked out along the edges
 const paceNow = () => (settings.autoRes && !inspect.on && !state.photo ? Math.max(0, PACES.indexOf(perf.scale)) : 0);
 /** Before the drive opens, one picture is timed, so a modest device starts at a pace that suits it instead of finding out on the road. */
 function findPace() {
   if (!settings.autoRes || perf.scale < 1 || inspect.on) return;
   const gl = renderer.getContext(), dot = new Uint8Array(4), done = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, dot);
   done(); let t = performance.now(); composer.render(); done(); t = performance.now() - t;
-  if (t > 16) { perf.scale = PACES.slice(0, 3).find((k) => t * (0.3 + 0.7 * k * k) <= 16) || PACES.slice(2, 5).find((k) => t * (0.15 + 0.85 * k * k) <= 34) || PACES[4]; applyQuality(); }      // (a device that works with in-between pictures is to draw some thirty full ones a second)
+  if (t > 16) { perf.scale = PACES.find((k) => t * (0.3 + 0.7 * k * k) <= 16) || PACES.at(-1); applyQuality(); }
   if (t > 40) { perf.between = true; applyQuality(); }
 }
 function applyQuality() {
   // Resolution: how many pixels are drawn for each pixel of the window. The screen scales the picture to fit.
   // The screen itself always gets every one of its dots; only the world may be drawn with fewer and is then sharpened up to them.
   const full = Math.min(devicePixelRatio, 2), dots = viewW() * viewH() * full * full;
-  const n = paceNow(), sheet = SHEETS[n] < 1 ? Math.min(1, Math.max(SHEETS[n], Math.sqrt([0, 0, 0, 900000, 680000, 500000][n] / dots))) : 1;
-  const least = Math.min(1, Math.max(n > 2 ? 0.3 : 0.64, Math.sqrt([750000, 750000, 750000, 640000, 560000, 500000][n] / dots)));                  // a small window or phone is never drawn with so few dots that it blurs
+  const n = paceNow();
+  const least = Math.min(1, Math.max(0.64, Math.sqrt(750000 / dots)));                  // a small window or phone is never drawn with so few dots that it blurs
   let k = { ultra: 1, high: Math.min(1, 1.5 / full), medium: 0.8, low: 0.72, verylow: 0.64 }[inspect.on ? "ultra" : settings.quality] ?? 1;
   k = Math.max(least, k * PACES[n]); if (k > 0.97) k = 1; if (inspect.on) k = Math.max(1, Math.min(1.6, Math.sqrt((LOW_MEM ? 2.1e6 : 3.3e6) / dots)));      // the Garage: finer than the screen, so that thin lines never break up
-  k = Math.min(k, sheet); if (k > sheet * 0.97) k = Math.max(k, sheet);
-  if (renderer.getPixelRatio() !== full * sheet) renderer.setPixelRatio(full * sheet);
+  if (renderer.getPixelRatio() !== full) renderer.setPixelRatio(full);
   renderer.setSize(viewW(), viewH());
   composer.smooth(!inspect.on && (LOW_MEM || ["medium", "low", "verylow"].includes(settings.quality) || perf.between && settings.between !== false) ? 0 : 4);      // smooth edges always: drawn four times over in High and Ultra, worked out from the finished picture where speed is wanted (Smooth motion needs that, too)
   if (sun?.shadow && !FULL_DETAIL && !LOW_MEM) {                       // a modest device: a smaller shadow square, just as fine
     const slow = perf.scale < 0.9 && !inspect.on, half = slow ? 36 : 45, c = sun.shadow.camera;
     if (c.right !== half) { Object.assign(c, { left: -half, right: half, top: half, bottom: -half }); c.updateProjectionMatrix(); sun.shadow.mapSize.setScalar(slow ? 1640 : 2048); sun.shadow.map?.dispose(); sun.shadow.map = null; }
   }
-  composer.scale = k > 1 ? k : k / sheet; composer._pixelRatio = full * k;
+  composer.scale = k; composer._pixelRatio = full * k;
   composer.setSize(viewW(), viewH());
   lensPass.uniforms.uPx.value.set(1 / composer.world.width, 1 / composer.world.height);
   lensPass.uniforms.uSharp.value = !composer.world.samples ? 0.08 : 0.07; lensPass.uniforms.uGrain.value = k < 1 ? 0 : 0.03;
@@ -6733,11 +6731,20 @@ const eyeOf = () => ({ p: new THREE.Vector3(), q: new THREE.Quaternion(), fov: 0
 function holdEye(e) { e.p.copy(camera.position); e.q.copy(camera.quaternion); e.fov = camera.fov; e.near = camera.near; e.a.copy(camera.projectionMatrix); e.b.copy(camera.projectionMatrixInverse); e.c.copy(camera.matrixWorld); e.d.copy(camera.matrixWorldInverse); }
 function takeEye(e) { camera.position.copy(e.p); camera.quaternion.copy(e.q); camera.fov = e.fov; camera.near = e.near; camera.projectionMatrix.copy(e.a); camera.projectionMatrixInverse.copy(e.b); camera.matrixWorld.copy(e.c); camera.matrixWorldInverse.copy(e.d); }
 /** Is the view being swung round, or the car sliding about? Too much then comes into sight that the last full picture never saw: only pictures drawn in full are shown until it is steady again. */
-const swing = { q: new THREE.Quaternion(), rate: 0, hard: false, since: 0 };
+const snapQ = new THREE.Quaternion();
+/** In a turn the full picture is drawn wider on the side that is about to come into view, so that the in-between ones find everything there while the camera swings on. */
+function lookAheadIn(pose, t) {
+  const gap = swing.gap = Math.min(300, (swing.gap || 90) * 0.7 + 0.3 * Math.min(400, t - (swing.last || t))), rate = Math.abs(swing.turn); swing.last = t; if (rate < 0.12) return;
+  const far = Math.min(0.42, rate * gap * 0.0017 + 0.02), m = camera.projectionMatrix, e = m.elements, T = 1 / e[0], mid = e[8] * T, more = Math.min(T * 0.6, Math.tan(Math.min(1.3, Math.atan(T) + far)) - T), spare = more * 0.12;
+  const L = T - mid + (swing.turn > 0 ? more : spare), R = T + mid + (swing.turn > 0 ? spare : more); e[0] = 2 / (L + R); e[8] = (R - L) / (R + L);
+  camera.projectionMatrixInverse.copy(m).invert(); pose.seen = m.clone(); pose.most = far;
+}
+const swing = { q: new THREE.Quaternion(), rate: 0, turn: 0, hard: false, since: 0 };
 function watchSwing(t, real) {
-  if (swing.view !== glide.mode) { swing.view = glide.mode; swing.q.copy(camera.quaternion); swing.rate = 0; swing.hard = false; }      // another camera is a cut, not a hard turn: whole pictures one upon the other would then hold the chip up for most of a second
+  if (swing.view !== glide.mode) { swing.view = glide.mode; swing.q.copy(camera.quaternion); swing.rate = swing.turn = 0; swing.hard = false; }      // another camera is a cut, not a hard turn: whole pictures one upon the other would then hold the chip up for most of a second
+  if (real > 0) { const w = snapQ.copy(swing.q).invert().multiply(camera.quaternion); swing.turn += (2 * w.y * Math.sign(w.w || 1) / real - swing.turn) * Math.min(1, real * 14); }      // to the left: more than 0
   if (real > 0) swing.rate += (camera.quaternion.angleTo(swing.q) / real - swing.rate) * Math.min(1, real * 14); swing.q.copy(camera.quaternion);
-  if (swing.rate > 0.65 || state.whirl || state.wrecked && Math.abs(state.speed) > 0.3 || Math.abs(state.slide) > 0.2) { swing.hard = true; swing.since = t; } else if (swing.hard && swing.rate < 0.4 && t - swing.since > 250) swing.hard = false;
+  if (swing.rate > 2.6 || state.whirl || state.wrecked && Math.abs(state.speed) > 0.3 || Math.abs(state.slide) > 0.5) { swing.hard = true; swing.since = t; } else if (swing.hard && swing.rate < 1.6 && t - swing.since > 250) swing.hard = false;
 }
 const smoothNow = () => perf.between && !swing.hard && settings.between !== false && state.running && !state.paused && !state.photo && !inspect.on && !photo.pass?.enabled && !composer.world.samples;
 /** One full picture, a part of it for each turn of the screen. */
@@ -6745,7 +6752,7 @@ function* fullPicture(t, dt, pose, cars) {
   { const c = Math.floor(-state.z / CHUNK), here = chunks.has(c) && chunks.has(c + 1); updateChunks(99, here); }
   updateLods(); updateTrafficDetail(); setScene(t, dt); lightInCar();
   const turn = [0, 3, 1, 0, 3, 2][frame.n = ((frame.n || 0) + 1) % 6];
-  camera.updateMatrixWorld(); scene.updateMatrixWorld(); wetRoad.u.uPom.value = paceNow() < 3 && (settings.quality === "high" || settings.quality === "ultra") ? 1 : 0;
+  camera.updateMatrixWorld(); scene.updateMatrixWorld(); wetRoad.u.uPom.value = (settings.quality === "high" || settings.quality === "ultra") ? 1 : 0;
   ripplesNow(dt);
   if (turn < 1) { updateWetRoad(); yield; }
   updateCrowd(); wetRoad.u.uReflOn.value = wetRoad.show; { const W = composer.world, S = renderer.getDrawingBufferSize(tmpSize); between.setSize(S.x, S.y, W.width, W.height); between.has = false; goes.sun = sun; goes.dark = () => cars.slice(0, 3).map((c) => (c.mesh.userData.blob ??= (() => { let b = null; c.mesh.traverse((o) => { if (o.material === carMats.shadow) b = o; }); return b; })())).filter((o) => o?.visible); goes.last = new Set(cars.slice(0, 3).map((c) => c.mesh)); goes.between = () => between.putBy(renderer, W, camera, pose, cars); } goes.begin(composer.world, camera); between.shade(sun, goes.maps, pose, cars); wetRoad.u.uReflOn.value = 0; yield;
@@ -6768,7 +6775,7 @@ function smoothFrame(t, real) {
   let parts = perf.stride, whole = false;
   do {
     if (plan && plan.car !== chosen) plan = null;
-    if (!plan) { takeEye(liveEye); plan = { car: chosen, steps: fullPicture(t, Math.min(0.15, (t - (smoothFrame.t || t)) / 1000), pose, cars) }; smoothFrame.t = t; camera.updateMatrixWorld(); holdEye(heldEye); } else takeEye(heldEye);
+    if (!plan) { takeEye(liveEye); lookAheadIn(pose, t); plan = { car: chosen, steps: fullPicture(t, Math.min(0.15, (t - (smoothFrame.t || t)) / 1000), pose, cars) }; smoothFrame.t = t; camera.updateMatrixWorld(); holdEye(heldEye); } else takeEye(heldEye);
     if (plan.steps.next().done) { plan = null; whole = true; }
   } while (!between.ready || --parts > 0 && !whole);
   takeEye(liveEye); between.show(renderer, t); renderMirror(3);
@@ -6822,7 +6829,7 @@ function frame(t) {
   setScene(t, dt); setLife(t, dt); shakeView(dt);
   // Each of the extra views (the wet road's mirror image, the mirrors, what the paint reflects) draws the world again: a modest device does one at a time, with a picture free of them between
   const turn = perf.between && swing.hard && !inspect.on && !state.photo && !state.paused ? 3 : perf.scale < 1 && !inspect.on ? [0, 3, 1, 0, 3, 2][frame.n = ((frame.n || 0) + 1) % 6] : -1;
-  wetRoad.u.uPom.value = paceNow() < 3 && (settings.quality === "high" || settings.quality === "ultra") ? 1 : 0;
+  wetRoad.u.uPom.value = (settings.quality === "high" || settings.quality === "ultra") ? 1 : 0;
   ripplesNow(dt);
   if (turn < 1) updateWetRoad(); else if (turn > 0) camera.updateMatrixWorld();
   if (turn < 0 || turn === 1) updateCarMirrors();

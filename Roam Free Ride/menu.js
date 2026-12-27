@@ -23,6 +23,7 @@ const ICON_PATHS = {
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
   mic: '<path d="M12 3.5a2.800 2.800 0 0 1 2.800 2.800v5a2.800 2.800 0 0 1-5.600 0v-5A2.800 2.800 0 0 1 12 3.500z"/><path d="M6.500 11a5.500 5.500 0 0 0 11 0M12 16.500v4M9 20.500h6"/>',
   voices: '<path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500z"/><path d="M15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/>',
+  water: '<path d="M3 8c2-1.600 4-1.600 6 0s4 1.600 6 0 4-1.600 6 0M3 13c2-1.600 4-1.600 6 0s4 1.600 6 0 4-1.600 6 0M3 18c2-1.600 4-1.600 6 0s4 1.600 6 0 4-1.600 6 0"/>',
   note: '<path d="M9 17.500V5.500l10-2v12"/><circle cx="6.500" cy="17.500" r="2.500"/><circle cx="16.500" cy="15.500" r="2.500"/>',
   add: '<path d="M12 5v14M5 12h14"/>',
   pause: '<path d="M8 5v14M16 5v14"/>',
@@ -144,6 +145,7 @@ export function createMenu(api) {
         { act: "go", arg: "garage", icon: "car", label: "Change car" },
         { act: "go", arg: "friends", icon: "people", label: "Private drive", help: "Share a link and drive the same road together." },
         api.lastDrive() && { act: "lastDrive", icon: "pin", label: "Saved drive", value: api.lastDrive().text, help: "Goes on from where you last stopped." },
+        { act: "go", arg: "views", icon: "water", label: "Lake view", help: "Straight to a lake with its wooden platform." },
         { act: "go", arg: "route", icon: "route", label: "Route map" },
         { act: "go", arg: "race", icon: "flag", label: "Road race" },
         { act: "go", arg: "trial", icon: "watch", label: "Time trial" },
@@ -167,6 +169,7 @@ export function createMenu(api) {
         settings.mode === "journey" && { act: "atlas", icon: "book", label: "The Atlas" },
         { act: "go", arg: "friends", icon: "people", label: "Private drive", value: api.events.party.net.status === "on" ? `${api.events.friends.size + 1} on the road` : "" },
         api.savedPlace() && { act: "gotoSaved", icon: "pin", label: "Saved drive", value: api.savedPlace().text },
+        { act: "go", arg: "views", icon: "water", label: "Lake view", help: "Straight to a lake with its wooden platform." },
         { act: "go", arg: "route", icon: "route", label: "Route map" },
         { act: "go", arg: "race", icon: "flag", label: "Road race" },
         { act: "go", arg: "trial", icon: "watch", label: "Time trial" },
@@ -221,6 +224,10 @@ export function createMenu(api) {
       const M = api.maps();
       return { title: "Journey through India", slant: true, keys: [["↑ ↓", "Move"], ["Enter", "Start there"], ["Esc", "Back"]],
         html: `<p class="g-kind">Twelve places / ${M.length}</p>` + M.india.map((p, k) => goRow({ act: "land", arg: p.i, num: String(k + 1).padStart(2, "0"), label: p.name, value: M.here === p.i ? "Here" : "", help: p.tag.toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase()) })).join(""), help: "Choose where to begin. The road runs on into the next place." };
+    },
+    views() {
+      return { title: "Lake view", slant: true, keys: [["↑ ↓", "Move"], ["Enter", "Go there"], ["Esc", "Back"]],
+        html: api.views().map((p, i) => goRow({ act: "viewStart", arg: i, num: String(i + 1).padStart(2, "0"), label: p.name, value: p.land })).join(""), help: "Your car stands before the wooden platform: drive out over the lake, park and look, and come back." };
     },
     scenic() {
       return { title: "Scenic starts", slant: true, keys: [["↑ ↓", "Move"], ["Enter", "Start there"], ["Esc", "Back"]],
@@ -395,7 +402,7 @@ export function createMenu(api) {
   const ACTS = {
     resume: () => api.leave(), back: () => back(), ride: (m) => { api.set("mode", m); if (api.events.race.on()) api.events.endRace(); else if (api.trialOn()) api.stopTrial(); else api.leave(); }, lastDrive: () => api.lastDrive().go(), go: (a) => go(a), atlas: () => api.atlas(), photo: () => api.photo(), onRoad: () => api.onRoad(), restart: () => api.restart(), stopTrial: () => api.stopTrial(),
     savePlace: () => { api.savePlace(); refresh(); help.textContent = "Saved. Find it as Saved drive in the menu."; }, gotoSaved: () => api.gotoSaved(),
-    oneLand: () => { api.setRoute(settings.route === "all" ? String(api.landHere()) : "all"); refresh(); }, land: (i) => api.startAt(Number(i)), scenicStart: (i) => api.startScenic(Number(i)), trial: () => api.startTrial(trialLen),
+    oneLand: () => { api.setRoute(settings.route === "all" ? String(api.landHere()) : "all"); refresh(); }, land: (i) => api.startAt(Number(i)), scenicStart: (i) => api.startScenic(Number(i)), viewStart: (i) => api.startView(Number(i)), trial: () => api.startTrial(trialLen),
     race: () => api.events.startRace({ len: settings.raceLen, land: settings.raceLand }), endRace: () => api.events.endRace(), together: () => api.events.raceTogether(settings.raceLen, settings.partyLand), partyGo: () => api.events.togetherTo(settings.partyLand),
     mic: () => api.events.voice.setMic(!api.events.voice.mic), voices: () => api.events.voice.setSpeaker(!api.events.voice.speaker), host: () => api.events.openParty(), leaveParty: () => { api.events.leaveParty(); joinCode = ""; draw(true); }, gotoFriend: (id) => api.events.gotoFriend(Number(id)),
     music: () => music(), songAdd: () => api.songs.choose(), song: (id) => api.songs.press(Number(id)), songOut: (id) => api.songs.remove(Number(id)), songToggle: () => api.songs.toggle(), songNext: () => api.songs.next(), songPrev: () => api.songs.before(),

@@ -20,16 +20,17 @@ export function pierOf(p, spot) {
 export function onPier(p, spot, x, z, room = 0) { const P_ = pierOf(p, spot), { l, w } = P_.at(x, z); return l > -0.2 && l < P_.len + room && Math.abs(w) < (l > P_.len - PIER.endLong ? PIER.endHalf : PIER.half) + room; }
 export function chooseLake(w) { for (const z of w.at) if (w.fine(z)) return { z, side: w.side, own: w.own, around: w.around, c: z }; return null; }
 /** The lake place a stretch of road belongs to (p.c: its middle, on this lap), or null when z is more than `reach` from it. */
-export function lakeNear(list, z, reach = 140) { for (const p of list) { const c = p.z + Math.round((z - p.z) / p.around) * p.around; if (Math.abs(z - c) < reach) { p.c = c; return p; } } return null; }
+export function lakeNear(list, z, reach = 165) { for (const p of list) { const c = p.z + Math.round((z - p.z) / p.around) * p.around; if (Math.abs(z - c) < reach) { p.c = c; return p; } } return null; }
 
 /** Height of the ground where the car may drive, d metres from the road's middle. road(z): the road's height. */
 export const topAt = (p, z, d, road) => mix(road(z), road(p.c), smooth(14, 26, d)) - 0.02 - FALLS * smooth(15, 34, d);
 /** The land with room for the place: from the land's height h to the height with it. s, d: metres along the road from its middle, and out from the road. */
 export function shape(p, z, s, d, h, road, level) {
-  if (d < ROAD + 0.2 || d > 190) return h; const a = Math.abs(s), wl = p.own ? road(p.c) - BELOW : level;
+  if (d < ROAD + 0.2 || d > (p.own ? 460 : 190)) return h; const a = Math.abs(s), wl = p.own ? road(p.c) - BELOW : level;
   if (p.own) {                                                    // a lake in a hollow under the mountain
-    const e = Math.hypot((d - 100) / 63, s / 88);
-    if (e < 1) h = wl - 1.3 * smooth(1, 0.94, e) - 7 * smooth(0.9, 0.5, e); else { const out = (e - 1) * 68; h = Math.min(h, wl + 0.7 + out * 1.05 + 5 * smooth(8, 40, out)); if (e < 1.3 && d > 24) h = Math.max(h, wl + 0.7 * smooth(1, 1.1, e)); }
+    const e = Math.hypot((d - 113) / 79, s / 108);
+    const gap = 42 + 0.3 * Math.max(0, d - 150); if (d > 120) h = Math.min(h, wl + 1.2 + 0.085 * Math.max(0, d - 190) + 260 * smooth(gap, gap + 130, a) * smooth(120, 210, d) + 60 * (1 - smooth(120, 210, d)));      // across the water the hills open into a side valley: through it one sees the far mountains, and the sun or the moon between them
+    if (e < 1) h = wl - 1.3 * smooth(1, 0.94, e) - 7 * smooth(0.9, 0.5, e); else { const out = (e - 1) * 82; h = Math.min(h, wl + 0.7 + out * 1.05 + 5 * smooth(8, 40, out)); if (e < 1.3 && d > 24) h = Math.max(h, wl + 0.7 * smooth(1, 1.1, e)); }
   }
   const w = 1 - smooth(HALF + 5, HALF + (p.own ? 16 : 30), a); if (w <= 0) return h;
   const top = topAt(p, z, d, road), bed = d < OUT + 1 ? top - (a < HALF + 3 && d > ROAD + 1 ? 0.4 : 0.12) : d < 46 ? mix(top - 0.12, wl - 0.85, smooth(OUT + 1, 46, d)) : wl - 0.85 - 0.5 * smooth(46, 62, d) - 5 * smooth(62, 88, d);
@@ -75,8 +76,8 @@ function signPicture() {
 export function* buildLake(p, group, z0, z1, o) {
   const M = looks(o.gravel), side = p.side, from = Math.min(z0, p.c + HALF), to = Math.max(z1, p.c - HALF), put = (m) => { m.castShadow = m.receiveShadow = true; group.add(m); return m; };
   if (p.own) {                                                    // its water
-    const a = Math.min(z0, p.c + 100), b = Math.max(z1, p.c - 100);
-    if (a - b > 3) { const n = Math.max(1, Math.round((a - b) / 4)) * 4, wl = o.road(p.c) - BELOW, sheet = new THREE.Mesh(waterSheet(a, a - n, side, 34, 176, 0, (z) => { const [x0, za] = o.spot(z, 0), [x1, zb] = o.spot(z, side); return { x: x0, y: wl, nx: (x1 - x0) * side, nz: (zb - za) * side }; }, (x, z, y) => y - o.ground(x, z)), o.water); sheet.renderOrder = -0.5; group.add(sheet); yield; }
+    const a = Math.min(z0, p.c + 122), b = Math.max(z1, p.c - 122);
+    if (a - b > 3) { const n = Math.max(1, Math.round((a - b) / 4)) * 4, wl = o.road(p.c) - BELOW, sheet = new THREE.Mesh(waterSheet(a, a - n, side, 34, 206, 0, (z) => { const [x0, za] = o.spot(z, 0), [x1, zb] = o.spot(z, side); return { x: x0, y: wl, nx: (x1 - x0) * side, nz: (zb - za) * side }; }, (x, z, y) => y - o.ground(x, z)), o.water); sheet.renderOrder = -0.5; group.add(sheet); yield; }
   }
   if (from - to < 0.5) return;
   {                                                               // the gravel the cars stand on, with an uneven edge that sinks into the grass

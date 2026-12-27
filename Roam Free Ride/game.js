@@ -94,7 +94,7 @@ import { bodyOf, drive, enginePush, fall, hitCar, hitWall, noseOf, paceOf, roadL
 import { inTurn, takeTurns } from "./turns.js";
 import { again, handOver, canUnpack, pause, askFor, fuller, readModel, readFine, readTexture, readSky, readCards, cardMaterials, forest, Crowd } from "./scenery.js";
 import { thin, thinSteps } from "./shapes.js";
-import { moon, moveMoon, NOON, LOW, HEAVEN, HEAVEN_HEAD, heavenU, makeStars } from "./heavens.js";
+import { moon, overLake, MOON, NOON, LOW, HEAVEN, HEAVEN_HEAD, heavenU, makeStars } from "./heavens.js";
 
 // The sun's glint on polished metal or water can be brighter than the picture format holds; the glow would then spread a black square
 // from that one point. Every surface is therefore kept below a limit that is still far past white.
@@ -199,7 +199,7 @@ function takeRoute(v) {
   ROUTE = MAPS[v] || (v === "all" || !(Number(v) >= 0 && Number(v) < TEN) ? BIOMES.slice(0, TEN).map((_, i) => i) : [Number(v)]);
   way = MAPS[v] ? (ways[v] ||= makeWay(v, ROUTE.length, BIOME_LEN, BIOME_OFFSET, P, { vnoise, ridged }, { half: ROAD_W / 2, rail: RAIL, tunnel: (z) => tunnelAt(z, 92) })) : null;
   findLakes();
-  lay = way && lands.ready ? (way.lay ||= layOut(way, BIOME_LEN, BIOME_OFFSET, lands.info, LANDS.map((l) => (l.seaR ? 1 : l.lakeL || l.seaL ? -1 : 0)), (z) => tunnelAt(z, 34) || !!lakeNear(lakes, z, 104))) : null;
+  lay = way && lands.ready ? (way.lay ||= layOut(way, BIOME_LEN, BIOME_OFFSET, lands.info, LANDS.map((l) => (l.seaR ? 1 : l.lakeL || l.seaL ? -1 : 0)), (z) => tunnelAt(z, 34) || !!lakeNear(lakes, z, 126))) : null;
   LAND_W = way ? 880 : 760; LAND_NX = way ? 132 : 114;
 }
 
@@ -219,7 +219,7 @@ const lakeTop = (p, x, z) => topAt(p, besideZ(x, z), across(x, z) * p.side, road
 /** The ground a car stands on away from the tarmac: the gravel of a lake place, else the land. */
 const footAt = (x, z, land = landAt) => { const p = lakeGround(x, z, 0.5); return p ? lakeTop(p, x, z) : land(x, z); };
 /** In a lake's water, or on its open ground: nothing else belongs there. */
-function lakeKept(x, z) { if (!lakes.length) return false; const zr = besideZ(x, z), p = lakeNear(lakes, zr, 110); if (!p) return false; const d = across(x, z) * p.side, s = Math.abs(zr - p.c); return d > 0 && (s < LAKE_HALF + 4 && d < 64 || p.own && Math.hypot((d - 100) / 66, s / 92) < 1.06); }
+function lakeKept(x, z) { if (!lakes.length) return false; const zr = besideZ(x, z), p = lakeNear(lakes, zr, 130); if (!p) return false; const d = across(x, z) * p.side, s = Math.abs(zr - p.c); return d > 0 && (s < LAKE_HALF + 4 && d < 64 || p.own && Math.hypot((d - 113) / 82, s / 112) < 1.06); }
 const globalGround = (x, z) => ground(x, z);
 const lakeWorld = { spot: (z, a) => roadSpot(z, a), road: (z) => roadY(z), level: (z) => landY(z) - 3 };
 
@@ -290,7 +290,7 @@ function hillBehind(x, z, h) {
   return h;
 }
 function ground(x, z) {
-  if (lakes.length) { const zr = besideZ(x, z), p = lakeNear(lakes, zr); if (p) { const d = across(x, z) * p.side; if (d > ROAD_W / 2 + 0.2 && d < 190) return lakeShape(p, zr, (zr - p.c) * wide(p.c), d, dryGround(x, z), roadY, landY(zr) - 3); } }
+  if (lakes.length) { const zr = besideZ(x, z), p = lakeNear(lakes, zr, 260); if (p && (p.own || Math.abs(zr - p.c) < 140)) { const d = across(x, z) * p.side; if (d > ROAD_W / 2 + 0.2 && d < (p.own ? 460 : 190)) return lakeShape(p, zr, (zr - p.c) * wide(p.c), d, dryGround(x, z), roadY, landY(zr) - 3); } }
   return dryGround(x, z);
 }
 function dryGround(x, z) {
@@ -1952,14 +1952,15 @@ function lightMap(tex) {
 let skyDome = null;
 function makeSkyDome(tex) {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
-    uniforms: { ...heavenU(), tSky: { value: tex }, tNext: { value: tex }, uMix: { value: 0 }, uAmount: { value: 1 }, uVeil: { value: 0 }, uGrey: { value: new THREE.Color() } }, depthWrite: false, fog: false,
+    uniforms: { ...heavenU(), tSky: { value: tex }, tNext: { value: tex }, uMix: { value: 0 }, uAmount: { value: 1 }, uTurn: { value: new THREE.Vector2() }, uCalm: { value: 0 }, uVeil: { value: 0 }, uGrey: { value: new THREE.Color() } }, depthWrite: false, fog: false,
     vertexShader: `varying vec3 vDir; void main() { vec3 v = vec3((position.x + projectionMatrix[2][0]) / projectionMatrix[0][0], (position.y + projectionMatrix[2][1]) / projectionMatrix[1][1], -1.0);
       vDir = v * mat3(viewMatrix); gl_Position = vec4(position.xy, 1.0, 1.0); }`,
-    fragmentShader: `${HEAVEN_HEAD} uniform sampler2D tSky, tNext; uniform float uAmount, uVeil, uMix; uniform vec3 uGrey; varying vec3 vDir; void main() { vec3 d = normalize(vDir);
-      vec2 at = vec2(atan(d.z, d.x) * 0.15915494 + 0.5, asin(clamp(d.y, -1.0, 1.0)) * 0.31830989 + 0.5); gl_FragColor = vec4(textureLod(tSky, at, 0.0).rgb, 1.0);
-      if (uMix > 0.0) gl_FragColor.rgb = mix(gl_FragColor.rgb, textureLod(tNext, at, 0.0).rgb, uMix);      // one hour passing into the next
+    fragmentShader: `${HEAVEN_HEAD} uniform sampler2D tSky, tNext; uniform float uAmount, uVeil, uMix, uCalm; uniform vec2 uTurn; uniform vec3 uGrey; varying vec3 vDir; void main() { vec3 d = normalize(vDir);
+      vec2 at = vec2(fract((atan(d.z, d.x) - uTurn.x) * 0.15915494 + 0.5), asin(clamp(d.y, -1.0, 1.0)) * 0.31830989 + 0.5); gl_FragColor = vec4(textureLod(tSky, at, 0.0).rgb, 1.0);
+      if (uMix > 0.0) gl_FragColor.rgb = mix(gl_FragColor.rgb, textureLod(tNext, vec2(fract(at.x + (uTurn.x - uTurn.y) * 0.15915494), at.y), 0.0).rgb, uMix);      // one hour passing into the next
       if (uVeil > 0.001) gl_FragColor.rgb = mix(gl_FragColor.rgb, uGrey * (1.0 - 0.35 * smoothstep(0.0, 0.7, d.y)), smoothstep(0.0, 0.85, uVeil));      // a closed sky: no sun, no blue, no evening glow
-      gl_FragColor.rgb *= uAmount; float clear_ = 1.0 - smoothstep(0.0, 0.7, uVeil);${HEAVEN}
+      gl_FragColor.rgb *= uAmount; gl_FragColor.rgb /= 1.0 + uCalm * gl_FragColor.rgb;      // over a lake the sky round the sun is held back, so that its disc is seen
+      float clear_ = 1.0 - smoothstep(0.0, 0.7, uVeil);${HEAVEN}
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }` }));
@@ -2019,7 +2020,7 @@ function initLens() {
   lensPass.material.toneMapped = false;                                  // it does the film curve itself, for the picture may go to a smaller one first
   setLens(settings.effects !== false);
 }
-let air = null, glowFlies = null, cabin = null;
+let air = null, glowFlies = null, lakeFlies = null, cabin = null;
 /** The light in the car stays in the car: it is put there anew for every picture, or it would hang on the road behind. */
 function lightInCar() { const u = car?.userData; if (cabin?.intensity > 0.002 && u?.body) { cabin.position.copy(u.eye || cabinAt.set(-0.36, u.height * 0.83, u.length * 0.06)); cabin.position.x = 0; cabin.position.y += 0.1; cabin.position.z -= 0.12; u.body.updateWorldMatrix(true, false); u.body.localToWorld(cabin.position); } }
 /** The air for this picture: which parts of it the graphics setting allows, and how thick the haze is here and now. */
@@ -2037,6 +2038,10 @@ function updateAir(dt) {
   waterU.uT.value = (waterU.uT.value + dt) % 3600; waterU.uGale.value = wx.wind; waterU.uDay.value = Math.min(1, scene.environmentIntensity * 1.1) * (0.35 + 0.65 * wx.sun);
   waterU.uGlowSea.value += ((TIMES[hourNow()]?.lights ? sea : 0) - waterU.uGlowSea.value) * Math.min(1, dt * 2 + 0.02);      // the sea glows at night where it breaks
   roomU.uOut.value.copy(FOG_RAW).multiplyScalar(0.9);
+  if (lakeFlies) {      // and many more over a lake's shore and its wooden drive
+    const u = lakeFlies.material.uniforms, on = lakeSky.near > 0 && TIMES[hourNow()]?.lights && !inspect.on ? lakeSky.near * Math.max(0, 1 - wx.rain * 2) : 0, c = camera.position;
+    u.uOn.value += (on - u.uOn.value) * Math.min(1, dt * 1.5); if ((lakeFlies.visible = u.uOn.value > 0.02)) { u.uC.value.set(c.x, 0, c.z); u.uRoad.value.set(c.x + 1e4, 0, state.y - 0.6, 0); u.uH.value = renderer.domElement.height; }
+  }
   if (glowFlies) {
     const u = glowFlies.material.uniforms, on = TIMES[hourNow()]?.lights && !inspect.on ? mild * Math.max(0, 1 - wx.rain * 2) * (wx.wind < 2 ? 1 : 0.2) : 0;
     u.uOn.value += (on - u.uOn.value) * Math.min(1, dt * 1.5); glowFlies.visible = u.uOn.value > 0.02;
@@ -3026,7 +3031,7 @@ function* buildChunk(i) {
   group.add(new THREE.Mesh(mergeGeometries(lines), mats.line), new THREE.Mesh(mergeGeometries(dashes), mats.dash));
   yield; buildRails(group, z0, z1); yield;
   if (tunnelIn(i)) { buildTunnel(group, zMid); yield; }
-  { const p = lakes.length ? lakeNear(lakes, zMid, CHUNK / 2 + 104) : null; if (p) { yield* buildLake(p, group, z0, z1, { ...lakeWorld, ground: (x, z) => globalGround(x, z), drawn, water: mats.water, gravel: mats.gravel, solid, yaw: roadYaw }); const own = { ...p }; if (p.c <= z0 && p.c > z1) whenGreen(group, () => stockLake(lands, own, group, rng(i * 7 + 3))); } }
+  { const p = lakes.length ? lakeNear(lakes, zMid, CHUNK / 2 + 126) : null; if (p) { yield* buildLake(p, group, z0, z1, { ...lakeWorld, ground: (x, z) => globalGround(x, z), drawn, water: mats.water, gravel: mats.gravel, solid, yaw: roadYaw }); const own = { ...p }; if (p.c <= z0 && p.c > z1) whenGreen(group, () => stockLake(lands, own, group, rng(i * 7 + 3))); } }
 
   // Lake (left) and sea (right)
   const addWater = (side, far, lift) => {
@@ -4698,7 +4703,7 @@ function updateTyreEffects(dt, onRoad, real = dt) {
 /* Clouds: drawn over the photographed sky, which has none (weather.js). */
 let clouds = null; const skyTone = new THREE.Color();      // the horizon's colour as the weather leaves it
 const greyed = (c, k) => { const l = c.r * 0.3 + c.g * 0.59 + c.b * 0.11; return c.lerp(tmpColor.setRGB(l * 0.95, l, l * 1.07), k); };
-function initClouds() { clouds = makeClouds(SUN_DIR, skyTone.copy(FOG_RAW)); scene.add(clouds); }
+function initClouds() { clouds = makeClouds(lakeSky.clouds.copy(SUN_DIR), skyTone.copy(FOG_RAW)); scene.add(clouds); }
 
 /* Far mountains: ranges of broken rock with ice caps all round the horizon (mountains.js). They travel with the camera. */
 let mountains = null; const farTone = new THREE.Color();      // the air before the mountains: grey under a closed sky, never red from a sun nobody sees
@@ -4979,7 +4984,7 @@ function keepShadows(u) {
 function hourLook(h) {
   const t = TIMES[h] || TIMES.dusk, own = h === "day" ? daySky() : h === "blue" ? blueSky() : null, fog = (own ? own.fog : FOG0).clone().multiplyScalar(t.fog), raw = (own ? own.raw : FOG_RAW0).clone().multiplyScalar(t.fog);
   if (t.warm) for (const c of [fog, raw]) { c.r *= t.warm[0]; c.g *= t.warm[1]; c.b *= t.warm[2]; }                    // golden hour: the far air turns to honey
-  return { t, fog, raw, dir: h === "night" ? moon : h === "golden" || h === "sunset" ? LOW : own ? own.dir : sunset0.dir, tex: own ? own.tex : sunset0.bg, env: own ? own.env : sunset0.env, grade: GRADES[h] || GRADES.dusk, col: new THREE.Color(t.sunCol) };
+  return { t, fog, raw, glow: own ? own.dir : sunset0.dir, dir: h === "night" ? MOON : h === "golden" || h === "sunset" ? LOW : own ? own.dir : sunset0.dir, tex: own ? own.tex : sunset0.bg, env: own ? own.env : sunset0.env, grade: GRADES[h] || GRADES.dusk, col: new THREE.Color(t.sunCol) };
 }
 const looks = {};
 let nowT = TIMES.golden;                 // the numbers of TIMES as they stand now
@@ -4994,14 +4999,14 @@ function applyTime() {
   scene.userData.baseSky = t.sky; scene.userData.baseEnv = t.env;
   sun.intensity = t.sun; sun.color.copy(A.col).lerp(B.col, k); (sun.userData.base ||= new THREE.Color()).copy(sun.color); sun.userData.baseI = t.sun;
   hemi.intensity = t.hemi; scene.userData.baseHemi = t.hemi; scene.userData.baseGlow = t.glow;
-  SUN_DIR.copy(A.dir); if (k) SUN_DIR.lerp(B.dir, k).normalize();
+  SUN_DIR.copy(A.dir); if (k) SUN_DIR.lerp(B.dir, k).normalize(); lakeSky.sun.copy(SUN_DIR); lakeSky.glow = [A.glow, B.glow]; placeHeavens();
   FOG.copy(A.fog).lerp(B.fog, k); FOG_RAW.copy(A.raw).lerp(B.raw, k);                      // the clouds read FOG_RAW too
   setLens(fxOn);
   const G = A.grade, H = B.grade, look3 = scene.userData.look3 = [G[0].map((v, i) => mix(v, H[0][i])), G[1].map((v, i) => mix(v, H[1][i])), mix(G[2], H[2]), mix(G[3], H[3])], L3 = lensPass.uniforms;
   L3.uShade.value.setRGB(...look3[0]); L3.uLit.value.setRGB(...look3[1]); L3.uTone.value.set(look3[2], look3[3]);
   clouds.material.uniforms.uGlow.value = t.glow;
   mountains.material.color.setScalar(Math.max(0.08, t.fog));
-  stars.visible = t.stars > 0; stars.userData.on = t.stars; D.uMoonOn.value = Math.min(1, t.moon || 0); D.uSunAt.value.copy(SUN_DIR); D.uSunTone.value.copy(sun.color).multiplyScalar(t.disc || 0);
+  stars.visible = t.stars > 0; stars.userData.on = t.stars; D.uMoonOn.value = Math.min(1, t.moon || 0); D.uSunTone.value.copy(sun.color).multiplyScalar(t.disc || 0);
 
   renderer.toneMappingExposure = t.exp; (renderer.userData ||= {}).baseExposure = t.exp;
   if (lamps.night !== t.lights) { lamps.night = lamps.on = t.lights; lamps.high = false; }           // night falls: on; day breaks: off
@@ -5197,6 +5202,7 @@ function weatherWanted() {
   const here = biomeIndex(state.z);
   if (party.sky) return possible(party.sky.weather, here);                        // in a friend's private drive: their weather
   if (settings.weather && settings.weather !== "auto" && settings.weather !== "random") return possible(settings.weather, here);
+  if (performance.now() < clearTill) return "clear";      // sun or moon over the lake were asked for
   const list = settings.weather === "auto" ? CLIMATE[here] : SKIES[here];
   const slot = Math.floor(state.time / 120), half = Math.floor((-state.z + BIOME_OFFSET) / (BIOME_LEN / 2));   // a new draw every 2 minutes or 750 m
   return list[Math.floor(rng(half * 7 + slot * 13 + 5)() * list.length)];
@@ -6030,6 +6036,16 @@ function startAt(i, into) {
   if (!state.running) { resumeDrive = { z: at }; return play(); }
   layRoad(settings.route, at, () => { state.dist = 0; state.time = 0; goTo(at); setPaused(false); });
 }
+/* Straight to a lake with its wooden drive. [landscape, how far into it, what is there, the hour] */
+const VIEWS = [[1, 540, "Morning sun", "golden"], [1, 540, "Moon at night", "night"], [1, 540, "Lake view"], [TEN + 4, 420, "Lake view"], [TEN + 12, 2070, "Lake view"]];
+let viewWanted = null, clearTill = 0;
+function startView(k) { const [land, into, , hour] = VIEWS[k]; if (party.net.status !== "on") viewWanted = { hour, map: land < TEN ? 0 : land === TEN + 12 ? 2 : 1 }; startAt(land, into); }
+function arriveAtView() {
+  const { hour } = viewWanted; viewWanted = null;
+  if (hour) { clearTill = performance.now() + 240000; Object.assign(wx, WEATHERS[(wx.kind = "clear")]); wx.settle = 0; if (settings.time === "auto") { const n = hour === "night" ? HOURS.findIndex((h) => h[0] === "night") : HOURS.length - 2; hours.at = HOURS.slice(0, n).reduce((a, h) => a + h[1], 0) + 2; readHours(); } else settings.time = hour; applyTime(); }
+  const p = lakes.length && lakeNear(lakes, state.z, 1600); if (!p) return; const c = p.c; goTo(c + 2); p.c = c;
+  const D = pierOf(p, roadSpot), [x, z] = roadSpot(c, p.side * 21); Object.assign(state, { x, z, yaw: Math.atan2(-D.ux, -D.uz), speed: 0, y: lakeTop(p, x, z) }); placeCar(0); placeCamera(0, true); flashWarn("Drive on to the wooden platform", 4500);
+}
 /** The drive that was under way when the game was last closed. */
 function lastDrive() { const d = driveBefore; return d && { text: distText(d.dist), go() { whenHere(d.route, () => {
   stopTrial(); race.stop();
@@ -6352,7 +6368,7 @@ const menu = createMenu({
   },
   setRoute(v) { if (party.net.status === "on") return; settings.route = v; saveSettings(); stopTrial(); race.stop(); if (state.running) layRoad(v, 0, () => goTo(0)); },
   maps() { fetchLands().catch(() => {}); return { on: way ? settings.route : "", here: way ? biomeIndex(state.z) : -1, length: distText(BIOME_LEN * 12), india: MAPS.india.map((i) => ({ i, name: BIOMES[i].name, tag: BIOMES[i].tag })), valley: MAPS.valley[0] }; },
-  startAt, scenic: () => SCENIC.map(([land, d, name]) => ({ name, land: BIOMES[land].name, text: land < TEN ? distText(land * BIOME_LEN + d - BIOME_OFFSET) : land < TEN + 12 ? "India" : "The valley" })), startScenic: (i) => startAt(SCENIC[i][0], SCENIC[i][1]), savedPlace() { const p = stored("rfr-place"); return p && { text: distText(p.dist), place: "Saved in " + p.name + "." }; },
+  startAt, scenic: () => SCENIC.map(([land, d, name]) => ({ name, land: BIOMES[land].name, text: land < TEN ? distText(land * BIOME_LEN + d - BIOME_OFFSET) : land < TEN + 12 ? "India" : "The valley" })), startScenic: (i) => startAt(SCENIC[i][0], SCENIC[i][1]), startView, views: () => VIEWS.map(([land, , name]) => ({ name, land: land < TEN ? BIOMES[land].name : land < TEN + 12 ? "India" : "Valley of Flowers" })), savedPlace() { const p = stored("rfr-place"); return p && { text: distText(p.dist), place: "Saved in " + p.name + "." }; },
   savePlace() { localStorage.setItem("rfr-place", JSON.stringify({ z: state.z, route: settings.route, dist: state.dist, name: BIOMES[biomeIndex(state.z)].name })); },
   gotoSaved() {
     const p = stored("rfr-place"); if (!p) return; if (MAPS[p.route] && !lands.ready) return whenHere(p.route, () => this.gotoSaved());
@@ -6680,6 +6696,7 @@ addEventListener("wheel", (e) => { if (state.photo) { if (e.target.closest?.(".p
 const snapA = new THREE.Vector3(), snapB = new THREE.Vector3();
 /** Everything round the drive that has to stand right before a picture is begun: the light, the mist, the water, the far hills. */
 function setScene(t, dt) {
+  nearLake(dt); placeHeavens();
   sun.target.position.copy(car.position);                           // keep the shadow square round the car
   if (sun.shadow.camera.right < 45) { const ahead = ["hood", "cockpit", "bumper", "chase", "far"].includes(state.cam) && !state.photo ? 14 : 0; sun.target.position.x -= Math.sin(state.yaw) * ahead; sun.target.position.z -= Math.cos(state.yaw) * ahead; }      // the smaller one reaches further forward than back
   {      // the square moves on by whole dots of its own picture: the edges of the shadows then stand still on the ground instead of trembling
@@ -6703,14 +6720,10 @@ function setScene(t, dt) {
     if (renderer.userData?.baseExposure) renderer.toneMappingExposure = renderer.userData.baseExposure * P(state.z, "exposure");
     mats.water.color.copy(WATER_BASE).multiply(tmpColor.setRGB(Wt[0], Wt[1], Wt[2]));
   }
-  {      // the moon stands ahead over the road; once you turn in to the lake it glides over the water, behind the mountains there
-    const p = lakes.length && TIMES[hourNow()]?.moon > 0 ? lakeNear(lakes, besideZ(state.x, state.z), 620) : null, D = p && pierOf(p, roadSpot), there = !!p && across(state.x, state.z) * p.side > RAIL + 0.5 && !!lakeGround(state.x, state.z, 1);
-    if (D) lakeMoon.out = { x: D.ux, z: D.uz }; lakeMoon.near = p ? Math.min(1, Math.max(0, lakeMoon.near + (there ? 1 : -1) * dt / 4)) : 0;
-    if (moveMoon(mountains, camera.position, lakeMoon.out, lakeMoon.near) && hourNow() === "night") SUN_DIR.copy(moon);
-  }
   stars.position.copy(camera.position); { const u = stars.material.uniforms; u.uOn.value = (stars.userData.on || 0) * (1 - shut()); u.uT.value = t / 1000 % 3600; u.uDots.value = Math.max(1, composer.world.height / 900); }
   mountains.position.set(camera.position.x, roadY(state.z), camera.position.z); mountains.scale.y = way ? 0.22 + 0.78 * way.hilly(state.z) : 1;      // the plains have low hills on the horizon
   { greyed(farTone.copy(FOG_RAW), shut() * 0.92).multiplyScalar(1 - 0.35 * shut() * (1 - wx.sky)); const u = mountains.material.userData.u; u.uDust.value = P(state.z, "sandy"); mats.terrain.userData.haze.value = Math.min(0.5, 0.18 + 0.045 * wx.fog * wx.fog); waterU.uFarMost.value = mats.terrain.userData.hazeLow.value = Math.min(0.5, 0.1 + 0.05 * wx.fog * wx.fog); u.uSnowLine.value = 330 - 240 * P(state.z, "snow") + (way ? 700 * (1 - smooth(0, 0.4, P(state.z, "icy"))) - 190 * P(state.z, "icy") : 0) + 130 * u.uDust.value; u.uAir.value = 0.14 + 0.1 * wx.fog * wx.fog; u.uThick.value = smooth(1.2, 2.8, wx.fog); }      // ice caps on every range: far down on the pass, only on the highest tops over the desert
+  { const k = lakeSky.k, M = mountains; if (k > 0) { M.scale.set(1 + 0.04 * k, lakeSky.tall, 1 + 0.04 * k); M.position.y -= 3 * k; M.material.userData.u.uAir.value += 0.05 * k; } else M.scale.x = M.scale.z = 1; }      // seen from a lake the mountains draw back a little
   updateMusic();
 }
 /** And what lives and moves by itself: clouds, birds, animals, the weather. */
@@ -6790,7 +6803,19 @@ function smoothFrame(t, real) {
   } while (!between.ready || --parts > 0 && !whole);
   takeEye(liveEye); between.show(renderer, t); renderMirror(3);
 }
-const lakeMoon = { near: 0, out: null };
+/** Sun and moon stand ahead over the road; once you turn in to a lake they glide over the water, into the gap between the mountains there. */
+function nearLake(dt) {
+  const p = lakes.length ? lakeNear(lakes, besideZ(state.x, state.z), 620) : null, D = p && pierOf(p, roadSpot), there = !!p && across(state.x, state.z) * p.side > RAIL + 0.5 && !!lakeGround(state.x, state.z, 1), L = lakeSky;
+  if (D) { L.out = { x: D.ux, z: D.uz }; L.least = p.own ? 13 : 0; }      // (trees stand on the far shore of the valley's lake)
+  L.near = p ? Math.min(1, Math.max(0, L.near + (there ? 1 : -1) * dt / 4)) : 0;
+  const near = inspect.on ? 0 : L.near; L.k = near * near * (3 - 2 * near); L.tall = (way ? 0.22 + 0.78 * way.hilly(state.z) : 1) * (1 - 0.28 * L.k);
+}
+function placeHeavens() {
+  const L = lakeSky, near = inspect.on ? 0 : L.near, S = skyDome.material.uniforms; overLake(MOON, mountains, L.out, near, L.tall, moon, L.least); const turned = overLake(L.sun, mountains, L.out, near, L.tall, SUN_DIR, L.least), lit = Math.atan2(L.sun.x, -L.sun.z); S.uTurn.value.set(...L.glow.map((g) => turned + (lit - Math.atan2(g.x, -g.z)) * L.k)); S.uSunAt.value.copy(SUN_DIR);      // (the sky's own bright spot goes with it)
+  S.uCalm.value = 0.55 * L.k * Math.min(1, nowT.disc || 0); clouds.material.uniforms.uGap.value = L.k;
+  if (near === 0 || near === 1) L.clouds.copy(SUN_DIR);      // (the clouds are lit anew only once it stands still)
+}
+const lakeSky = { near: 0, k: 0, tall: 1, least: 0, glow: [new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, 0, -1)], out: null, sun: new THREE.Vector3(0, 1, 0), clouds: new THREE.Vector3(0, 1, 0) };
 /** The ripples: round the car at a crossing, and round the middle of a bridge. */
 function ripplesNow(dt) {
   if (way && !state.paused && !inspect.on && settings.quality !== "low" && settings.quality !== "verylow") {      // the ripples: round the car at a crossing, and round the middle of a bridge
@@ -6800,6 +6825,7 @@ function ripplesNow(dt) {
 let pausedFrames = 0;
 let drawn = 0;
 function frame(t) {
+  if (viewWanted && !laying && state.running && !state.paused && viewWanted.map === (way ? way.valley ? 2 : 1 : 0)) arriveAtView();
   if (laying) { last = t; requestAnimationFrame(frame); return; }      // between two roads: the last picture stays, the menu goes on
   if (settings.fpsLimit && !state.paused && t - drawn < 1000 / settings.fpsLimit - 3) { requestAnimationFrame(frame); return; }
   drawn = t;
@@ -6920,7 +6946,7 @@ async function build(step) {
   mats.water.normalMap.repeat.set(0.6, 0.6);
   livingWater(mats.water); livingWater(mats.riverBed, true); peelingPaint(mats.wall); tileColours(mats.roof); roomsBehind(mats.window);
   for (const kind in PACKED ? pieces : SWAYS) swayKind(kind);
-  glowFlies = fireflies(scene);
+  glowFlies = fireflies(scene); lakeFlies = fireflies(scene, 420, 1.5);
   cabin = new THREE.PointLight("#ffd9a8", 0, 1.9, 1.6); scene.add(cabin);
   await need.cards;
   buildImpostors();
@@ -7017,7 +7043,7 @@ async function begin(step) {
 }
 
 // Testing aid: open the page with #debug to reach the game state from the browser console.
-if (location.hash === "#debug") window.__rfr = { packs: () => packs, get mountains() { return mountains; }, get stars() { return stars; }, get skyDome() { return skyDome; }, get farShade() { return farShade; }, get composer() { return composer; }, get wetRoad() { return wetRoad; }, get sun() { return sun; }, get crowd() { return crowd; }, get between() { return between; }, wild: () => wild, setPhoto, photoLens, look, fine, heard, checkCollisions, lakes: () => lakes, togetherTo, landName: (z) => BIOMES[biomeIndex(z)].name, lakeWhy: (z) => ({ tunnel: tunnelAt(z, 74), cov: way.covered(z, 84), ford: way.ford(z), span: way.onSpan(z, 130), rough: way.rough(z), bend: way.bends(z), wide: wide(z), canal: way.canalWithin(z, -1, LAKE_HALF + 16), hilly: way.hilly(z), lakeL: P(z, 'lakeL'), kept: way.kept(z) }), lakeGround, fetchGreen, traffic, sendOncoming, fordSpeed, startAt, fallOf, goTo, settings, across, ground, landAt, roadY, roadX, wx, critters, RAIL, get chunks() { return chunks; }, get laying() { return laying; }, get way() { return way; }, get lay() { return lay; }, CARS, setCamera, state, hours, applyTime, readHours, mixLight, get nowT() { return nowT; }, physics, keys, updateCrowd, updateReflections, updateChunks, updateTraffic, look, songs, harm, pace, damagePlayer, mend, settleWeather, updateWeather, packPreview, garage, get previews() { return previews; },  get rainFx() { return rainFx; }, get clouds() { return clouds; }, critters, updateCritters, landAt, roadX, roadY, RAIL, get journey() { return journey; }, get car() { return car; }, get composer() { return composer; }, get wild() { return wild; }, packs, BIOMES, renderer, menu, inspect, garage, wetRoad, get railOpen() { return railOpen; }, chooseCar, setCarColor, setCarFinish, startTrial, race, party, friends, startRace, setPhoto, perf, togglePart, updateParts, updateCritters, across, tunnelAt, checkRails, wreckTraffic, resetToRoad, updateChunks, physics, updateTraffic, checkCollisions, repairAll, wreckPlayer, foxes, critters, roadX, roadY, roadYaw, LANE, CARS, wx, WEATHERS, setRoute, setCar, settings, applyTime, applyQuality, mirror, drawCluster, box, lamps, updateHud, updateLamps, signal, fx, updateTyreEffects, physics, keys, state, pieces, resetToRoad, placeCar, placeCamera, updateChunks, updateTraffic, biomeIndex, traffic, chunks,
+if (location.hash === "#debug") window.__rfr = { startView, lakeSky, pierNow: () => { const p = lakeNear(lakes, state.z, 1600); return p && pierOf(p, roadSpot); }, packs: () => packs, get mountains() { return mountains; }, get stars() { return stars; }, get skyDome() { return skyDome; }, get farShade() { return farShade; }, get composer() { return composer; }, get wetRoad() { return wetRoad; }, get sun() { return sun; }, get crowd() { return crowd; }, get between() { return between; }, wild: () => wild, setPhoto, photoLens, look, fine, heard, checkCollisions, lakes: () => lakes, togetherTo, landName: (z) => BIOMES[biomeIndex(z)].name, lakeWhy: (z) => ({ tunnel: tunnelAt(z, 74), cov: way.covered(z, 84), ford: way.ford(z), span: way.onSpan(z, 130), rough: way.rough(z), bend: way.bends(z), wide: wide(z), canal: way.canalWithin(z, -1, LAKE_HALF + 16), hilly: way.hilly(z), lakeL: P(z, 'lakeL'), kept: way.kept(z) }), lakeGround, fetchGreen, traffic, sendOncoming, fordSpeed, startAt, fallOf, goTo, settings, across, ground, landAt, roadY, roadX, wx, critters, RAIL, get chunks() { return chunks; }, get laying() { return laying; }, get way() { return way; }, get lay() { return lay; }, CARS, setCamera, state, hours, applyTime, readHours, mixLight, get nowT() { return nowT; }, physics, keys, updateCrowd, updateReflections, updateChunks, updateTraffic, look, songs, harm, pace, damagePlayer, mend, settleWeather, updateWeather, packPreview, garage, get previews() { return previews; },  get rainFx() { return rainFx; }, get clouds() { return clouds; }, critters, updateCritters, landAt, roadX, roadY, RAIL, get journey() { return journey; }, get car() { return car; }, get composer() { return composer; }, get wild() { return wild; }, packs, BIOMES, renderer, menu, inspect, garage, wetRoad, get railOpen() { return railOpen; }, chooseCar, setCarColor, setCarFinish, startTrial, race, party, friends, startRace, setPhoto, perf, togglePart, updateParts, updateCritters, across, tunnelAt, checkRails, wreckTraffic, resetToRoad, updateChunks, physics, updateTraffic, checkCollisions, repairAll, wreckPlayer, foxes, critters, roadX, roadY, roadYaw, LANE, CARS, wx, WEATHERS, setRoute, setCar, settings, applyTime, applyQuality, mirror, drawCluster, box, lamps, updateHud, updateLamps, signal, fx, updateTyreEffects, physics, keys, state, pieces, resetToRoad, placeCar, placeCamera, updateChunks, updateTraffic, biomeIndex, traffic, chunks,
   get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; } };
 
 applyHud();

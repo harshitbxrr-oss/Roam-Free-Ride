@@ -227,7 +227,7 @@ const MARCH = `
     gl_FragColor = vec4(L, 0.0, 1.0 - T);
   }`;
 const DOME = `
-  precision highp sampler3D; uniform sampler3D uNoise; uniform sampler2D uOld, uNew; uniform vec3 uSun, uSky; uniform vec2 uBlown, uFromOld, uFromNew; uniform float uGlow, uCover, uMix; varying vec3 vDir;
+  precision highp sampler3D; uniform sampler3D uNoise; uniform sampler2D uOld, uNew; uniform vec3 uSun, uSky; uniform vec2 uBlown, uFromOld, uFromNew; uniform float uGlow, uCover, uMix, uGap; varying vec3 vDir;
   ${COMMON}
   vec2 place(vec2 at) { vec3 q = normalize(vec3(at.x, max(2.0 - dot(at, at) / (2.0 * RE), 0.0), at.y)); return q.xz / (1.0 + q.y) / 1.01 * 0.5 + 0.5; }
   void main() {
@@ -251,14 +251,14 @@ const DOME = `
     float comb = textureLod(uNoise, vec3(hi * vec2(0.012, 0.05), 0.8), 0.0).r, fine = textureLod(uNoise, vec3(hi * vec2(0.05, 0.24) + comb, 0.15), 0.0).g;
     float ice = smoothstep(0.5, 0.85, comb) * (0.35 + 0.65 * fine) * 0.42 * (1.0 - uCover) * smoothstep(0.02, 0.2, d.y) * (1.0 - c.a);
     col += uSky * vec3(1.5, 1.36, 1.24) * (0.8 + pow(toSun, 6.0) * uGlow) * ice;
-    float low = smoothstep(0.004, 0.05, d.y); gl_FragColor = vec4(col, min(c.a + ice, 1.0)) * low;
+    float low = smoothstep(0.004, 0.05, d.y); gl_FragColor = vec4(col, min(c.a + ice, 1.0)) * low * (1.0 - uGap * (1.0 - uCover) * smoothstep(0.965, 0.988, dot(d, uSun)));      // seen from a lake, the clouds part before the sun and the moon
   }`;
 /** u: the shared values uSun (a direction) and uSky (the horizon's colour). */
 export function makeClouds(uSun, uSky) {
   const rt = () => new THREE.WebGLRenderTarget(SIZE, SIZE, { depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
   const maps = [rt(), rt(), rt()], when = [new THREE.Vector2(), new THREE.Vector2(), new THREE.Vector2()], drawn = new THREE.Vector3(), blown = new THREE.Vector2(3.1, 5.7), tiles = [];
   for (let y = 0; y < SIZE; y += TILE) for (let x = 0; x < SIZE; x += TILE) { const f = (v) => Math.max(0, Math.abs(v + TILE / 2 - SIZE / 2) - TILE / 2) / (SIZE / 2); if (Math.hypot(f(x), f(y)) < 1.01) tiles.push([x, y]); }
-  const mat = new THREE.ShaderMaterial({ uniforms: { uNoise: { value: null }, uOld: { value: maps[0].texture }, uNew: { value: maps[1].texture }, uSun: { value: uSun }, uSky: { value: uSky }, uBlown: { value: blown }, uFromOld: { value: new THREE.Vector2() }, uFromNew: { value: new THREE.Vector2() }, uGlow: { value: 1 }, uCover: { value: 0 }, uMix: { value: 1 }, uTime: { value: 0 } },
+  const mat = new THREE.ShaderMaterial({ uniforms: { uNoise: { value: null }, uOld: { value: maps[0].texture }, uNew: { value: maps[1].texture }, uSun: { value: uSun }, uSky: { value: uSky }, uBlown: { value: blown }, uFromOld: { value: new THREE.Vector2() }, uFromNew: { value: new THREE.Vector2() }, uGlow: { value: 1 }, uCover: { value: 0 }, uMix: { value: 1 }, uGap: { value: 0 }, uTime: { value: 0 } },
     vertexShader: "varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }", fragmentShader: DOME, transparent: true, premultipliedAlpha: true, depthWrite: false, side: THREE.BackSide, fog: false });
   const dome = new THREE.Mesh(new THREE.SphereGeometry(2200, 48, 24), mat); dome.renderOrder = -1; dome.frustumCulled = false; dome.visible = false;
   const march = new THREE.ShaderMaterial({ uniforms: { uNoise: { value: null }, uSun: { value: drawn }, uBlown: { value: new THREE.Vector2() }, uCover: { value: 0 }, uTurn: { value: 0 } }, vertexShader: "varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }", fragmentShader: MARCH, depthTest: false, depthWrite: false });

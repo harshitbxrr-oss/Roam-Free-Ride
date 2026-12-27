@@ -7,21 +7,22 @@ const way = (right, up) => { const a = right * Math.PI / 180, e = up * Math.PI /
 /* Where they stand: ahead of you, in the gap between the mountains (the peaks beside it reach up to 25 degrees), so that they are really seen. */
 export const MOON = way(-12, 18.5), NOON = way(-10, 21), LOW = way(-12, 15);
 /** Where the moon stands just now. By a lake it hangs over the water, just risen behind the mountains there. */
-export const moon = MOON.clone(); const over = new THREE.Vector3();
-let sky = null;      // how high the mountains reach (degrees), for every 3 degrees round the horizon
-function skyline(mountains, eye) {
-  const top = new Float32Array(120), v = new THREE.Vector3(); mountains.updateMatrixWorld(true);
-  mountains.traverse((o) => { const p = o.geometry?.attributes?.position; if (!p) return; for (let k = 0; k < p.count; k++) { v.fromBufferAttribute(p, k).applyMatrix4(o.matrixWorld).sub(eye); const a = Math.round(Math.atan2(v.x, -v.z) * 180 / Math.PI / 3 + 120) % 120, e = Math.atan2(v.y, Math.hypot(v.x, v.z)) * 180 / Math.PI; if (e > top[a]) top[a] = e; } });
+export const moon = MOON.clone();
+let sky = null;      // how high the mountains reach (as a slope), for every 3 degrees round the horizon
+function skyline(mountains) {
+  const top = new Float32Array(120);
+  mountains.traverse((o) => { const p = o.geometry?.attributes?.position; if (!p) return; for (let k = 0; k < p.count; k++) { const x = p.getX(k), z = p.getZ(k), a = Math.round(Math.atan2(x, -z) * 180 / Math.PI / 3 + 120) % 120, e = p.getY(k) / Math.hypot(x, z); if (e > top[a]) top[a] = e; } });
   return top;
 }
-/** out: null, or { x, z } the way out over the lake; near: how close we are to the lake place, 0 to 1. Tells whether the moon has moved. */
-export function moveMoon(mountains, eye, out, near) {
-  if (!out || near <= 0) { if (moon.angleTo(MOON) < 0.001) return false; moon.copy(MOON); return true; }
-  sky ||= skyline(mountains, eye); const az = Math.atan2(out.x, -out.z) * 180 / Math.PI; let best = 0, low = 99;
-  for (let d = -15; d <= 15; d += 3) { const a = az + d, h = sky[Math.round(a / 3 + 120) % 120]; if (h + Math.abs(d) * 0.25 < low) { low = h + Math.abs(d) * 0.25; best = d; } }      // over a saddle between two peaks
-  over.copy(way(az + best, Math.min(26, sky[Math.round((az + best) / 3 + 120) % 120] + 2.6)));
-  const a0 = Math.atan2(MOON.x, -MOON.z), a1 = Math.atan2(over.x, -over.z), e0 = Math.asin(MOON.y), e1 = Math.asin(over.y), k = near * near * (3 - 2 * near), a = a0 + Math.atan2(Math.sin(a1 - a0), Math.cos(a1 - a0)) * k, e = e0 + (e1 - e0) * k + 0.12 * Math.sin(Math.PI * k);
-  over.set(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)); if (moon.angleTo(over) < 0.0015) return false; moon.copy(over); return true;
+const TURN = 180 / Math.PI, azimuth = (v) => Math.atan2(v.x, -v.z);
+/** Where the sun or the moon, which stands at `from` over the road, is seen from a lake: low in the gap between two peaks across the water. out: { x, z } the way out over the lake;
+    near: 0 on the road, 1 at the lake; tall: how high the mountains stand just now. Gives how far (rad) it has been carried round. */
+export function overLake(from, mountains, out, near, tall, to, least = 0) {
+  if (!out || near <= 0) { to.copy(from); return 0; }
+  sky ||= skyline(mountains); const az = azimuth(out) * TURN, at = (d) => Math.atan(sky[Math.round((az + d) / 3 + 120) % 120] * tall) * TURN; let best = 0, low = 99;
+  for (let d = -15; d <= 15; d += 3) { const h = at(d) + Math.abs(d) * 0.25; if (h < low) { low = h; best = d; } }
+  const a0 = azimuth(from), a1 = (az + best) / TURN, e0 = Math.asin(from.y), e1 = Math.min(26, Math.max(least, Math.max(at(best - 3), at(best), at(best + 3)) + 1.9)) / TURN, k = near * near * (3 - 2 * near), turned = Math.atan2(Math.sin(a1 - a0), Math.cos(a1 - a0)) * k, a = a0 + turned, e = e0 + (e1 - e0) * k + 0.12 * Math.sin(Math.PI * k);
+  to.set(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)); return turned;
 }
 /** The face of the moon, drawn once: pale highlands, dark seas, craters with bright rays. */
 let face = null;

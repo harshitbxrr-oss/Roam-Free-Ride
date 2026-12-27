@@ -322,8 +322,8 @@ export function sway(m, give, time, gust) {
   });
 }
 /** Fireflies: small living lights that drift over the verges on mild nights. */
-export function fireflies(scene) {
-  const n = 160, p = new Float32Array(n * 3), s = new Float32Array(n); for (let i = 0; i < n; i++) { p.set([Math.random() * 70, Math.random(), Math.random() * 90], i * 3); s[i] = Math.random(); }
+export function fireflies(scene, n = 160, big = 1) {
+  const p = new Float32Array(n * 3), s = new Float32Array(n); for (let i = 0; i < n; i++) { p.set([Math.random() * 70, Math.random(), Math.random() * 90], i * 3); s[i] = Math.random(); }
   const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(p, 3)); g.setAttribute("seed", new THREE.BufferAttribute(s, 1));
   const u = { uT: waterU.uT, uOn: { value: 0 }, uC: { value: new THREE.Vector3() }, uRoad: { value: new THREE.Vector4() }, uH: { value: 700 } };
   const pts = new THREE.Points(g, new THREE.ShaderMaterial({ uniforms: u, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
@@ -331,7 +331,7 @@ export function fireflies(scene) {
       void main() { vec3 w; w.xz = mod(position.xz - uC.xz, vec2(70.0, 90.0)) - vec2(35.0, 45.0) + uC.xz; w.x += sin(uT * 0.4 + seed * 40.0) * 1.2; w.z += cos(uT * 0.33 + seed * 70.0) * 1.2;
         float off = w.x - (uRoad.x + (w.z - uC.z) * uRoad.y); w.y = uRoad.z + 0.7 + position.y * 2.2 + sin(uT * 0.6 + seed * 20.0) * 0.3 + (w.z - uC.z) * uRoad.w;
         vA = smoothstep(0.1, 0.9, sin(uT * (0.9 + seed) + seed * 50.0)) * step(6.4, abs(off)) * smoothstep(1.5, 5.0, length(w - cameraPosition));
-        vec4 v = viewMatrix * vec4(w, 1.0); gl_Position = projectionMatrix * v; gl_PointSize = clamp(uH * 0.09 / max(1.0, -v.z), 1.5, 9.0); }`,
+        vec4 v = viewMatrix * vec4(w, 1.0); gl_Position = projectionMatrix * v; gl_PointSize = clamp(uH * ${(0.09 * big).toFixed(3)} / max(1.0, -v.z), 1.5, ${(9 * big).toFixed(1)}); }`,
     fragmentShader: `uniform float uOn; varying float vA; void main() { float r = length(gl_PointCoord - 0.5) * 2.0; gl_FragColor = vec4(vec3(1.6, 2.6, 0.55) * uOn * vA * pow(max(0.0, 1.0 - r), 2.0), 1.0); }` }));
   pts.frustumCulled = false; pts.visible = false; pts.layers.set(1); scene.add(pts); return pts;
 }

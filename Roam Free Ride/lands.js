@@ -520,7 +520,7 @@ export function* dress(L, way, lay, o) {
   for (const f0 of way.fords) {
     const zf = f0 + Math.ceil((z1 - f0) / way.around) * way.around; if (!(zf > z1 && zf <= z0)) continue;
     yield; const F = way.fallAt(zf, o.tint, P(zf, "snow")), level = way.level(zf);
-    put(group, buildFall(F, o.water, o.rock)); group.userData.wonders?.push({ type: "crossing", x: way.x(zf) + 26, y: level + 14, z: zf, r: 50 });
+    put(group, yield* buildFall(F, o.water, o.rock)); group.userData.wonders?.push({ type: "crossing", x: way.x(zf) + 26, y: level + 14, z: zf, r: 50 });
     yield; group.add(yield* edgeWall(way, zf, level, o.rock, o.tint));
     yield; const W = crossingPiece(way, zf, ground, F); for (const g of W.flows) { const m = put(group, new THREE.Mesh(g, o.water.flow)); m.receiveShadow = true; m.renderOrder = 6; }
     W.falls.forEach((g, n) => { put(group, new THREE.Mesh(g, o.water.fall)).renderOrder = 7 + n; }); put(group, sprayOf(W.list, o.water.spray));

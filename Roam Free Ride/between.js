@@ -6,6 +6,7 @@
 import * as THREE from "three";
 import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";
 
+const MOST_TURN = 0.07;                                                   // how far one full picture may be turned (radians)
 const MOST = 10;                                                          // cars followed on their own
 const VERT = `varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 const NEAR = 3;                                                           // cars whose shadows are followed on their own
@@ -72,7 +73,7 @@ export class Between {
           else { float e = length((q - vUv) * uRes); if (e < off) { off = e; best = g; } if (e < 0.4) break; g = clamp(g + (vUv - q) * min(1.0, near_ * near_), 0.0, 1.0); }
           s = deep(g); q = goes(g, s.x, s.y);
         }
-        g = best; vec2 at = deep(g); vec3 there = vec3(0.0), from = vec3(0.0); bool road = false, fill = false, below = false;      // there: this piece of road in the full picture's own space; from: where its picture is taken
+        g = best; vec2 at = deep(g); vec3 there = vec3(0.0), from = vec3(0.0); vec2 as_ = g; float soft_ = 1.0; bool road = false, fill = false, below = false, guess = false;      // there: this piece of road in the full picture's own space; from: where its picture is taken
         if (off > 2.0) {                                                  // something stood in front of it
           if (hid >= 0 && hid < uCars) {                                  // a car
             vec3 ray = vec3((vUv * 2.0 - 1.0 + uLensNow.zw) / uLensNow.xy, -1.0); float t = -uFloor[hid].w / dot(uFloor[hid].xyz, ray);
@@ -84,10 +85,10 @@ export class Between {
               from = there - uBack[0] * float(k) * 1.1; if (from.z > -0.4) continue; vec2 e = (from.xy / -from.z * uLens.xy - uLens.zw) * 0.5 + 0.5; if (any(lessThan(e, vec2(0.002))) || any(greaterThan(e, vec2(0.998)))) continue;
               vec2 r = deep(e); if (r.y < 0.5 && abs(r.x / -from.z - 1.0) < 0.06) { g = e; road = true; } else if (r.y > 0.5 && all(greaterThan(e, uRect.xy)) && all(lessThan(e, uRect.zw))) { g = e; road = below = true; } break; } }
           }
-          if (!fill && !road) { vec2 r = deep(vUv); if (r.y < 0.5) g = mix(best, vUv, smoothstep(2.0, 5.0, off)); at = deep(g); }      // what the scenery shows at this same spot is the best there is
+          if (!fill && !road) { guess = true; vec2 r = deep(vUv); if (r.y < 0.5) g = mix(best, vUv, smoothstep(2.0, 5.0, off)); at = deep(g); }      // what the scenery shows at this same spot is the best there is
         } else if (at.y < 0.5 && at.x < 45.0) {
           road = true; there = from = vec3((g * 2.0 - 1.0 + uLens.zw) / uLens.xy * at.x, -at.x);
-          for (int i = 0; i < uCars; i++) { vec3 a = (uA[i] * vec4(there, 1.0)).xyz; if (a.y < -uH[i].y + 0.4 && all(lessThan(abs(a.xz), uH[i].xz + 0.3))) fill = true; }      // close under a car, where its dark lay: from the picture without it
+          for (int i = 0; i < uCars; i++) { vec3 a = (uA[i] * vec4(there, 1.0)).xyz; if (a.y < -uH[i].y + 0.4 && all(lessThan(abs(a.xz), uH[i].xz + 0.3))) { fill = true; vec2 o_ = abs(a.xz) - uH[i].xz; soft_ = min(soft_, 1.0 - smoothstep(-0.15, 0.28, max(o_.x, o_.y))); } }      // close under a car, where its dark lay: from the picture without it
         }
         if (fill) {                                                       // the road as it was seen before the cars were drawn
           vec2 e = (there.xy / -there.z * uLens.xy - uLens.zw) * 0.5 + 0.5; if (there.z < -0.4 && all(greaterThan(e, uRect.xy)) && all(lessThan(e, uRect.zw))) { from = there; g = e; road = below = true; }
@@ -97,7 +98,12 @@ export class Between {
           if (from.z > -0.4) break; vec2 e = (from.xy / -from.z * uLens.xy - uLens.zw) * 0.5 + 0.5; if (any(lessThan(e, vec2(0.002))) || any(greaterThan(e, vec2(0.998)))) continue;
           vec2 r = deep(e); if (r.y < 0.5 && abs(r.x / -from.z - 1.0) < 0.05) { g = e; road = true; break; }
         }
-        vec3 col = (below ? textureLod(tUnder, g, 0.0) : textureLod(tPic, g, 0.0)).rgb;
+        vec3 col = (below ? textureLod(tUnder, g, 0.0) : textureLod(tPic, g, 0.0)).rgb; if (below && soft_ < 1.0) col = mix(textureLod(tPic, as_, 0.0).rgb, col, soft_);      // (no edge between the two)
+        if (guess && !road) {                                             // nobody has seen this spot yet: the few dots about it, evenly mixed, instead of single ones strewn over it
+          vec3 all_ = vec3(0.0); float n_ = 0.0;
+          for (int k = 0; k < 6; k++) { float t_ = float(k) * 2.4; vec2 e = clamp(vUv + vec2(cos(t_), sin(t_)) * (1.0 + 0.5 * float(k)) / uRes, 0.001, 0.999), d_ = deep(e); float w_ = d_.y > 0.5 ? 0.02 : 1.0; all_ += textureLod(tPic, e, 0.0).rgb * w_; n_ += w_; }
+          col = mix(col, all_ / n_, smoothstep(2.0, 4.0, off));
+        }
         if (road) {                                                       // the shadows of the cars go with the cars, over a road that does not
           float now_ = 0.0, close = 0.0;
           for (int i = 0; i < uCars; i++) {
@@ -167,7 +173,9 @@ export class Between {
     return o;
   }
   show(renderer, now) {
-    const u = this.lay.uniforms, was = renderer.getRenderTarget(), P = this.pose; const t = this.last = Math.max(P.t, Math.min(P.t + 260, Math.max(this.last, now - this.lag * 0.94)));      // (after a hold-up it rather waits than guesses too far)
+    const u = this.lay.uniforms, was = renderer.getRenderTarget(), P = this.pose; let t = Math.max(P.t, Math.min(P.t + 260, Math.max(this.last, now - this.lag * 0.94)));
+    for (const p of this.poses) if (p.t > P.t && p.t <= t && p.turn.angleTo(P.turn) > MOST_TURN) { t = p.t; break; }      // in a hard turn too much comes into view that the last full picture never saw: it is only turned so far, and the next one takes over
+    this.last = t;      // (after a hold-up it rather waits than guesses too far)
     const same = Math.abs(t - P.t) < 0.5, o = this.when(t), E = P.proj.elements; u.uSame.value = same ? 1 : 0; u.uLens.value.set(E[0], E[5], E[8], E[9]);
     u.uOld.value.compose(P.pos, P.turn, one);
     {
@@ -192,7 +200,7 @@ export class InGoes {
     const L = this.r.renderLists.get(this.scene, 0); if (L.inGoes) return; L.inGoes = true; const sort = L.sort, me = this;
     L.sort = (a, b) => {
       if (!me.mode) return sort(a, b);
-      if (me.mode === 1) { sort(a, b); me.carsLast(L.opaque); me.take(me.solid, L.opaque); me.take(me.clear, L.transparent); me.take(me.glass, L.transmissive); }
+      if (me.mode === 1) { sort(a, b); me.floors(L); me.carsLast(L.opaque); me.take(me.solid, L.opaque); me.take(me.clear, L.transparent); me.take(me.glass, L.transmissive); }
       else { L.opaque.length = L.transparent.length = L.transmissive.length = 0; for (const x of me.now) { me.stand(x.object, x.mw); (x.kind === 0 ? L.opaque : x.kind === 1 ? L.transparent : L.transmissive).push(x); } }
     };
   }
@@ -211,6 +219,8 @@ export class InGoes {
     });
     map.needsUpdate = false; sh.map = M[0]; this.maps = M;
   }
+  /** Light and shade that lie on the road itself (in the tunnels) are drawn with the solid things, before the cars: the road put by from under them must have them too. */
+  floors(L) { const t = L.transparent; let k = 0; for (let i = 0; i < t.length; i++) if (t[i].material.userData.floor) L.opaque.push(t[i]); else t[k++] = t[i]; t.length = k; }
   /** The nearest cars are drawn after everything else that is solid, so that what is behind them can be put by first. */
   carsLast(list) {
     this.cut = -1; const last = this.last; if (!last?.size) return; const own = [], n = list.length; let k = 0;

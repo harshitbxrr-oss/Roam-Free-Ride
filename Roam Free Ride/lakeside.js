@@ -11,7 +11,7 @@ const FALLS = 1.7;                          // the ground comes down this much o
 
 /** Chooses the lake places of a route. w: { around, side, own, at: [z…] the spots to try, fine(z) }. own: the lake is dug there, else it lies there already. */
 /** The wooden drive out into the lake: PIER.half to each side of its middle, wider at its end so that a car can turn round there. l: metres along it from the shore fence, w: sideways. */
-export const PIER = { half: 2.7, endHalf: 7, endLong: 14 };
+export const PIER = { half: 3.4, endHalf: 7, endLong: 14 };
 export function pierOf(p, spot) {
   if (p.pier?.c === p.c) return p.pier; const from = OUT - 1.4, to = p.own ? 136 : 142, [ax, az] = spot(p.c, p.side * from), [bx, bz] = spot(p.c, p.side * to), len = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / len, uz = (bz - az) / len;
   return (p.pier = { c: p.c, from, to, len, ux, uz, at: (x, z) => ({ l: (x - ax) * ux + (z - az) * uz, w: -(x - ax) * uz + (z - az) * ux }) });
@@ -57,10 +57,10 @@ export function lakeGravel(m) {
 const WOODY = { color: "#7a5f45", roughness: 0.88 }; let mats = null;
 function looks(gravel) {
   if (mats) return mats; const wood = new THREE.MeshStandardMaterial(WOODY);
-  wood.onBeforeCompile = (sh) => {                                 // weathered wood: grain along each piece, darker cracks
-    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vWd;").replace("#include <begin_vertex>", "#include <begin_vertex>\n vWd = position;\n #ifdef USE_INSTANCING\n vWd = position * vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz)) + instanceMatrix[3].xyz * 0.7;\n #endif");
-    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vWd; float wh(vec2 p) { return fract(sin(dot(p, vec2(12.7, 78.2))) * 43758.5); } float wn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(wh(i), wh(i + vec2(1, 0)), f.x), mix(wh(i + vec2(0, 1)), wh(i + vec2(1, 1)), f.x), f.y); }")
-      .replace("#include <color_fragment>", "#include <color_fragment>\n float g_ = wn(vec2(dot(vWd.xz, vec2(1.0, 0.8)) * 3.0, vWd.y * 40.0)) * 0.6 + wn(vWd.xz * 34.0) * 0.4; diffuseColor.rgb *= 0.62 + 0.62 * g_;");
+  wood.onBeforeCompile = (sh) => {                                 // weathered wood: the grain runs along each piece, whichever way it lies, and no two pieces are quite the same shade
+    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vWd; varying float vOwn;").replace("#include <begin_vertex>", "#include <begin_vertex>\n vec3 long_ = vec3(1.0), at_ = vec3(0.0);\n #ifdef USE_INSTANCING\n long_ = vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz)); at_ = instanceMatrix[3].xyz;\n #endif\n vec3 on_ = position * long_; vOwn = fract(sin(dot(floor(at_ * 7.0 + 0.5), vec3(12.9898, 39.425, 78.233))) * 4375.85); vWd = long_.z >= long_.y ? on_.xyz : on_.xzy; vWd.z += vOwn * 60.0;");
+    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vWd; varying float vOwn; float wh(vec2 p) { vec3 q = fract(p.xyx * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); } float wn(vec2 p) { p += 200.0; vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(wh(i), wh(i + vec2(1, 0)), f.x), mix(wh(i + vec2(0, 1)), wh(i + vec2(1, 1)), f.x), f.y); }")
+      .replace("#include <color_fragment>", "#include <color_fragment>\n float side_ = vWd.x + vWd.y * 1.3 + vOwn * 9.0, dot_ = fwidth(side_) + 1e-5, bend_ = 0.02 * sin(vWd.z * 1.7 + vOwn * 20.0);\n float fine_ = mix(0.5, wn(vec2((side_ + bend_) * 150.0, vWd.z * 2.6)), 1.0 - smoothstep(0.002, 0.007, dot_)), broad_ = mix(0.5, wn(vec2((side_ + bend_) * 34.0, vWd.z * 0.9)), 1.0 - smoothstep(0.01, 0.03, dot_));      // (finer than a dot of the screen: left out, or it would glitter)\n diffuseColor.rgb *= (0.62 + 0.3 * fine_ + 0.34 * broad_) * (0.86 + 0.28 * vOwn);");
   };
   const ground = gravel; ground.polygonOffset = true; ground.polygonOffsetFactor = -1; ground.polygonOffsetUnits = -4; ground.side = THREE.DoubleSide;
   return (mats = { wood, ground, box: new THREE.BoxGeometry(1, 1, 1), round: new THREE.CylinderGeometry(0.5, 0.56, 1, 9).translate(0, 0.5, 0) });
@@ -96,8 +96,8 @@ export function* buildLake(p, group, z0, z1, o) {
   if (here(p.c)) {                                                // the drive out over the water: planks, kerbs, a low rail, and piles down into the lake
     const D = pierOf(p, o.spot), y = topAt(p, p.c, OUT, o.road) + 0.05, [ax_, az_] = o.spot(p.c, p.side * D.from), Q_ = (s, d, h) => { const l = (d - D.from) / (D.to - D.from) * D.len; return new THREE.Vector3(ax_ + D.ux * l - D.uz * s, h, az_ + D.uz * l + D.ux * s); },      // (square to itself, however the road bends here)
        wide_ = D.to - PIER.endLong; let n = 0;
-    for (let d = D.from; d < D.to; d += 0.36) { const h = d > wide_ ? PIER.endHalf : PIER.half; beam(Q_(-h, d, y - 0.05), Q_(h, d, y - 0.05), 0.1, 0.33); if (++n % 60 === 0) yield; }
-    beam(Q_(0, D.from + 0.2, y - 0.16), Q_(0, wide_, y - 0.16), 0.05, PIER.half * 2); beam(Q_(0, wide_, y - 0.16), Q_(0, D.to, y - 0.16), 0.05, PIER.endHalf * 2);      // boards underneath: no water shows through the seams
+    for (let d = D.from; d < D.to; d += 0.36) { const h = d > wide_ ? PIER.endHalf : PIER.half; beam(Q_(-h, d, y - 0.05), Q_(h, d, y - 0.05), 0.1, 0.35); if (++n % 60 === 0) yield; }
+    beam(Q_(0, D.from + 0.2, y - 0.09), Q_(0, wide_, y - 0.09), 0.1, PIER.half * 2 + 0.1); beam(Q_(0, wide_ - 0.3, y - 0.09), Q_(0, D.to, y - 0.09), 0.1, PIER.endHalf * 2 + 0.1);      // boards underneath: no water shows through the seams
     const run = (s0, d0, s1, d1) => { const L_ = Math.hypot(s1 - s0, d1 - d0), m = Math.max(1, Math.round(L_ / 3.6)); beam(Q_(s0, d0, y + 0.1), Q_(s1, d1, y + 0.1), 0.18, 0.16); beam(Q_(s0, d0, y + 0.55), Q_(s1, d1, y + 0.55), 0.09, 0.09); for (let i = 0; i <= m; i++) { const s = mix(s0, s1, i / m), d = mix(d0, d1, i / m); post(Q_(s, d, y - 6), 6.62, 0.2); } };
     for (const e_ of [-1, 1]) { run(e_ * PIER.half, OUT + 0.8, e_ * PIER.half, wide_); run(e_ * PIER.half, wide_, e_ * PIER.endHalf, wide_); run(e_ * PIER.endHalf, wide_, e_ * PIER.endHalf, D.to); beam(Q_(e_ * PIER.half * 0.7, D.from + 1, y - 0.25), Q_(e_ * PIER.half * 0.7, D.to, y - 0.25), 0.3, 0.22); }
     run(-PIER.endHalf, D.to, PIER.endHalf, D.to); yield;

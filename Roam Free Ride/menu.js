@@ -39,7 +39,7 @@ const TABS = [
   ["video", "Video", [
     { key: "quality", label: "Graphics", options: [["verylow", "Very low"], ["low", "Low"], ["medium", "Medium"], ["high", "High"], ["ultra", "Ultra"]], help: "Higher settings draw a sharper picture. Choose a lower one if the drive isn't smooth." },
     { key: "autoRes", label: "Adaptive resolution", options: onOff, help: "Draws a slightly smaller picture for a moment when the device can't keep up." },
-    { key: "between", label: "Smooth motion", options: onOff, help: "When the device can't draw every picture in full, it works out the ones in between from the last full one. More pictures a second, but edges can look torn." },
+    { key: "between", label: "Smooth motion", options: onOff, help: "When the device can't draw every picture in full, it works out the ones in between from the last full one. Driving feels much smoother; at speed some edges can look a little rough. Off: every picture drawn in full, but far fewer of them." },
     { key: "fpsLimit", label: "Frame limit", options: [[0, "No limit"], [60, "60 FPS"], [30, "30 FPS"]], help: "30 FPS keeps laptops and phones cooler and saves the battery." },
     { key: "motionBlur", label: "Motion blur", options: onOff, help: "The edges of the picture streak at speed." },
     { key: "showFps", label: "Show FPS", options: onOff, help: "Shows how many pictures are drawn each second." },

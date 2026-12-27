@@ -101,13 +101,13 @@ if (vEye > 0.5) {      // the eye: light bends in the clear cornea, so the iris 
   return { mat, shade, hair, u };
 }
 /** Single hairs for the nearest animals: one thin blade each, rooted in the skin and lying along the coat's direction, gathered in locks that share a point. */
-function strands(g, rig, count, shaggy) {
+function* strands(g, rig, count, shaggy) {
   const A = g.attributes, ix = g.index, n = ix.count / 3, P = A.position, N = A.normal, area = new Float32Array(n), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), nn = new THREE.Vector3(), root = new THREE.Vector3(), lie = new THREE.Vector3(), side = new THREE.Vector3(), t = new THREE.Vector3(); let sum = 0, seed = 7; const R = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  for (let i = 0; i < n; i++) { a.fromBufferAttribute(P, ix.getX(i * 3)); b.fromBufferAttribute(P, ix.getX(i * 3 + 1)).sub(a); c.fromBufferAttribute(P, ix.getX(i * 3 + 2)).sub(a); area[i] = sum += b.cross(c).length() * (A.limb.getX(ix.getX(i * 3)) > 7.5 ? 0 : 1); }
+  for (let i = 0; i < n; i++) { if (i % 256 === 255) yield; a.fromBufferAttribute(P, ix.getX(i * 3)); b.fromBufferAttribute(P, ix.getX(i * 3 + 1)).sub(a); c.fromBufferAttribute(P, ix.getX(i * 3 + 2)).sub(a); area[i] = sum += b.cross(c).length() * (A.limb.getX(ix.getX(i * 3)) > 7.5 ? 0 : 1); }
   const pos = new Float32Array(count * 9), nor = new Float32Array(count * 9), col = new Float32Array(count * 9), tip = new Float32Array(count * 12), limb = new Float32Array(count * 12), coat = new Float32Array(count * 3), h = rig.h, H = rig.hipF;
   let lock = null;
   for (let i = 0; i < count; i++) {
-    const want = R() * sum; let lo = 0, hi = n - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (area[m] < want) lo = m + 1; else hi = m; }
+    if (i % 64 === 63) yield; const want = R() * sum; let lo = 0, hi = n - 1; while (lo < hi) { const m = (lo + hi) >> 1; if (area[m] < want) lo = m + 1; else hi = m; }
     const v = [0, 1, 2].map((k) => ix.getX(lo * 3 + k)); let u1 = R(), u2 = R(); if (u1 + u2 > 1) { u1 = 1 - u1; u2 = 1 - u2; } const wts = [1 - u1 - u2, u1, u2], near = v[wts.indexOf(Math.max(...wts))];
     root.set(0, 0, 0); nn.set(0, 0, 0); for (let k = 0; k < 3; k++) { root.addScaledVector(t.fromBufferAttribute(P, v[k]), wts[k]); nn.addScaledVector(t.fromBufferAttribute(N, v[k]), wts[k]); } nn.normalize();
     const id = A.limb.getX(near) % 8, leg = id > 0.5 && id < 4.5 && root.y < H * 0.8; if (id > 4.5 && id < 5.5) lie.set(0, -0.75, -0.7); else if (leg || id > 5.5 && id < 6.5) lie.set(0, -1, -0.18); else lie.set(0, root.y < H ? -0.8 : -0.42, -1);
@@ -185,15 +185,16 @@ export class Wild {
     const b = lods[1].geometry; b.computeBoundingBox(); const reach = Math.max(b.boundingBox.max.z, -b.boundingBox.min.z), wide = Math.max(0.6, b.boundingBox.max.x * 0.8);
     this.kinds[id] = { lods, hair, u, fur: null, bald: !u.uHairs.value.x, rig: s.rig, a: { ...k, id, reach, wide } };      // how far it sticks out ahead and to the side: it keeps that much off the barrier
   }
-  begin(t) { time.value = t; for (const k in this.kinds) { const K = this.kinds[k]; for (const m of K.lods) m.count = 0; if (K.fur) K.fur.count = 0; } this.grown = false; }
+  begin(t) { time.value = t; for (const k in this.kinds) { const K = this.kinds[k]; for (const m of K.lods) m.count = 0; if (K.fur) K.fur.count = 0; } this.grow(); }
   /** What can be seen: the cameras whose view counts (others needn't be drawn), and a test for hills in between. */
   sees(cams) { this.sights = cams.map((c, i) => { const f = (this.sightOf ||= [])[i] ||= new THREE.Frustum(); return f.setFromProjectionMatrix(M.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse)); }); }
   seen(x, y, z, r) { BALL.center.set(x, y, z); BALL.radius = r; return !this.sights || this.sights.some((f) => f.intersectsSphere(BALL)); }
-  /** The hairs of one kind, grown the first time one of them comes close. */
-  furOf(K, id) {
-    if (K.fur || K.bald || this.grown) return K.fur; this.grown = true;
-    const g = strands(K.lods[0].geometry, K.rig, 6000, K.u.uHairs.value.y > 0.5), gait = new THREE.InstancedBufferAttribute(new Float32Array(6 * 4), 4); gait.setUsage(THREE.DynamicDrawUsage); g.setAttribute("gait", gait);
-    const m = K.fur = new THREE.InstancedMesh(g, K.hair, 6); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.receiveShadow = true; m.castShadow = false; m.frustumCulled = false; m.count = 0; m.visible = false; m.layers.set(1); m.name = "hair-" + id; this.scene.add(m); return m;
+  /** The hairs of one kind, grown the first time one of them comes close: one kind after another, two thousandths of a second for each picture. */
+  furOf(K, id) { if (!K.fur && !K.bald && !K.growing) { K.growing = true; (this.toGrow ||= []).push([K, id, strands(K.lods[0].geometry, K.rig, 6000, K.u.uHairs.value.y > 0.5)]); } return K.fur; }
+  grow() {
+    if (!this.toGrow?.length) return; const [K, id, steps] = this.toGrow[0], end = performance.now() + 2; let r; do r = steps.next(); while (!r.done && performance.now() < end);
+    if (!r.done) return; this.toGrow.shift(); const g = r.value, gait = new THREE.InstancedBufferAttribute(new Float32Array(6 * 4), 4); gait.setUsage(THREE.DynamicDrawUsage); g.setAttribute("gait", gait);
+    const m = K.fur = new THREE.InstancedMesh(g, K.hair, 6); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.receiveShadow = true; m.castShadow = false; m.frustumCulled = false; m.count = 0; m.visible = false; m.layers.set(1); m.name = "hair-" + id; this.scene.add(m);
   }
   put(id, x, y, z, yaw, tilt, roll, size, step, go, graze, run, near, hairs) {
     const m = this.kinds[id].lods[near ? 0 : 1], n = m.count; if (n >= this.room) return;

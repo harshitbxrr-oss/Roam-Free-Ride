@@ -30,7 +30,7 @@ const LANDS = ["#4c7046", "#66904c", "#86a35a", "#8fa765", "#c0733f", "#dfe7f0",
 const CELL = 10, COLS = 128, ROWS = 128, LEFT = -COLS / 2 * CELL;
 function landPicture(w) {
   const c = document.createElement("canvas"); c.width = COLS; c.height = ROWS;
-  const g = c.getContext("2d"), line = g.createImageData(COLS, 1), known = new Int32Array(ROWS).fill(1e9); let route = "", half = null;      // half: the line being worked out
+  const g = c.getContext("2d", { willReadFrequently: true }), line = g.createImageData(COLS, 1), known = new Int32Array(ROWS).fill(1e9); let route = "", half = null;      // half: the line being worked out
   const go = (until) => { while (half) { if (half.steps.next().done) { known[half.i] = half.r; half = null; } else if (performance.now() > until) return false; } return true; };
   const draw = function* (r) {
     const z = r * CELL, y = w.roadY(z), mix = w.biomeMix(z), wet = [w.P(z, "lakeL"), w.P(z, "seaL"), w.P(z, "seaR")], woods = Math.min(0.5, w.P(z, "mtnTrees") / 2000), mid = w.roadX(z), base = [0, 0, 0];
@@ -72,7 +72,7 @@ function pin(g, kind, x, y, r) {
 }
 
 export function createMap(canvas, w, list) {
-  const g = canvas.getContext("2d"), land = landPicture(w);
+  const g = canvas.getContext("2d", { willReadFrequently: true }), land = landPicture(w);
   let next = 0, told = "";
   const tell = (places) => {                                    // the next places by name, and how far
     const html = places.slice(0, 3).map((p) => `<li><i style="background:${ICONS[p.kind]}"></i><b>${p.name}</b><span>${w.far(p.d)}</span></li>`).join("");

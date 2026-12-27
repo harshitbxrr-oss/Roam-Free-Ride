@@ -145,7 +145,7 @@ export async function handOver(renderer, t) {
   if (!(im instanceof ImageBitmap) || im.width * im.height < 1.5e6 || t.flipY || t.format !== THREE.RGBAFormat || t.type !== THREE.UnsignedByteType || t.mipmaps.length || P.get(t.source).__version !== undefined) { renderer.initTexture(t); return; }
   const told = t.onUpdate; t.onUpdate = null; t.source.dataReady = false;
   try { renderer.initTexture(t); } finally { t.source.dataReady = true; t.onUpdate = told; }      // makes room for it, still empty
-  const own = P.get(t).__webglTexture; let y = 0, rows = 32;
+  const own = P.get(t).__webglTexture; let y = 0, rows = 32, dear = 0;
   while (y < im.height) {
     const began = performance.now();
     renderer.state.bindTexture(gl.TEXTURE_2D, own);
@@ -153,7 +153,7 @@ export async function handOver(renderer, t) {
     do {
       const h = Math.min(rows, im.height - y), at = performance.now(); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, y);
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y, im.width, h, gl.RGBA, gl.UNSIGNED_BYTE, im); y += h;
-      const took = performance.now() - at; rows = took > 120 ? im.height : Math.max(16, Math.min(256, Math.round(rows * 8 / Math.max(2, took))));      // (where a strip costs as much as the whole, the rest goes at once)
+      const took = performance.now() - at; dear = took > 120 ? dear + 1 : 0; rows = dear > 3 ? im.height : Math.max(16, Math.min(256, Math.round(rows * 8 / Math.max(2, took))));      // (where every strip costs as much as the whole, the rest goes at once; a single slow one only means that the chip was busy)
     } while (y < im.height && performance.now() - began < 8);
     gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
     if (y < im.height) await nextPicture();

@@ -286,28 +286,28 @@ function rng(seed) { let s = (seed * 2654435761) >>> 0 || 1; return () => ((s = 
    separate wheels, full interiors. Vans, trucks and the bus: mint.gg (CC0, models/cars), each scaled to 1.9 m
    in its file, so they get their real length here. Traffic uses lighter copies (models/cars-real/lite).
    ===================================================================== */
-const MODEL_DIR = "models/", CAR_BUILD = "?v=8";      // raise the number when cars in cars-crafted are built anew: browsers keep a model for days and would show the old one
+const MODEL_DIR = "models/", CAR_BUILD = "?v=13";      // raise the number when cars in cars-crafted are built anew: browsers keep a model for days and would show the old one
 const built = (path) => (path.startsWith("cars-crafted/") ? path + CAR_BUILD : path);
 // Real-world cars (models/cars-brand): personal use only, the makes are trademarks.
 const CAR_FILES = { ferrari: "cars-brand/ferrari-458.glb",
-  mamba: "cars-premium/mid-engine-supercar.glb", apex: "cars-premium/concept-car.glb", valkyrie: "cars-premium/electric-luxury-fastback.glb",
-  phoenix: "cars-premium/v12-grand-tourer.glb", titan: "cars-premium/flagship-luxury-saloon.glb" };
-const PREMIUM_CARS = new Set(["mamba", "valkyrie", "phoenix", "titan"]);   // these files also hold lighter copies and collision shapes the game doesn't use
+  apex: "cars-premium/concept-car.glb", valkyrie: "cars-premium/electric-luxury-fastback.glb",
+  titan: "cars-premium/flagship-luxury-saloon.glb" };
+const PREMIUM_CARS = new Set(["valkyrie", "titan"]);   // these files also hold lighter copies and collision shapes the game doesn't use
 const REAL_CARS = new Set(["mamba", "apex", "valkyrie", "phoenix", "titan", "ferrari", "executive-sedan", "sport-sedan", "luxury-limousine", "boxy-off-roader", "luxury-suv", "rear-engine-sports-coupe",
   "grand-tourer", "muscle-coupe", "hot-hatchback", "retro-city-car", "electric-fastback", "mid-engine-supercar"]);
 const CUT_DOORS = new Set(["rear-engine-sports-coupe", "mid-engine-supercar", "grand-tourer", "muscle-coupe", "sport-sedan"]);      // modelled with the doors shut into the body
-const ENGINE_AT = { garuda: "rear", airavat: "rear", ravager: "rear", trishul: "mid", skyrazor: "mid", bijli: "electric", obsidia: "electric", stormglass: "mid", "rear-engine-sports-coupe": "rear", leviathan: "rear", "mid-engine-supercar": "mid", nemesis: "electric", wyvern: "electric", nimbus: "electric" };      // the others have it in front
+const ENGINE_AT = { mamba: "mid", garuda: "rear", airavat: "rear", ravager: "rear", trishul: "mid", skyrazor: "mid", bijli: "electric", obsidia: "electric", stormglass: "mid", "rear-engine-sports-coupe": "rear", leviathan: "rear", "mid-engine-supercar": "mid", nemesis: "electric", wyvern: "electric", nimbus: "electric" };      // the others have it in front
 const VEHICLE_LENGTH = { "electric-delivery-van": 5.6, "compact-cargo-van": 4.4, "compact-pickup-truck": 4.2, "white-garbage-truck": 8.2, "vintage-school-bus": 10.5 };
 const CARS = [
   { id: "rear", model: "rear-engine-sports-coupe", name: "Viper", note: "Agile & quick", max: 78, acc: 19, turn: 1.8 },
-  { id: "super", model: "mid-engine-supercar", name: "Venom", note: "Sleek & sharp", max: 86, acc: 21, turn: 1.6 },
+  { id: "super", model: "mid-engine-supercar", name: "Venom", note: "Sleek & sharp", max: 86, acc: 21, turn: 1.6, color: "#8a0f46" },
   { id: "gt", model: "grand-tourer", name: "Cobra", note: "Classic & bold", max: 80, acc: 18, turn: 1.5 },
   { id: "v8", model: "muscle-coupe", name: "Python", note: "Heavy & muscular", max: 76, acc: 19, turn: 1.4 },
-  { id: "mamba", model: "mamba", name: "Mamba", note: "Fast, lethal & black", max: 88, acc: 22, turn: 1.65, color: "#15171b" },
+  { id: "mamba", model: "mamba", name: "Mamba", note: "Fast, lethal & black", max: 88, acc: 22, turn: 1.65 },
   { id: "apex", model: "apex", name: "Apex", note: "Top performer · fastest", max: 92, acc: 23, turn: 1.7 },
   { id: "valkyrie", model: "valkyrie", name: "Valkyrie", note: "Elegant & aerodynamic", max: 88, acc: 22, turn: 1.75 },
   { id: "phoenix", model: "phoenix", name: "Phoenix", note: "Bright & fiery · V12", max: 85, acc: 20, turn: 1.55 },
-  { id: "orion", model: "sport-sedan", name: "Orion", note: "Silver cruiser", max: 80, acc: 18, turn: 1.45, color: "#c6cacf" },
+  { id: "orion", model: "sport-sedan", name: "Orion", note: "Midnight-blue cruiser", max: 80, acc: 18, turn: 1.45, color: "#16305c" },
   { id: "titan", model: "titan", name: "Titan", note: "Largest & heaviest", max: 74, acc: 16, turn: 1.3 },
 ];
 CARS.push(...CRAFTED);         // the cars built for this game
@@ -593,7 +593,6 @@ async function loadModels(onProgress) {
     }
     if (n === "apex") prepareConcept(m);
     m.traverse((o) => { if (o.isMesh) for (const mat of [].concat(o.material)) if (mat.name === "Plate" && mat.map) mat.map = isCrafted(n) ? craftedPlate(mat.map, n) : renamedPlates(mat.map, PREMIUM_CARS.has(n) ? "premium" : "real"); });
-    if (n === "tesseract") m.traverse((o) => { if (o.isMesh && /^Plate(_Back)?$/.test(o.material.name)) { o.position.y -= 0.125; o.position.z += 0.105; } });      // down out of the way of its exhausts
     if (!REAL_CARS.has(n)) fit(m, n);
     if (n === "ferrari") ferrariFinish(m);
     m.traverse((o) => { if (o.isMesh) { lightUp(o.material); for (const k of ["map", "normalMap", "roughnessMap"]) if (o.material[k]) o.material[k].anisotropy = 16; } });
@@ -603,7 +602,6 @@ async function loadModels(onProgress) {
       const t = new THREE.MeshStandardMaterial({ name: g.name, color: "#0c1014", metalness: 0.1, roughness: 0.03, transparent: true, opacity: 0.3, side: g.side, envMapIntensity: g.envMapIntensity }); if (/head|lamp|light/i.test(g.name + o.name)) { t.color.set("#ffffff"); t.opacity = 0.18; } o.material = t;
     });
     raiseScreen(m, n);
-    if (n === "mamba") joinToLid(m, "Engine_Cover", (p) => p.y > 1.015 && p.z < -1.8);      // its wing stands on the engine cover
     if (into === templates && (CUT_DOORS.has(n) || isCrafted(n))) { await breathe(); cutDoors(m); await breathe(); cutLids(m, ENGINE_AT[n]); await breathe(); }      // a frame is drawn between the long steps
     if (into === templates && n !== "apex" && n !== "ferrari") { lineCabin(m); await breathe(); }
     if (into === templates) { dressSurfaces(m); await breathe(); }
@@ -713,13 +711,20 @@ function prepareConcept(m) {
     }
   });
   const paint = [...area].sort((x, y) => y[1] - x[1])[0]?.[0];
-  if (paint) paint.name = "Paint_Body";
+  if (paint) { paint.name = "Paint_Body"; paint.metalness = Math.min(paint.metalness, 0.5); }      // (as pure metal it had no colour of its own: black in the shade, one red glare in the sun)
   m.traverse((o) => {                                           // whole wheels (tyre, rim, brake) turn and steer together
     const w = /^Wheel(Front|Rear)([LR])$/.exec(o.name);
     if (w) o.name = "Wheel_" + (w[1] === "Front" ? "F" : "R") + w[2];
   });
   const W = new THREE.Group().add(m);
   W.updateMatrixWorld(true);
+  m.traverse((o) => {                                           // the model stands with its front wheels turned: put every wheel straight ahead, the game steers them itself
+    if (!/^Wheel_[FR][LR]$/.test(o.name)) return;
+    const X = new THREE.Vector3(1, 0, 0), up = o.parent.getWorldQuaternion(new THREE.Quaternion()), all = o.getWorldQuaternion(new THREE.Quaternion()), turn = new THREE.Quaternion();
+    const axle = X.clone().applyQuaternion(all); all.premultiply(turn.setFromUnitVectors(axle, axle.x < 0 ? X.clone().negate() : X));
+    const high = new THREE.Vector3(0, 1, 0).applyQuaternion(all); all.premultiply(turn.setFromAxisAngle(X, -Math.atan2(high.z, high.y)));
+    o.quaternion.copy(up.invert().multiply(all)); o.updateMatrix(); o.updateMatrixWorld(true);
+  });
   const box = new THREE.Box3().setFromObject(W), c = box.getCenter(new THREE.Vector3());
   let ground = Infinity;                                        // stand it on its tyres, not on its underside
   m.traverse((o) => { if (o.isMesh && /^Tire/.test([].concat(o.material)[0]?.name || "")) ground = Math.min(ground, new THREE.Box3().setFromObject(o, true).min.y); });      // (true: the tyre itself; its box is turned, and a corner of that hangs 16 cm lower)

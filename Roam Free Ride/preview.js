@@ -14,7 +14,7 @@ async function thumb(model) {
 const nameOf = (model) => model.replace(/^own:/, "own-").replace(/[^\w-]/g, "_");
 const ask = (model) => {
   if (!kept.has(model)) kept.set(model, (async () => {
-    const r = await fetch(DIR + nameOf(model) + ".rfp"); if (!r.ok) throw new Error("no preview");
+    const r = await fetch(DIR + nameOf(model) + ".rfp?v=13"); if (!r.ok) throw new Error("no preview");
     let b = new Uint8Array(await r.arrayBuffer());
     if (b[0] === 31 && b[1] === 139) b = new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());
     const n = new DataView(b.buffer).getUint32(0, true), h = JSON.parse(new TextDecoder().decode(b.subarray(4, 4 + n))); let at = 4 + n;
@@ -30,7 +30,7 @@ const ask = (model) => {
 const PAINT = { metallic: [0.3, 0.86], gloss: [0.16, 0], fibre: [0.34, 0.55] };
 export function makePreviews({ stage, shadow, photos }) {
   const u = { uPaint: { value: new THREE.Color() }, uOwn: { value: 1 }, uRough: { value: 0 }, uMetal: { value: 0 }, uFinish: { value: 0 } };
-  const m = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 1, metalness: 1, clearcoat: 1, clearcoatRoughness: 0.03 });
+  const m = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 1, metalness: 1, clearcoat: 1, clearcoatRoughness: 0.03, side: THREE.DoubleSide });
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, u);
     s.vertexShader = "attribute vec3 look; varying vec3 vLook;\n" + s.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvLook = look;");

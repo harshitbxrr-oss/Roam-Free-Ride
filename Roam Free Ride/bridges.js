@@ -9,7 +9,7 @@ const DOWN = 100, EDGE = 16.3;                                    // the road's 
 /* z: its middle · hb: half its length · tall: how high the road runs over the water · sea: 1 the open sea lies on its right */
 export const SPANS = {
   valley: [{ z: -1330, hb: 200, kind: "teal", name: "The teal gorge bridge", tall: 26, ramp: 240 }, { z: -2340, hb: 330, kind: "red", name: "The great red bridge", tall: 27, ramp: 250 }, { z: -3640, hb: 330, kind: "white", name: "The white needles", tall: 28, ramp: 250 }],
-  india: [{ z: -5560, hb: 215, kind: "yellow", name: "The golden gorge bridge", tall: 48, ramp: 120, gorge: 1 }, { z: -7850, hb: 300, kind: "white", name: "The white needles", tall: 26, ramp: 250, below: 13 }, { z: -9380, hb: 330, kind: "long", name: "The long bridge of Kutch", tall: 22, ramp: 240, below: 9 },
+  india: [{ z: -5560, hb: 215, kind: "yellow", name: "The golden gorge bridge", tall: 48, ramp: 120, gorge: 1 }, { z: -9380, hb: 330, kind: "long", name: "The long bridge of Kutch", tall: 22, ramp: 240, below: 9 },
     { z: -10560, hb: 270, kind: "red", name: "The red sea link", tall: 26, ramp: 240, below: 4, sea: 1 }, { z: -13860, hb: 300, kind: "teal", name: "The teal sea bridge", tall: 26, ramp: 270, below: 4, sea: 1 }],
 };
 /* tower: its model and how high it stands over the road · at: where the towers stand (share of hb, or metres) · lanes: how far from the middle the ships pass, near the bridge and out on the water */

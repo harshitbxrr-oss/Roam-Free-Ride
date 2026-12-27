@@ -2082,6 +2082,7 @@ function initWorldMaterials() {
     sh.fragmentShader = sh.fragmentShader
       .replace("#include <common>", `#include <common>
         uniform sampler2D uRefl, uMarks; uniform mat4 uReflM; uniform float uReflOn, uWater, uRain, uNow, uSnowy; uniform vec2 uTun, uSand, uWhite; uniform sampler2D tSand; varying vec3 vRoad;
+        uniform float uPave; float track(float z) { return smoothstep(-130.0, 130.0, uSand.x - z) * smoothstep(-130.0, 130.0, z - uSand.y) * (1.0 - uPave * smoothstep(-0.25, 0.25, sin((uSand.x - z) * 0.0083776 + 0.6))); }      // how much of the road is sand here: in Rajasthan it is a proper road again every few hundred metres
         uniform float uPom;
         // (a plain texture2D inside an "if" is carried out for every dot all the same; told how fast the spot moves from dot to dot, it is only made where it is wanted)
         vec4 tg(sampler2D t, vec2 p, vec2 dx, vec2 dy, float k, float o) { return textureGrad(t, p * k + o, dx * k, dy * k); }
@@ -2115,7 +2116,7 @@ function initWorldMaterials() {
         bool bare_ = max(stretch(vRoad.z - uFord.x), stretch(vRoad.z - uFord.y)) > 0.985 && uSnowy <= 0.0 && (vRoad.z > uWhite.x + 60.0 || vRoad.z < uWhite.y - 60.0);      // loose stones cover all of the tarmac here: its own cracks needn't be followed
         { vec2 wx = dFdx(vRoad.xz), wy = dFdy(vRoad.xz), ux = dFdx(vMapUv), uy = dFdy(vMapUv); float det = wx.x * wy.y - wy.x * wx.y; vec3 E = cameraPosition - vRoad;
           if (pom_ > 0.01 && abs(det) > 1e-12) { vec2 d = -E.xz / max(E.y, 0.22 * length(E.xz)), c = vec2(d.x * wy.y - wy.x * d.y, wx.x * d.y - d.x * wx.y) / det; slide_ = (ux * c.x + uy * c.y) * 5.0;      // metres across and along the road for every metre down
-            if (!bare_) { float loose = max(smoothstep(-130.0, 130.0, uSand.x - vRoad.z) * smoothstep(-130.0, 130.0, vRoad.z - uSand.y), max(uSnowy, smoothstep(-60.0, 60.0, uWhite.x - vRoad.z) * smoothstep(-60.0, 60.0, vRoad.z - uWhite.y))), deep = mix(0.024, 0.075, loose) * pom_; vec2 q = pUv_ * 5.0, go = slide_ * deep; float n_ = clamp(ceil(length(c) * deep * 1.25), 2.0, 10.0), by_ = 1.0 / n_; go *= by_; float crackd = smoothstep(0.42, 0.62, textureLod(uMarks, q / 71.0 + 0.2, 0.0).b), lay = 0.0, was = 0.0, h = 1.0 - roadHigh(q, loose, crackd);
+            if (!bare_) { float loose = max(track(vRoad.z), max(uSnowy, smoothstep(-60.0, 60.0, uWhite.x - vRoad.z) * smoothstep(-60.0, 60.0, vRoad.z - uWhite.y))), deep = mix(0.024, 0.075, loose) * pom_; vec2 q = pUv_ * 5.0, go = slide_ * deep; float n_ = clamp(ceil(length(c) * deep * 1.25), 2.0, 10.0), by_ = 1.0 / n_; go *= by_; float crackd = smoothstep(0.42, 0.62, textureLod(uMarks, q / 71.0 + 0.2, 0.0).b), lay = 0.0, was = 0.0, h = 1.0 - roadHigh(q, loose, crackd);
             for (int i = 0; i < 10; i++) { if (lay >= h || i >= int(n_)) break; was = h - lay; q += go; lay += by_; h = 1.0 - roadHigh(q, loose, crackd); }      // (as many steps as the slide has dots on the screen: finer ones could not be seen)
             if (lay > 0.0) { float over = lay - h; q -= go * over / max(over + was, 1e-3); } sunk_ = h * pom_; pUv_ = q / 5.0; } } }
         #define vMapUv pUv_
@@ -2160,7 +2161,7 @@ function initWorldMaterials() {
           diffuseColor.rgb = mix(diffuseColor.rgb, pack, on); puddle *= 1.0 - on; damp *= 1.0 - on; snowy = max(snowy, on);
         }
         // the desert: no proper road, only a track worn in the sand
-        float sandy = smoothstep(-130.0, 130.0, uSand.x - vRoad.z) * smoothstep(-130.0, 130.0, vRoad.z - uSand.y), relief = 0.0;
+        float sandy = track(vRoad.z), relief = 0.0;
         if (sandy > 0.002 || snowy > 0.01) {
           float l1 = lumps(own_, ox, oy), ruts = clamp(tracks, 0.0, 1.0);
           sandy = smoothstep(0.0, 0.3, sandy * 1.35 - l1 * 0.35);
@@ -2211,15 +2212,15 @@ function initWorldMaterials() {
   mats.line = new THREE.MeshStandardMaterial({ color: "#d9d6cc", roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -2 });
   mats.dash = new THREE.MeshStandardMaterial({ color: "#e0a63c", roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -2 });
   for (const m of [mats.line, mats.dash]) m.onBeforeCompile = (sh) => {               // no paint on sand
-    sh.uniforms.uSand = wetRoad.u.uSand; sh.uniforms.uWhite = wetRoad.u.uWhite; sh.uniforms.uTun = wetRoad.u.uTun; sh.uniforms.uFord = wetRoad.u.uFord; sh.uniforms.uReach = wetRoad.u.uReach;
+    sh.uniforms.uSand = wetRoad.u.uSand; sh.uniforms.uPave = wetRoad.u.uPave; sh.uniforms.uWhite = wetRoad.u.uWhite; sh.uniforms.uTun = wetRoad.u.uTun; sh.uniforms.uFord = wetRoad.u.uFord; sh.uniforms.uReach = wetRoad.u.uReach;
     sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying float vAlong;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvAlong = (modelMatrix * vec4(position, 1.0)).z;");
-    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying float vAlong; uniform vec2 uSand, uFord, uWhite, uTun; uniform float uReach; float stretch(float f) { return 1.0 - smoothstep(uReach - 10.0, uReach, abs(f)); }").replace("void main() {", "void main() {\n  if (smoothstep(-130.0, 130.0, uSand.x - vAlong) * smoothstep(-130.0, 130.0, vAlong - uSand.y) > 0.22 + 0.12 * sin(vAlong * 1.7) + 0.06 * sin(vAlong * 5.3)) discard;\n  if (smoothstep(-60.0, 60.0, uWhite.x - vAlong) * smoothstep(-60.0, 60.0, vAlong - uWhite.y) * step(80.0, min(abs(vAlong - uTun.x), abs(vAlong - uTun.y))) > 0.4 + 0.12 * sin(vAlong * 1.7)) discard;\n  if (max(stretch(vAlong - uFord.x), stretch(vAlong - uFord.y)) > 0.3 + 0.15 * sin(vAlong * 1.7) + 0.06 * sin(vAlong * 5.3)) discard;");
+    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying float vAlong; uniform vec2 uSand, uFord, uWhite, uTun; uniform float uReach, uPave; float track(float z) { return smoothstep(-130.0, 130.0, uSand.x - z) * smoothstep(-130.0, 130.0, z - uSand.y) * (1.0 - uPave * smoothstep(-0.25, 0.25, sin((uSand.x - z) * 0.0083776 + 0.6))); } float stretch(float f) { return 1.0 - smoothstep(uReach - 10.0, uReach, abs(f)); }").replace("void main() {", "void main() {\n  if (track(vAlong) > 0.22 + 0.12 * sin(vAlong * 1.7) + 0.06 * sin(vAlong * 5.3)) discard;\n  if (smoothstep(-60.0, 60.0, uWhite.x - vAlong) * smoothstep(-60.0, 60.0, vAlong - uWhite.y) * step(80.0, min(abs(vAlong - uTun.x), abs(vAlong - uTun.y))) > 0.4 + 0.12 * sin(vAlong * 1.7)) discard;\n  if (max(stretch(vAlong - uFord.x), stretch(vAlong - uFord.y)) > 0.3 + 0.15 * sin(vAlong * 1.7) + 0.06 * sin(vAlong * 5.3)) discard;");
   };
   mats.iron = new THREE.MeshStandardMaterial({ color: "#8f959b", roughness: 0.42, metalness: 0.8, side: THREE.DoubleSide });
   mats.ironMany = mats.iron.clone();                                     // the same iron for posts drawn many at once: one program each, never swapped
   mats.tubeLamp = new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 3.9, 2.5) });
-  mats.tubeShade = new THREE.MeshBasicMaterial({ vertexColors: true, userData: { floor: true }, color: new THREE.Color(0.22, 0.21, 0.2), transparent: true, blending: THREE.MultiplyBlending, premultipliedAlpha: true, toneMapped: false, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
-  mats.tubeGlow = new THREE.MeshBasicMaterial({ vertexColors: true, userData: { floor: true }, color: new THREE.Color(0.075, 0.056, 0.034), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
+  mats.tubeShade = new THREE.MeshBasicMaterial({ vertexColors: true, userData: { floor: true }, color: new THREE.Color(1, 0.88, 0.74), transparent: true, blending: THREE.MultiplyBlending, premultipliedAlpha: true, toneMapped: false, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
+  mats.tubeGlow = new THREE.MeshBasicMaterial({ vertexColors: true, userData: { floor: true }, color: new THREE.Color(0.026, 0.0225, 0.0185), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 });
   mats.water = new THREE.MeshPhysicalMaterial({ color: "#0f2a33", roughness: 0.04, metalness: 0, normalMap: waveNormalMap(),
                                                 normalScale: new THREE.Vector2(0.12, 0.12), envMapIntensity: 0.75 });
   Object.assign(waterU, { uRefl: wetRoad.u.uRefl, uReflM: wetRoad.u.uReflM, uReflOn: wetRoad.u.uReflOn, uLake: wetRoad.lake });      // the lakes and the seas mirror the real world round them
@@ -2567,7 +2568,7 @@ function ribbon(z0, z1, a, b, lift, keep, step = 2) {
 // too low beside the road to show in a puddle: left out of the mirrored picture, which saves about half its work
 const LEANS = new Set(["rock", "boulder", "log", "stump"]), leanQ = new THREE.Quaternion(), leanV = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
 const LOW_LYING = new Set(["rock", "boulder", "log", "fern", "wildflower", "moss", "succulent", "stump", "shrub2", "sapling"]);
-const wetRoad = { lake: { value: new THREE.Vector4(0, 0, 0, 0) }, tone: { value: new THREE.Vector3(1, 1, 1) }, show: 0, rt: null, cam: null, turn: 0, u: { uRefl: { value: null }, uReflM: { value: new THREE.Matrix4() }, uReflOn: { value: 0 }, uWater: { value: 0 }, uSnowy: { value: 0 }, uSand: { value: new THREE.Vector2(-1e6, -1e6) }, uWhite: { value: new THREE.Vector2(-1e6, -1e6) }, uFord: { value: new THREE.Vector2(1e6, 1e6) }, uReach: { value: 350 }, uBed: { value: null }, tSand: { value: null }, uTun: { value: new THREE.Vector2(1e6, 1e6) }, uMarks: { value: null }, uRain: { value: 0 }, uNow: { value: 0 }, uPom: { value: 0 } } };
+const wetRoad = { lake: { value: new THREE.Vector4(0, 0, 0, 0) }, tone: { value: new THREE.Vector3(1, 1, 1) }, show: 0, rt: null, cam: null, turn: 0, u: { uRefl: { value: null }, uReflM: { value: new THREE.Matrix4() }, uReflOn: { value: 0 }, uWater: { value: 0 }, uSnowy: { value: 0 }, uSand: { value: new THREE.Vector2(-1e6, -1e6) }, uPave: { value: 0 }, uWhite: { value: new THREE.Vector2(-1e6, -1e6) }, uFord: { value: new THREE.Vector2(1e6, 1e6) }, uReach: { value: 350 }, uBed: { value: null }, tSand: { value: null }, uTun: { value: new THREE.Vector2(1e6, 1e6) }, uMarks: { value: null }, uRain: { value: 0 }, uNow: { value: 0 }, uPom: { value: 0 } } };
 const mirrorsRoad = () => inspect.on || settings.reflections && !LOW_MEM && (settings.quality === "high" || settings.quality === "ultra");
 /** One tiling picture holding everything uneven about the road: hollows where water stays (red), cracks (green) and stains (blue). */
 function roadMarks() {
@@ -4193,7 +4194,7 @@ function slipstream() {
 /** How much of a sand track the road is at z (0: tarmac, 1: all sand), and how it goes up and down under a wheel there (m). */
 /** 1 where the road itself is packed snow the whole year. */
 const whiteRoad = (z) => (way && !tunnelAt(z) ? way.white(z) * (1 - way.rough(z)) : 0);
-const sandTrack = (z) => { const s = wetRoad.u.uSand.value; return smooth(-130, 130, s.x - z) * smooth(-130, 130, z - s.y); };
+const sandTrack = (z) => { const s = wetRoad.u.uSand.value; return smooth(-130, 130, s.x - z) * smooth(-130, 130, z - s.y) * (1 - wetRoad.u.uPave.value * smooth(-0.25, 0.25, Math.sin((s.x - z) * 0.0083776 + 0.6))); };
 /* Loose ground rises and falls in long, gentle waves, slanting across the track. The road's picture has the same waves (swell in its shader), so what you see is what the tyres run over. */
 const bumpAt = (x, z) => 0.034 * Math.sin(z * 0.21 + x * 0.27) + 0.02 * Math.sin(z * 0.37 - x * 0.6 + 1.3) + 0.008 * Math.sin(z * 0.83 + x * 0.9);
 /** How much of the small unevenness of plain tarmac comes through: next to nothing. A car is shaken only where the road is really rough: sand, stones, packed snow. */
@@ -5187,6 +5188,7 @@ function settleWeather(dt) {
   for (let i = i0 - 2; i <= i0 + 9; i++) if (tunnelIn(i)) { const z = -(i + 0.5) * CHUNK; if (Math.abs(z - state.z) < Math.abs(near - state.z)) { next = near; near = z; } else next = z; }
   {      // the stretch of desert nearest to here, where the road is a track of sand
     const k = Math.floor((-state.z + BIOME_OFFSET) / BIOME_LEN), at = ROUTE.length === 1 ? (DESERTS.includes(ROUTE[0]) ? 0 : null) : [k, k + 1, k - 1].find((q) => DESERTS.includes(ROUTE[mod(q, ROUTE.length)])) ?? null, s = wetRoad.u.uSand.value;
+    wetRoad.u.uPave.value = way && at !== null && ROUTE.length > 1 ? 1 : 0;
     if (at === null) s.set(-1e6, -1e6); else if (ROUTE.length === 1) s.set(1e6, -1e6); else s.set(BIOME_OFFSET - at * BIOME_LEN, BIOME_OFFSET - (at + 1) * BIOME_LEN);
   }
   {      // and the pass where the road lies under snow

@@ -1965,7 +1965,7 @@ function makeSkyDome(tex) {
     a touch of colour fringing towards the corners. The scene is drawn in full light range first, so the glow
     comes from what is really bright, then the film curve is applied last. */
 function initLens() {
-  composer = new Picture(renderer, 4); between = new Between(); goes = new InGoes(renderer, scene);
+  composer = new Picture(renderer, 4); between = new Between(); between.thin = () => { const c = Math.floor(-state.z / CHUNK), all = []; for (let i = c - 1; i <= c + 2; i++) { const g = chunks.get(i); if (g) for (const o of g.userData.thins ||= g.children.filter((o) => o.userData.thin)) if (o.visible && o.count) all.push(o); } return all; }; goes = new InGoes(renderer, scene);
   composer.addPass(new RenderPass(scene, camera));
   composer.addPass(air = new AirPass(camera, sun));
   {      // the glow round bright things is soft all through: worked out on a quarter as many dots with half the reach it is just the same
@@ -2677,7 +2677,7 @@ function buildSigns(group, z0, z1) {
     if (!list.length) return;
     const im = new THREE.InstancedMesh(geo, mat, list.length);
     list.forEach(([z, side], i) => { const yaw = roadYaw(z), a = side * (RAIL + 0.75); im.setMatrixAt(i, m.compose(new THREE.Vector3(roadX(z) + Math.cos(yaw) * a, roadY(z) - 0.1, z - Math.sin(yaw) * a), q.setFromAxisAngle(up, yaw - side * 0.12), one)); });
-    im.castShadow = true; im.computeBoundingSphere(); group.add(im);
+    im.castShadow = true; im.computeBoundingSphere(); im.userData.thin = mat === mats.signWarn ? mat.map : true; group.add(im);
   };
   put(geos.signPost, mats.ironMany, all);
   for (const k of ["signR", "signL"]) put(geos.signFace, mats[k], spots[k]);
@@ -3101,6 +3101,7 @@ function* buildChunk(i) {
     }
   }
   posts.count = refl.count = nP;
+  posts.userData.thin = refl.userData.thin = true;
   posts.castShadow = true;
   group.add(posts, refl);
   props("lamp", lamps);
@@ -5098,6 +5099,12 @@ function readySeat(u) {
   if (cl) { drawCluster(cl); for (const t of [cl.tex, cl.centre?.tex]) if (t) renderer.initTexture(t); }
   programsInTurn(g, 0).then(() => g === car && meshPictures(g, 0)).then(() => rehearse(g)).catch(() => {});
 }
+/** The whole view from the driver's seat, mirrors and all, drawn behind the loading screen: the mirrors want every surface of the land in a picture of another kind, which would take a second or more in the moment you get in. */
+function sitOnce() {
+  const cam = state.cam, on = state.running, held = state.paused; state.cam = "cockpit"; state.paused = false;
+  try { placeCamera(0, true); camera.updateMatrixWorld(); composer.render(); state.running = true; for (let k = 0; k < 2; k++) { mirror.turn = 1; mirror.drawn = false; renderMirror(-1); } for (let k = 0; k < (car.userData.mirrors?.length || 0); k++) updateCarMirrors(); }
+  catch (e) { console.warn("Seat", e); } finally { state.running = on; state.paused = held; state.cam = cam; mirror.drawn = false; placeCamera(0, true); mirror.el.hidden = true; }
+}
 /** Even with everything ready the graphics chip still stops for the first picture of a thing. So each part is drawn once beforehand, out of sight, in a picture of a few dots, one part between two pictures of the drive. */
 async function rehearse(what, now) {      // now: while the loading screen is still up
   const seen = new Set(), all = []; what.traverse((o) => { if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh) return; const k = o.geometry.uuid + [].concat(o.material).map((m) => m.uuid).join(); if (!seen.has(k)) { seen.add(k); all.push(o); } });
@@ -6917,9 +6924,11 @@ async function build(step) {
 /** The last part, once Play was pressed and every file is here. */
 async function begin(step) {
   updateCrowd();
+  { const u = car.userData; if (!LOW_MEM && settings.gloves !== "off" && u.steeringWheel && u.hands === undefined) try { atOnce(skinSteps()); u.hands = makeHands(u.steeringWheel, u.body, settings.gloves); if (u.hands) { u.hands.frame.visible = false; indoors(u.hands); } } catch (e) { console.warn("Gloves", e); } }      // the driver's gloves too: whoever sits inside at once finds them there
   initSound(); songs.load();
   sound.muted = settings.sound === false;
   if (resumeDrive) { state.biome = -1; startTraffic(); state.dist = resumeDrive.dist || 0; state.time = resumeDrive.time || 0; resumeDrive = null; }
+  if (settings.between !== false) programs.push(...between.ask(renderer, camera, [mats.signWarn.map]));
   await readyPictures((k) => step(0.5 * k));
   readyPrograms();
   await Promise.race([Promise.all(programs), new Promise((r) => setTimeout(r, 25000))]);
@@ -6929,7 +6938,7 @@ async function begin(step) {
   updateAir(0.016); composer.render();                                                 // the first picture, while the loading screen still covers it
   findPace(); if (perf.between) composer.render();                                    // once more at the pace just found: the way straight to the screen, which a hard turn or a crash will want in an instant
   if (settings.mirror) { renderer.setRenderTarget(mirror.rt); renderer.clear(); renderer.setRenderTarget(null); renderer.autoClear = false; renderer.render(mirror.scene, mirror.ortho); renderer.autoClear = true; }      // and the mirror over the windscreen, for the first time you sit inside
-  if (perf.between) { if (car.userData.cluster) drawCluster(car.userData.cluster); await rehearse(car, true); car.userData.seatReady = true; }      // the driver's seat too, behind the loading screen
+  if (perf.between) { between.tryOut(renderer); if (car.userData.cluster) drawCluster(car.userData.cluster); await rehearse(car, true); car.userData.seatReady = true; sitOnce(); await breathe(); }      // the driver's seat too, behind the loading screen
   await step(0.99);
   $("poster").hidden = true;
   menu.close();

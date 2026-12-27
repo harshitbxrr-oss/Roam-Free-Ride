@@ -66,6 +66,9 @@ export class Between {
       float beside(int i, vec3 p) { vec2 h = uH[i].xz - vec2(0.38, 0.42), d = max(abs(p.xz) - h, 0.0); float r = 1.0 - smoothstep(0.0, 0.42, length(d)); return r * r; }      // 1 under a car, 0 a hand's breadth outside
       vec2 deep(vec2 g) { ivec2 n = textureSize(tDeep, 0); vec2 a = texelFetch(tDeep, clamp(ivec2(g * vec2(n)), ivec2(0), n - 1), 0).xy; float b = textureLod(tDeep, g, 0.0).x; return vec2(1.0 / (abs(a.x - b) < a.x * 0.06 ? b : a.x), a.y); }
       vec2 goes(vec2 g, float z, float id) { vec4 c = uTo[int(id + 0.5)] * vec4(((g * 2.0 - 1.0) + uLens.zw) / uLens.xy * z, -z, 1.0); near_ = c.w / z; return c.xy / c.w * 0.5 + 0.5; }
+      bool lands(vec2 p, float z) {      // is what stood here at distance z really found when the picture is laid at p?
+        vec2 g = p, s = deep(g), q; for (int i = 0; i < 4; i++) { q = goes(g, s.x, s.y); if (near_ < 0.12) return false; g = clamp(g + (p - q) * min(1.0, near_ * near_), 0.0, 1.0); s = deep(g); }
+        q = goes(g, s.x, s.y); return s.y < 0.5 && s.x < z * 1.35 && s.x > z * 0.7 && length((q - p) * uRes) < 3.0; }
       void main() {
         vec2 g = vUv, s = deep(g), q = goes(g, s.x, s.y), best = g; float off = 1e9; int hid = -1;
         if (uSame > 0.5) off = 0.0; else for (int i = 0; i < 10; i++) {
@@ -97,7 +100,13 @@ export class Between {
               from = there - uBack[0] * float(k) * 1.1; if (from.z > -0.4) continue; vec2 e = (from.xy / -from.z * uLens.xy - uLens.zw) * 0.5 + 0.5; if (any(lessThan(e, vec2(0.002))) || any(greaterThan(e, vec2(0.998)))) continue;
               vec2 r = deep(e); if (r.y < 0.5 && abs(r.x / -from.z - 1.0) < 0.06) { g = e; road = true; } else if (r.y > 0.5 && all(greaterThan(e, uRect.xy)) && all(lessThan(e, uRect.zw))) { g = e; road = below = true; } break; } }
           }
-          if (!fill && !road) { guess = true; vec2 r = deep(vUv); if (r.y < 0.5) g = mix(best, vUv, smoothstep(2.0, 5.0, off)); at = deep(g); }      // what the scenery shows at this same spot is the best there is
+          if (!fill && !road) { guess = true; vec2 r = deep(vUv); bool got_ = false; if (r.y < 0.5) {
+              vec2 m_ = goes(vUv, r.x, r.y) - vUv; if (r.y > 0.1 && near_ > 0.12 && length(m_ * uRes) > 1.5) for (int k = 1; k < 34; k++) {      // a sign stood here and has moved on (m_; it is set down anew by itself): what is just beside it at the same height
+                vec2 e = vUv + vec2(float((k + 1) / 2) * (k % 2 == 0 ? 11.0 : -11.0) / uRes.x, 0.0); if (e.x < 0.002 || e.x > 0.998) continue; vec2 c_ = deep(e); if (c_.y < 0.1) { g = e; got_ = true; guess = false; break; } }
+              else if (near_ > 0.12 && length(m_ * uRes) > 1.5) {      // the trailing edge of something wide enough to be seen for certain in its new place: what is beside it, on the side it has left
+                vec2 a_ = deep(clamp(vUv + m_, 0.001, 0.999)), b_ = deep(clamp(vUv + m_ * 0.5, 0.001, 0.999)); if (a_.y < 0.5 && a_.x < r.x * 1.5 && b_.x < r.x * 1.3 && lands(vUv + m_, r.x)) for (int k = 1; k < 17; k++) {
+                  vec2 e = vUv - vec2((m_.x < 0.0 ? -1.0 : 1.0) * float(k) * max(3.0 / uRes.x, abs(m_.x) * 0.12), 0.0); if (e.x < 0.002 || e.x > 0.998) break; vec2 c_ = deep(e); if (c_.y < 0.5 && c_.x > r.x * 1.15) { g = e; got_ = true; guess = false; break; } } }
+              if (!got_) g = mix(best, vUv, smoothstep(2.0, 5.0, off)); } at = deep(g); }      // what the scenery shows at this same spot is the best there is
         } else if (at.y < 0.5 && at.x < 45.0) {
           road = true; there = from = vec3((g * 2.0 - 1.0 + uLens.zw) / uLens.xy * at.x, -at.x);
           for (int i = 0; i < uCars; i++) { vec3 a = (uA[i] * vec4(there, 1.0)).xyz; if (a.y < -uH[i].y + 0.4 && all(lessThan(abs(a.xz), uH[i].xz + 0.3))) { fill = true; vec2 o_ = abs(a.xz) - uH[i].xz; soft_ = min(soft_, 1.0 - smoothstep(-0.15, 0.28, max(o_.x, o_.y))); } }      // close under a car, where its dark lay: from the picture without it
@@ -129,12 +138,57 @@ export class Between {
           col *= 1.0 - 0.72 * close;                                      // the dark close under them
           if (now_ > 0.0) col *= mix(vec3(1.0), texelFetch(tTone, ivec2(0), 0).rgb, now_ * (1.0 - shadeIn(tShade, (uW * uOld * vec4(there, 1.0)).xyz)));      // and so does their shadow (where no tree has taken the sun already)
         }
-        gl_FragColor = vec4(col, 1.0);
+        gl_FragColor = vec4(col, 1.0); gl_FragDepth = at.y > 0.5 && !fill && !road && !guess ? 0.0 : 1.0;      // (a car hides the signs set down afterwards)
       }` });
+    this.lay.depthTest = this.lay.depthWrite = true; this.lay.depthFunc = THREE.AlwaysDepth;
+    /* Signs and posts are too thin for the search: they are set down anew in every turn, each in its right place and shape, with the colours they have in the full picture. */
+    this.thinU = { tPic: { value: this.picture.texture }, tDeep: { value: this.deep.texture }, uNow: { value: M4() }, uThen: { value: M4() }, uEye: { value: M4() } }; this.thinMats = new Map(); this.thinScene = new THREE.Scene(); this.thinScene.matrixWorldAutoUpdate = false; this.thinCam = new THREE.Camera(); this.thin = null;
+    /* In the picture of distances their places are marked (0.25), so that what they leave behind can be told from everything else. */
+    this.mark = new THREE.ShaderMaterial({ uniforms: { uThen: this.thinU.uThen, uEye: this.thinU.uEye, tDepth: this.sort.uniforms.tDepth, uInv: this.sort.uniforms.uInv }, side: THREE.DoubleSide, toneMapped: false, depthTest: false, depthWrite: false, transparent: true, blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, vertexShader: `
+      uniform mat4 uThen, uEye; varying vec4 vThen; varying float vFar;
+      void main() { vec4 w = modelMatrix * instanceMatrix * vec4(position + normal * 0.05 + vec3((uv - 0.5) * 0.14, 0.0), 1.0); vThen = gl_Position = uThen * w; vFar = -(uEye * w).z; }`, fragmentShader: `
+      uniform highp sampler2D tDepth; uniform mat4 uInv; varying vec4 vThen; varying float vFar;
+      void main() {
+        vec2 g = vThen.xy / vThen.w * 0.5 + 0.5; vec4 p = uInv * vec4(vec3(g, textureLod(tDepth, g, 0.0).x) * 2.0 - 1.0, 1.0); if (-p.z / p.w < vFar * 0.95) discard;      // hidden by something in front
+        gl_FragColor = vec4(0.0, 0.25, 0.0, 0.0);
+      }` });
+    this.markScene = new THREE.Scene(); this.markScene.matrixWorldAutoUpdate = false; this.markScene.overrideMaterial = this.mark;
     this.quad = new FullScreenQuad(this.sort);
   }
   setSize(w, h, x, y) { if (this.picture.width !== w || this.picture.height !== h || this.deep.width !== x || this.deep.height !== y) { this.picture.setSize(w, h); this.under.setSize(w, h); this.raw.setSize(x, y); this.deep.setSize(x, y); this.ready = false; } this.lay.uniforms.uRes.value.set(w, h); }
   forget() { this.ready = false; this.poses.length = 0; this.lag = 0; this.last = 0; this.pose = null; }
+  /** Its programs are asked for while the loading screen is up: made at the first turn that wants them, the biggest would hold the drive up for seconds. Gives the promises. */
+  ask(renderer, camera, maps) {
+    const was = renderer.getRenderTarget(), quad = new THREE.PlaneGeometry(2, 2), all = [], one = (m, rt, many) => { const o = many ? new THREE.InstancedMesh(quad, m, 1) : new THREE.Mesh(quad, m), s = new THREE.Scene(); s.add(o); renderer.setRenderTarget(rt); all.push(renderer.compileAsync(s, camera).catch(() => {})); };
+    one(this.sort, this.deep); one(this.weigh, this.tone); one(this.copy, this.raw); one(this.lay, null); for (const m of [null, ...maps]) one(this.thinMat(m), null, true); one(this.mark, this.deep, true); renderer.setRenderTarget(was); return all;
+  }
+  /** And each is used once, still out of sight. */
+  tryOut(renderer) { const was = renderer.getRenderTarget(); for (const [m, rt] of [[this.sort, this.deep], [this.weigh, this.tone], [this.copy, this.raw], [this.lay, null]]) { this.quad.material = m; renderer.setRenderTarget(rt); this.quad.render(renderer); } renderer.setRenderTarget(was); this.ready = false; this.toned = false; }
+  thinMat(map) {
+    let m = this.thinMats.get(map); if (m) return m; m = new THREE.ShaderMaterial({ uniforms: { ...this.thinU, tMap: { value: map } }, defines: map ? { CUT: "" } : {}, side: THREE.DoubleSide, toneMapped: false, depthWrite: false, vertexShader: `
+      uniform mat4 uNow, uThen, uEye; varying vec4 vThen; varying float vFar; varying vec2 vAt;
+      void main() { vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.0); vThen = uThen * w; vFar = -(uEye * w).z; vAt = uv; gl_Position = uNow * w; gl_Position.z = 0.0; }`, fragmentShader: `
+      uniform sampler2D tPic, tMap; uniform highp sampler2D tDeep; varying vec4 vThen; varying float vFar; varying vec2 vAt;
+      void main() {
+        #ifdef CUT
+        if (texture2D(tMap, vAt).a < 0.5) discard;
+        #endif
+        if (vThen.w < 0.2 || vFar < 0.2) discard; vec2 g = vThen.xy / vThen.w * 0.5 + 0.5; if (any(lessThan(g, vec2(0.001))) || any(greaterThan(g, vec2(0.999)))) discard;
+        vec2 d = textureLod(tDeep, g, 0.0).xy; if (d.y > 0.5 || abs(d.x * vFar - 1.0) > 0.04) discard;      // something else stood in front of it there
+        gl_FragColor = vec4(textureLod(tPic, g, 0.0).rgb, 1.0);
+      }` });
+    this.thinMats.set(map, m); return m;
+  }
+  gather(kids) {
+    const list = this.thin?.() || []; kids.length = 0;
+    for (const o of list) { const s = o.userData.thinOwn ||= Object.assign(new THREE.InstancedMesh(o.geometry, this.thinMat(o.userData.thin === true ? null : o.userData.thin), o.count), { frustumCulled: false, instanceMatrix: o.instanceMatrix }); s.count = o.count; s.matrixWorld.copy(o.matrixWorld); kids.push(s); }
+    return kids.length;
+  }
+  from(P) { const u = this.thinU; u.uEye.value.compose(P.pos, P.turn, one).invert(); u.uThen.value.multiplyMatrices(P.proj, u.uEye.value); }
+  over(renderer, scene, to) { const auto = renderer.autoClear, sh = renderer.shadowMap.autoUpdate; renderer.autoClear = renderer.shadowMap.autoUpdate = false; renderer.setRenderTarget(to); renderer.render(scene, this.thinCam); renderer.autoClear = auto; renderer.shadowMap.autoUpdate = sh; }
+  setThin(renderer, now, P) {      // now: from the world to the screen as it is to be shown
+    if (!this.gather(this.thinScene.children)) return; this.thinU.uNow.value.copy(now); this.from(P); this.over(renderer, this.thinScene, null);
+  }
   /** Where the camera and the cars stand at this moment. */
   note(t, camera, cars) {
     const p = this.poses.length > 40 ? this.poses.shift() : { pos: new THREE.Vector3(), turn: new THREE.Quaternion(), proj: new THREE.Matrix4(), cars: new Map() };
@@ -171,7 +225,7 @@ export class Between {
     this.cars.forEach((c, i) => { u.uBox.value[i].compose(v.set(0, c.high / 2, 0).applyQuaternion(pose.cars.get(c.mesh).turn).add(pose.cars.get(c.mesh).pos), pose.cars.get(c.mesh).turn, one).invert().multiply(camera.matrixWorld); u.uHalf.value[i].set(c.wide / 2 + 0.12, c.high / 2 + 0.16, c.long / 2 + 0.12); });
     const own = this.own; own.uCars.value = Math.min(NEAR, this.cars.length);
     for (let i = 0; i < own.uCars.value; i++) { own.uA.value[i].copy(u.uBox.value[i]); this.lay.uniforms.uO.value[i].copy(u.uBox.value[i]).invert(); own.uH.value[i].copy(u.uHalf.value[i]); own.uS.value[i].copy(sun).normalize().applyQuaternion(qA.copy(pose.cars.get(this.cars[i].mesh).turn).invert()); }
-    this.quad.material = this.sort; renderer.setRenderTarget(this.deep); this.quad.render(renderer);
+    this.quad.material = this.sort; renderer.setRenderTarget(this.deep); this.quad.render(renderer); if (this.gather(this.markScene.children)) { this.from(pose); this.over(renderer, this.markScene, this.deep); }
     if (this.has) this.edges.value.copy(this.rect).add(edge.set(0.002, 0.002, -0.002, -0.002)); else this.edges.value.set(1, 1, 0, 0);
     if (own.uLit.value && own.uCars.value) { const w = this.weigh.uniforms, E = camera.projectionMatrix.elements, auto = renderer.autoClear; w.uOut.value.copy(own.uA.value[0]).invert(); w.uOld.value.compose(pose.pos, pose.turn, one); w.uLens.value.set(E[0], E[5], E[8], E[9]); renderer.setRenderTarget(this.tone); if (!this.toned) { const c = renderer.getClearColor(new THREE.Color()), k = renderer.getClearAlpha(); renderer.setClearColor(new THREE.Color().setRGB(0.45, 0.56, 0.78), 1); renderer.clear(); renderer.setClearColor(c, k); this.toned = true; } renderer.autoClear = false; this.quad.material = this.weigh; this.quad.render(renderer); renderer.autoClear = auto; }
     renderer.setRenderTarget(was);
@@ -190,8 +244,8 @@ export class Between {
     this.last = t;      // (after a hold-up it rather waits than guesses too far)
     const same = Math.abs(t - P.t) < 0.5, o = this.when(t), E = P.proj.elements; u.uSame.value = same ? 1 : 0; u.uLens.value.set(E[0], E[5], E[8], E[9]);
     u.uOld.value.compose(P.pos, P.turn, one);
-    {
-      const view = mA.copy(o.cam).invert().premultiply(o.proj).clone(), old = new THREE.Matrix4().compose(P.pos, P.turn, one); u.uTo.value[0].copy(view).multiply(old);
+    let world = null; {
+      const view = mA.copy(o.cam).invert().premultiply(o.proj).clone(), old = new THREE.Matrix4().compose(P.pos, P.turn, one); world = view; u.uTo.value[0].copy(view).multiply(old);
       this.cars.forEach((c, i) => { const now_ = o.car(c.mesh, mB), w = P.cars.get(c.mesh), to = u.uTo.value[i + 1]; if (!now_) { to.copy(u.uTo.value[0]); return; } to.copy(view).multiply(now_).multiply(mA.compose(w.pos, w.turn, one).invert()).multiply(old); });
       const N = o.proj.elements, back = new THREE.Matrix4().copy(old).invert(), V = new THREE.Matrix4().copy(o.cam).invert(); u.uLensNow.value.set(N[0], N[5], N[8], N[9]); u.uFrom.value.copy(back).multiply(o.cam);
       for (let i = 0; i < this.own.uCars.value; i++) {
@@ -200,7 +254,7 @@ export class Between {
         u.uB.value[i].copy(here).multiply(mA.makeTranslation(0, c.high / 2, 0)).invert().multiply(old);
       }
     }
-    this.quad.material = this.lay; renderer.setRenderTarget(null); this.quad.render(renderer); renderer.setRenderTarget(was);
+    this.quad.material = this.lay; renderer.setRenderTarget(null); this.quad.render(renderer); if (!same) this.setThin(renderer, world, P); renderer.clearDepth(); renderer.setRenderTarget(was);
   }
 }
 const qA = new THREE.Quaternion(), foot = new THREE.Vector3(), edge = new THREE.Vector4();

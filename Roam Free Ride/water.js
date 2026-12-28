@@ -134,7 +134,7 @@ function fallMaterial() {
 /* Water in the air. Each piece is a handful of drops that fly, spread and thin out together, drawn out along the way they fly, or a billow of mist.
    born: x when (0 to 1; from the car: the moment), y its own number, z how long it lives (s), w 0 drops thrown up, 1 mist, 2 drops falling clear of the rock. fling: how it starts (m/s). */
 function sprayMaterial(car = false) {
-  return new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, defines: car ? { CAR: 1, BIG: "1.7" } : { BIG: "1.0" }, uniforms: { uTime: car ? { value: 0 } : U.uTime, uFroth: U.uFroth, uSky: { value: 1 }, ...(car ? { uCar: { value: new THREE.Matrix4() }, uGlass: { value: new THREE.Vector4() }, uRoom: { value: new THREE.Vector3() } } : {}) },
+  return new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, defines: car ? { CAR: 1, BIG: "1.7" } : { BIG: "1.0" }, uniforms: { uTime: car ? { value: 0 } : U.uTime, uFroth: U.uFroth, uSky: { value: 1 }, uTone: { value: new THREE.Vector3(1, 1, 1) }, ...(car ? { uCar: { value: new THREE.Matrix4() }, uGlass: { value: new THREE.Vector4() }, uRoom: { value: new THREE.Vector3() } } : {}) },
     vertexShader: `attribute vec4 born; attribute vec3 fling; uniform float uTime;
       #ifdef CAR
         uniform mat4 uCar; varying vec3 vIn;
@@ -147,14 +147,14 @@ function sprayMaterial(car = false) {
           float t = fract(uTime / born.z + born.x);
         #endif
         float s = t * born.z, mist = born.w > 0.5 && born.w < 1.5 ? 1.0 : 0.0, falls = step(1.5, born.w), g = 9.0 * (1.0 - mist); vec3 p = position + fling * s, now = fling; p.y -= 0.5 * g * s * s; now.y -= g * s; vKind = mist; vOwn = born.y; vQ = uv; vT = t;
-        float size = mix(mix((0.32 + 0.75 * born.y) * (0.45 + 1.2 * t) * BIG, 0.35 + 0.6 * born.y, falls), (3.0 + 4.2 * born.y) * (0.55 + 0.9 * t), mist);
+        float size = mix(mix((0.32 + 0.75 * born.y) * (0.45 + 1.2 * t) * BIG, (0.35 + 0.6 * born.y) * (born.w > 2.5 ? 0.55 : 1.0), falls), (3.0 + 4.2 * born.y) * (0.55 + 0.9 * t), mist);
         vec4 mv = viewMatrix * modelMatrix * vec4(p, 1.0); vec2 run_ = (viewMatrix * vec4(now, 0.0)).xy, q = (uv - 0.5) * size; float fast = length(run_); vec2 dir = mix(run_ / max(fast, 0.01), vec2(0.0, 1.0), max(mist, 1.0 - smoothstep(0.0, 0.6, fast)));
         mv.xy += dir * q.y * mix(1.0 + fast * mix(0.09, 0.24, falls), 0.72, mist) + vec2(dir.y, -dir.x) * q.x;
         #ifdef CAR
           vIn = (uCar * inverse(viewMatrix) * mv).xyz;
         #endif
         vA = mix(mix(smoothstep(0.0, 0.07, t) * pow(1.0 - t, 0.6), 0.8 * smoothstep(0.0, 0.12, t) * (1.0 - smoothstep(0.82, 1.0, t)), falls) * (1.0 - smoothstep(110.0, 210.0, -mv.z)), 0.15 * sin(3.1416 * t) * smoothstep(3.0, 14.0, -mv.z), mist); gl_Position = projectionMatrix * mv; }`,
-    fragmentShader: `uniform sampler2D uFroth; uniform float uSky, uTime; varying vec2 vQ; varying float vA, vKind, vOwn, vT;
+    fragmentShader: `uniform sampler2D uFroth; uniform float uSky, uTime; uniform vec3 uTone; varying vec2 vQ; varying float vA, vKind, vOwn, vT;
       #ifdef CAR
         uniform vec4 uGlass; uniform vec3 uRoom; varying vec3 vIn;
       #endif
@@ -178,7 +178,7 @@ function sprayMaterial(car = false) {
         #else
         else { float drop = max(texture2D(uFroth, vQ * 0.34 + own).b, 0.8 * texture2D(uFroth, vQ * 0.17 + own.yx).b), soft = 1.0 - smoothstep(0.35, 1.0, d); a = soft * smoothstep(0.12 + 0.4 * vT, 0.6 + 0.4 * vT, drop) + 0.2 * soft * soft * (1.0 - vT); }
         #endif
-        a *= vA; if (a < 0.004) discard; gl_FragColor = vec4(vec3(0.80, 0.86, 0.885) * uSky * lit, a);
+        a *= vA; if (a < 0.004) discard; gl_FragColor = vec4(vec3(0.80, 0.86, 0.885) * uTone * uSky * lit, a);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }` });
@@ -191,13 +191,13 @@ export function sprayOf(list, mat) {
   const m = new THREE.Mesh(g, mat); m.renderOrder = 10; return m;
 }
 /** The water the tyres throw out of a ford: fans of drops to both sides. add(x, y, z, a, b, c, life, kind) */
-export function carSplash(N = 420) {
+export function carSplash(N = 420, lasts = 2.2) {
   const list = Array.from({ length: N }, () => [0, 0, 0, 0, 0, 0, 1, 0, -99, 0]), m = sprayOf(list, sprayMaterial(true)), at = (n) => m.geometry.attributes[n], u = m.material.uniforms; for (const n of ["position", "born", "fling"]) at(n).setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.visible = false; let next = 0, last = -9, now = 0;
   m.add = (x, y, z, a, b, c, life, kind = 0, age = 0) => {      // age: how long ago (s) it was thrown up
     at("position").setXYZ(next, x, y, z); at("fling").setXYZ(next, a, b, c); at("born").setXYZW(next, now - age, Math.random(), life, kind); next = (next + 1) % N; last = now; for (const n of ["position", "born", "fling"]) at(n).needsUpdate = true; };
   /** glass: the windscreen of the car being driven (see makeScreen), or null. */
   m.cabin = (glass) => { const p = glass?.userData.plane; if (!p) { u.uRoom.value.set(0, 0, 0); return; } glass.updateWorldMatrix(true, false); u.uCar.value.copy(glass.matrixWorld).invert(); u.uGlass.value.copy(p.at); u.uRoom.value.copy(p.room); };
-  m.tick = (dt, sky) => { now += dt; u.uTime.value = now; u.uSky.value = sky; m.visible = now - last < 2.2; }; return m;
+  m.tick = (dt, sky) => { now += dt; u.uTime.value = now; u.uSky.value = sky; m.visible = now - last < lasts; }; return m;
 }
 const atOnce = (steps) => { let r; do r = steps.next(); while (!r.done); return r.value; }, net = (...all) => atOnce(netSteps(...all));
 /** A net of points, `rows` by `cols`, as a surface. at(k, j) gives [x, y, z]; more: { name: [size, (k, j) => values] } */

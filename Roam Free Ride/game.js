@@ -82,6 +82,7 @@ import { createSongs } from "./music.js";
 import { HOMES, HOMES_OF, Wild, WILD } from "./wild.js";
 import { HALF as ROAD_HALF } from "./road.js";
 import { bankNet } from "./canals.js";
+import { makeSerpent } from "./serpent.js";
 import { lakeGravel, HALF as LAKE_HALF, OUT as LAKE_OUT, buildLake, chooseLake, onPier, pierOf, PIER, lakeNear, shape as lakeShape, stockLake, swimLake, topAt } from "./lakeside.js";
 import { BEDS, GREEN, plantAll, setOut } from "./plants.js";
 import { RISE, FLOWER_SET, LANDS, Lands, MORE, PLACES, dress, layOut, live, makeWay } from "./lands.js";
@@ -1957,6 +1958,7 @@ function makeSkyDome(tex) {
       vDir = v * mat3(viewMatrix); gl_Position = vec4(position.xy, 1.0, 1.0); }`,
     fragmentShader: `${HEAVEN_HEAD} uniform sampler2D tSky, tNext; uniform float uAmount, uVeil, uMix, uCalm; uniform vec2 uTurn; uniform vec3 uGrey; varying vec3 vDir; void main() { vec3 d = normalize(vDir);
       vec2 at = vec2(fract((atan(d.z, d.x) - uTurn.x) * 0.15915494 + 0.5), asin(clamp(d.y, -1.0, 1.0)) * 0.31830989 + 0.5); gl_FragColor = vec4(textureLod(tSky, at, 0.0).rgb, 1.0);
+      if (uCalm > 0.0) { vec2 e_ = 1.0 / vec2(textureSize(tSky, 0)); vec4 m_ = vec4(textureLod(tSky, at + vec2(e_.x, e_.y), 0.0).r, textureLod(tSky, at + vec2(-e_.x, e_.y), 0.0).r, textureLod(tSky, at + vec2(e_.x, -e_.y), 0.0).r, textureLod(tSky, at - e_, 0.0).r); if (max(max(m_.x, m_.y), max(m_.z, max(m_.w, gl_FragColor.r))) > 40.0) gl_FragColor.rgb = textureLod(tSky, at + vec2(0.0105, 0.0), 0.0).rgb; }      // over a lake the sun stands elsewhere: the one painted in the sky is left out
       if (uMix > 0.0) gl_FragColor.rgb = mix(gl_FragColor.rgb, textureLod(tNext, vec2(fract(at.x + (uTurn.x - uTurn.y) * 0.15915494), at.y), 0.0).rgb, uMix);      // one hour passing into the next
       if (uVeil > 0.001) gl_FragColor.rgb = mix(gl_FragColor.rgb, uGrey * (1.0 - 0.35 * smoothstep(0.0, 0.7, d.y)), smoothstep(0.0, 0.85, uVeil));      // a closed sky: no sun, no blue, no evening glow
       gl_FragColor.rgb *= uAmount; gl_FragColor.rgb /= 1.0 + uCalm * gl_FragColor.rgb;      // over a lake the sky round the sun is held back, so that its disc is seen
@@ -3407,6 +3409,7 @@ const fetchGreen = () => (greenJob ||= lands.load(MODEL_DIR + "lands/plants.bin?
   const try_ = new THREE.Group(); for (const [name, kind] of [["oak", "leaf"], ["koi", "fish"]]) { const im = lands.many(name, [[0, -999, 0, 0, 1, [1, 1, 1]]], kind); try_.add(im); } await programsInTurn(try_, 1);      // the graphics card gets its instructions ready before the first tree stands
   for (const [, g] of [...chunks].sort((a, b) => a[0] - b[0])) await fillGreen(g);
   if (!lands.g.orca) await lands.load(MODEL_DIR + "lands/sea.bin?v=1").catch(() => {});      // the big fish of the lakes, last of all
+  await pause(); const S = makeSerpent(); await programsInTurn(S.group, 1); scene.add(S.group, S.drops, S.jet); serpent = S;      // and the serpent
 }).catch((e) => { greenJob = null; console.warn("The plants will be asked for again:", e.message); setTimeout(fetchGreen, 20000); }));
 async function fillGreen(g) { const list = g.userData.green; g.userData.green = null; for (const fn of list || []) { const step = fn(); if (step?.next) { let r; do { const end = performance.now() + 4; do r = step.next(); while (!r.done && performance.now() < end); await (perf.between && state.running ? breathe() : pause()); } while (!r.done && g.parent); } } }
 function finishChunk(i, g) {
@@ -4440,6 +4443,7 @@ function poseCamera(dt, snap) {
   camWas.copy(want); lookWas.copy(target);
   camera.position.copy(camPos);
   camera.lookAt(camLook);
+  if (!free && mode !== "top") gazeUp();
   if (!free && !drone) shakeCamera(0.6);
 }
 function setCamera(mode) {
@@ -4495,7 +4499,8 @@ async function photoLens() {
   if (photo.pass) { const n = STOPS[photo.set.stop]; photo.pass.enabled = state.photo && !!n; if (n) { photo.pass.uniforms.aperture.value = 0.0005 * 1.4 / n; photo.pass.uniforms.maxblur.value = 0.01 * Math.sqrt(1.4 / n); } }
 }
 function photoLight() { const T = PHOTO_LIST.time.map(([k]) => k); settings.time = T[(T.indexOf(hourNow()) + 1) % T.length]; applyTime(); photo.rev++; }
-function photoWeather() { wx.kind = weatherWanted(); Object.assign(wx, WEATHERS[wx.kind]); wx.settle = wx.kind === "snow" ? 0.5 : 0; }
+function takeSky(key) { wx.kind = skyKind(key); wx.monsoon = MONSOONS[key] ? key : null; const { name, base, ...is } = skyOf(key); Object.assign(wx, is); }
+function photoWeather() { takeSky(weatherWanted()); wx.settle = wx.kind === "snow" ? 0.5 : 0; }
 function photoChanged(k) {
   const S = photo.set; photo.rev++;
   if (k === "yaw") look.yaw = S.yaw * Math.PI / 180; if (k === "tilt") look.pitch = S.tilt * Math.PI / 180; if (k === "stop" || k === "focus") photoLens(); if (k === "ratio" || k === "grid") photo.panel.frame(); if (k === "move") photo.moved = 0;
@@ -5100,7 +5105,7 @@ function drawCentre(s, now) {
   s.next = now + (s.kind === "map" || !s.kind ? 250 : 120);
   if (s.kind && s.kind !== "map") {
     const mi = settings.units === "mph", per = mi ? 1609.34 : 1000, t = clockText(), far = (v) => (v / per).toFixed(1) + (mi ? " mi" : " km"); s.warm = Math.min(1, (s.warm || 0) + 0.002);
-    drawMid(s, { share: Math.min(1, box.rpm / LIMIT), push: state.throttle ? 1 : 0, warm: s.warm, minutes: Number(t.slice(0, 2)) * 60 + Number(t.slice(3)), clock: t, weather: WEATHERS[wx.kind]?.name || "", place: BIOMES[biomeMix(state.z)[0][0]].name, trip: far(state.dist), odo: far(odo[CARS[state.carIdx].id] || 0),
+    drawMid(s, { share: Math.min(1, box.rpm / LIMIT), push: state.throttle ? 1 : 0, warm: s.warm, minutes: Number(t.slice(0, 2)) * 60 + Number(t.slice(3)), clock: t, weather: skyName(), place: BIOMES[biomeMix(state.z)[0][0]].name, trip: far(state.dist), odo: far(odo[CARS[state.carIdx].id] || 0),
       side: THREE.MathUtils.clamp(-state.speed * (state.yaw - (s.yaw ?? state.yaw)) / 0.12 / 12, -1.2, 1.2), pull: THREE.MathUtils.clamp((state.speed - (s.was ?? state.speed)) / 0.12 / 12, -1.2, 1.2) }); s.was = state.speed; s.yaw = state.yaw;
     s.tex.needsUpdate = true; return;
   }
@@ -5121,7 +5126,7 @@ function drawCentre(s, now) {
   c.fillStyle = "#fff"; c.beginPath(); c.moveTo(W / 2, me - 17 * k); c.lineTo(W / 2 + 13 * k, me + 12 * k); c.lineTo(W / 2, me + 5 * k); c.lineTo(W / 2 - 13 * k, me + 12 * k); c.fill();
   c.restore();
   c.textBaseline = "middle"; c.fillStyle = "#f4f1ea"; c.font = "800 " + 30 * k + "px system-ui"; c.textAlign = "left"; c.fillText(clockText(), 20, top / 2);
-  c.textAlign = "right"; c.font = "700 " + 24 * k + "px system-ui"; c.fillText(WEATHERS[wx.kind]?.name || "", W - 20, top / 2);
+  c.textAlign = "right"; c.font = "700 " + 24 * k + "px system-ui"; c.fillText(skyName(), W - 20, top / 2);
   c.textAlign = "left"; c.fillText(BIOMES[biomeMix(state.z)[0][0]].name, 20, (bot + H) / 2);
   c.textAlign = "right"; c.fillText(((odo[CARS[state.carIdx].id] || 0) / per).toFixed(1) + (mi ? " mi" : " km"), W - 20, (bot + H) / 2);
   s.tex.needsUpdate = true;
@@ -5183,6 +5188,24 @@ const WEATHERS = {
   snow:   { name: "Snowfall",    cover: 0.95, rain: 0,   snow: 1, fog: 1.5, sun: 0.03, sky: 0.62, veil: 1, wet: 0.35, wind: 1.1, grip: 0.58, storm: 0 },
   fog:    { name: "Fog",         cover: 0.6,  rain: 0,   snow: 0, fog: 3.2, sun: 0.08, sky: 0.6,  veil: 0.95, wet: 0.25, wind: 0.3, grip: 0.95, storm: 0 },
 };
+/* The monsoons of the journey through India: each is one of the weathers above (base) with a character of its own, and comes only where it does in life.
+   The desert and the salt plain stay dry, and the high passes lie in the rain shadow: there the monsoon brings wind and clouds. */
+const MONSOONS = {
+  mango:     { base: "rain",   name: "Mango showers",              cover: 0.86, rain: 0.42, snow: 0, fog: 1.35, sun: 0.05, sky: 0.62, veil: 0.86, wet: 0.8, wind: 1.3, grip: 0.84, storm: 0 },
+  norwester: { base: "storm",  name: "Nor'wester · Kalbaisakhi",   cover: 1,    rain: 0.92, snow: 0, fog: 2.1,  sun: 0.02, sky: 0.24, veil: 1,    wet: 1,   wind: 4.6, grip: 0.7,  storm: 1 },
+  arabian:   { base: "rain",   name: "Southwest monsoon · Arabian Sea", cover: 1, rain: 1,  snow: 0, fog: 2.5,  sun: 0.02, sky: 0.36, veil: 1,    wet: 1,   wind: 3.4, grip: 0.7,  storm: 0.35 },
+  bengal:    { base: "storm",  name: "Southwest monsoon · Bay of Bengal", cover: 1, rain: 1, snow: 0, fog: 2.9, sun: 0.02, sky: 0.33, veil: 1,    wet: 1,   wind: 2.2, grip: 0.7,  storm: 0.66 },
+  pause:     { base: "cloudy", name: "Break in the monsoon",       cover: 0.55, rain: 0,    snow: 0, fog: 1.35, sun: 0.5,  sky: 0.76, veil: 0.28, wet: 0.55, wind: 0.9, grip: 0.92, storm: 0 },
+  retreat:   { base: "storm",  name: "Retreating monsoon",         cover: 0.92, rain: 0.55, snow: 0, fog: 1.6,  sun: 0.03, sky: 0.46, veil: 0.92, wet: 0.9, wind: 1.8, grip: 0.78, storm: 0.63 },
+  northeast: { base: "rain",   name: "Northeast monsoon",          cover: 0.98, rain: 0.85, snow: 0, fog: 2,    sun: 0.03, sky: 0.42, veil: 1,    wet: 1,   wind: 2.7, grip: 0.74, storm: 0.2 },
+  dry:       { base: "cloudy", name: "Dry monsoon winds",          cover: 0.7,  rain: 0,    snow: 0, fog: 1.7,  sun: 0.4,  sky: 0.7,  veil: 0.36, wet: 0,   wind: 3,   grip: 1,    storm: 0 },
+  shadow:    { base: "cloudy", name: "Monsoon clouds · rain shadow", cover: 0.8, rain: 0,   snow: 0, fog: 1.2,  sun: 0.35, sky: 0.68, veil: 0.4,  wet: 0,   wind: 2,   grip: 1,    storm: 0 },
+};
+/* Which of them come to each place of that map, in the order of the year. */
+const MONSOONS_OF = [["shadow"], ["shadow"], ["bengal", "pause", "retreat"], ["bengal", "pause", "retreat"], ["norwester", "bengal", "pause", "retreat"], ["dry"], ["dry"], ["mango", "arabian", "pause", "retreat"], ["mango", "arabian", "pause", "northeast", "retreat"], ["mango", "retreat", "northeast", "pause"], ["norwester", "bengal", "pause", "retreat"], ["norwester", "bengal", "arabian", "pause", "retreat"]];
+const skyOf = (key) => MONSOONS[key] || WEATHERS[key], skyKind = (key) => MONSOONS[key]?.base || key, skyName = () => (skyOf(wx.monsoon || wx.kind)?.name || "");
+/** The monsoon asked for ("monsoon": each in its turn), if it comes to this land, else what comes there instead; null off the map of India. */
+function monsoonHere(want, land, turn) { const of = MONSOONS_OF[land - TEN]; if (!of) return null; if (of.length === 1) return of[0]; return MONSOONS[want] && !["dry", "shadow"].includes(want) ? want : of[mod(turn, of.length)]; }
 // Each landscape's climate: the weathers "Auto" chooses from there
 const CLIMATE = [["clear", "cloudy", "rain"], ["clear", "fog", "cloudy"], ["clear", "cloudy", "rain"], ["cloudy", "clear", "storm"],
   ["clear", "clear", "cloudy"], ["snow", "clear", "fog"], ["cloudy", "rain", "clear"], ["fog", "rain", "storm"], ["clear", "storm", "clear"], ["clear", "rain", "cloudy"]];
@@ -5197,15 +5220,16 @@ const SKIES = [["clear", "cloudy", "rain", "storm", "snow", "fog"], ["clear", "c
   ["clear", "cloudy"], ["clear", "cloudy", "snow", "fog"], ["clear", "cloudy", "rain", "storm", "fog"], ["clear", "cloudy", "rain", "storm", "snow", "fog"], ["clear", "cloudy", "rain", "storm"], ["clear", "cloudy", "rain", "storm"]];
 const DESERT = 4, WARM_LANDS = [3, 4, 8, 9]; SKIES.push(...PLACES.map((p) => p.skies)); const DESERTS = [DESERT, ...PLACES.flatMap((p, i) => (p.desert ? [TEN + i] : []))];
 /** A weather someone chose, unless it cannot happen here: then the nearest that can. */
-const possible = (kind, land) => land >= TEN ? (SKIES[land].includes(kind) ? kind : kind === "fog" ? "clear" : "cloudy") : (land === DESERT ? (SKIES[DESERT].includes(kind) ? kind : kind === "fog" ? "clear" : "cloudy") : kind === "snow" && WARM_LANDS.includes(land) ? "cloudy" : kind);
+const possible = (kind, land) => MONSOONS[kind] ? monsoonHere(kind, land, 0) || possible(MONSOONS[kind].base, land) : land >= TEN ? (SKIES[land].includes(kind) ? kind : kind === "fog" ? "clear" : "cloudy") : (land === DESERT ? (SKIES[DESERT].includes(kind) ? kind : kind === "fog" ? "clear" : "cloudy") : kind === "snow" && WARM_LANDS.includes(land) ? "cloudy" : kind);
 function weatherWanted() {
   const here = biomeIndex(state.z);
   if (party.sky) return possible(party.sky.weather, here);                        // in a friend's private drive: their weather
-  if (settings.weather && settings.weather !== "auto" && settings.weather !== "random") return possible(settings.weather, here);
+  const slot = Math.floor(state.time / 120), half = Math.floor((-state.z + BIOME_OFFSET) / (BIOME_LEN / 2)), rainy = settings.weather === "monsoon";   // a new draw every 2 minutes or 750 m
+  if (settings.weather && settings.weather !== "auto" && settings.weather !== "random" && !rainy) return possible(settings.weather, here);
   if (performance.now() < clearTill) return "clear";      // sun or moon over the lake were asked for
-  const list = settings.weather === "auto" ? CLIMATE[here] : SKIES[here];
-  const slot = Math.floor(state.time / 120), half = Math.floor((-state.z + BIOME_OFFSET) / (BIOME_LEN / 2));   // a new draw every 2 minutes or 750 m
-  return list[Math.floor(rng(half * 7 + slot * 13 + 5)() * list.length)];
+  const list = settings.weather === "auto" ? CLIMATE[here] : SKIES[here], draw = rng(half * 7 + slot * 13 + 5);
+  if (MONSOONS_OF[here - TEN] && (rainy || (half + slot) % 2)) return monsoonHere("monsoon", here, (half + slot) >> (rainy ? 0 : 1));      // in India every other draw is a monsoon
+  return list[Math.floor(draw() * list.length)];
 }
 let seaFx = null;
 /** Water thrown up where a big fish leaves the water or falls back (kind 0; size: about its length in m), or a whale's breath (kind 1). */
@@ -5228,7 +5252,7 @@ function initWeather() {
   snowFx = new THREE.Points(sg, new THREE.PointsMaterial({ map: new THREE.CanvasTexture(flake), color: "#ffffff", size: 0.2, transparent: true, opacity: 0, depthWrite: false, fog: false }));
   snowFx.frustumCulled = false;
   scene.add(rainFx, snowFx, sprayFx, (fordFx = carSplash(3600)), (seaFx = carSplash(900)));
-  wx.kind = weatherWanted(); Object.assign(wx, WEATHERS[wx.kind]); if (wx.kind === "snow") wx.settle = 0.45;
+  takeSky(weatherWanted()); if (wx.kind === "snow") wx.settle = 0.45;
 }
 /** The rain's light: the sky's, and the car's own headlamps at night. */
 const rainO = { sky: new THREE.Color(), lamp: { at: new THREE.Vector3(), to: new THREE.Vector3(), power: 0 }, ground: (x, z) => (Math.abs(way ? across(x, z) : x - roadX(z)) < ROAD_W / 2 - 0.2 ? deckY(x, z) + 0.02 : null) };
@@ -5266,9 +5290,9 @@ function settleWeather(dt) {
 }
 function updateWeather(dt) {
   const want = inspect.on ? "clear" : weatherWanted();
-  if (inspect.on) { Object.assign(wx, WEATHERS.clear, { settle: 0 }); wx.kind = "clear"; }
-  else if (want !== wx.kind) { wx.kind = want; if (state.running) flashWarn(WEATHERS[want].name, 2500); }
-  const target = WEATHERS[wx.kind], k = Math.min(1, dt * 0.4);                      // weather changes over a few seconds
+  if (inspect.on) { Object.assign(wx, WEATHERS.clear, { settle: 0 }); wx.kind = "clear"; wx.monsoon = null; }
+  else if (want !== (wx.monsoon || wx.kind)) { wx.kind = skyKind(want); wx.monsoon = MONSOONS[want] ? want : null; if (state.running) flashWarn(skyName(), 2500); }
+  const target = skyOf(wx.monsoon || wx.kind), k = Math.min(1, dt * 0.4);                      // weather changes over a few seconds
   for (const key of ["cover", "rain", "snow", "fog", "sun", "sky", "veil", "wet", "wind", "grip", "storm"]) wx[key] += ((key === "rain" && target.rain > wx.rain && wx.veil < 0.8 ? wx.rain : key !== "rain" && ["sun", "veil", "cover", "sky"].includes(key) && target.veil < wx.veil && wx.rain > 0.08 ? wx[key] : target[key]) - wx[key]) * k;      // the clouds close before the first drop falls, and the sun comes out only after the last one
   wx.settle = Math.max(0, Math.min(1, wx.settle + dt * (wx.snow > 0.5 ? 1 / 40 : wx.rain > 0.3 ? -1 / 25 : -1 / 70)));   // snow builds up, then melts; rain washes it away
   const dry = P(state.z, "canyon"); if (dry > 0.4) { wx.settle = Math.max(0, wx.settle - dt / 6); if (wx.rain < 0.1) wx.wet = Math.max(0, wx.wet - dt / 8); }      // the desert is dry
@@ -6042,7 +6066,7 @@ let viewWanted = null, clearTill = 0;
 function startView(k) { const [land, into, , hour] = VIEWS[k]; if (party.net.status !== "on") viewWanted = { hour, map: land < TEN ? 0 : land === TEN + 12 ? 2 : 1 }; startAt(land, into); }
 function arriveAtView() {
   const { hour } = viewWanted; viewWanted = null;
-  if (hour) { clearTill = performance.now() + 240000; Object.assign(wx, WEATHERS[(wx.kind = "clear")]); wx.settle = 0; if (settings.time === "auto") { const n = hour === "night" ? HOURS.findIndex((h) => h[0] === "night") : HOURS.length - 2; hours.at = HOURS.slice(0, n).reduce((a, h) => a + h[1], 0) + 2; readHours(); } else settings.time = hour; applyTime(); }
+  if (hour) { clearTill = performance.now() + 240000; wx.monsoon = null; Object.assign(wx, WEATHERS[(wx.kind = "clear")]); wx.settle = 0; if (settings.time === "auto") { const n = hour === "night" ? HOURS.findIndex((h) => h[0] === "night") : HOURS.length - 2; hours.at = HOURS.slice(0, n).reduce((a, h) => a + h[1], 0) + 2; readHours(); } else settings.time = hour; applyTime(); }
   const p = lakes.length && lakeNear(lakes, state.z, 1600); if (!p) return; const c = p.c; goTo(c + 2); p.c = c;
   const D = pierOf(p, roadSpot), [x, z] = roadSpot(c, p.side * 21); Object.assign(state, { x, z, yaw: Math.atan2(-D.ux, -D.uz), speed: 0, y: lakeTop(p, x, z) }); placeCar(0); placeCamera(0, true); flashWarn("Drive on to the wooden platform", 4500);
 }
@@ -6169,7 +6193,7 @@ const heard = {
       if (fresh) { flashWarn(f.name + " joined", 2500); if (party.net.role === "guest") sayHi(); voice.meet(id); }
       if (state.running) dressFriend(f); menu.refresh(); showVoice(); return;
     }
-    if (m.t === "sky") { if (m.time === "auto" && m.at >= 0) { hours.at = Number(m.at) % hours.all; readHours(); } party.sky = { time: m.time === "auto" || TIMES[m.time] ? m.time : "golden", weather: WEATHERS[m.weather] ? m.weather : "clear" }; if (party.route !== m.route) { party.route = m.route; if (state.running && !race.on()) followHost(); else if (MAPS[m.route]) fetchLands().catch(() => {}); } if (state.running) applyTime(); return; }
+    if (m.t === "sky") { if (m.time === "auto" && m.at >= 0) { hours.at = Number(m.at) % hours.all; readHours(); } party.sky = { time: m.time === "auto" || TIMES[m.time] ? m.time : "golden", weather: Object.hasOwn(WEATHERS, m.weather) || Object.hasOwn(MONSOONS, m.weather) ? m.weather : "clear" }; if (party.route !== m.route) { party.route = m.route; if (state.running && !race.on()) followHost(); else if (MAPS[m.route]) fetchLands().catch(() => {}); } if (state.running) applyTime(); return; }
     if (m.t === "map") { party.route = m.route; if (!state.running) return; race.stop(); ontoRoute(m.route, () => { party.near = false; layRoad(m.route, m.z + 14, () => { goTo(m.z + 14); setPaused(false); flashWarn("The host chose " + BIOMES[biomeIndex(m.z)].name, 3000); }); }, m.z + 14); return; }
     if (m.t === "race") { if (state.running && m.grid.includes(party.net.id)) startRace({ len: m.len, land: m.land, friends: m.grid }); return; }      // someone still loading joins the next one
     if (!f) return;
@@ -6193,7 +6217,7 @@ function enterParty() { if (party.net.role === "host") party.route = settings.ro
 const myName = () => cleanName(settings.driver) || "Driver" + (party.net.id ? " " + (party.net.id + 1) : "");
 const hello = () => { const c = CARS[state.carIdx] || CARS[0]; return { t: "hi", name: myName(), mic: voice.mic, ready: state.running, car: c.model, carName: c.name, color: state.color, finish: state.finish }; };
 const sayHi = () => party.send(hello());
-const skyNow = () => ({ t: "sky", time: settings.time, weather: wx.kind, route: settings.route });
+const skyNow = () => ({ t: "sky", time: settings.time, weather: wx.monsoon || wx.kind, route: settings.route });
 function endParty() { voice.stop(); const r = race.now(); if (r?.friends) race.stop(); for (const f of friends.values()) dropFriend(f); party.sky = null; party.near = false; party.route = null; if (state.running) { wx.kind = weatherWanted(); applyTime(); startTraffic(); } showVoice(); }
 function dropFriend(f) {
   friends.delete(f.id); if (f.mesh) scene.remove(f.mesh); f.tag?.material.map.dispose(); f.tag?.material.dispose();
@@ -6709,6 +6733,7 @@ function setScene(t, dt) {
   if (mats.fall) { mats.fall.map.offset.y = (t * 0.0009) % 1; mats.fallSheet.map.offset.y = (t * 0.0012) % 1; mats.river.map.offset.y = -(t * 0.0004) % 1; } flowTunnels(t);   // falling and flowing water
   if (way) { const c = Math.floor(-state.z / CHUNK), w = P3(state.z, "water"); mats.terrain.userData.maps.value = 1; lands.tick(t / 1000 % 10000, TIMES[hourNow()]?.lights ? 1 : 0, wx.settle); wetRoad.tone.value.set(...w); if (!state.paused) for (let k = c - 1; k <= c + 2; k++) if (chunks.has(k)) live(way, chunks.get(k), dt, t / 1000, state.z, 0, seaSplash); if (!state.paused) for (const [k, g] of chunks) if (g.userData.sea && k >= c - 3 && k <= c + 5) sail(g.userData.sea, t / 1000 % 10000, seaSplash, camera.position); if (seaFx && !state.paused) seaFx.tick(dt, mats.waters.spray.uniforms.uSky.value); } else if (mats.waters) { lands.tick(t / 1000 % 10000, 0, wx.settle); wetRoad.tone.value.set(...P3(state.z, "water")); if (seaFx && !state.paused && lakes.length) seaFx.tick(dt, mats.waters.spray.uniforms.uSky.value); }
   if (lakes.length && !state.paused) for (const g of chunks.values()) if (g.userData.lakes) swimLake(g, dt, t / 1000 % 10000, state.z, lakeWorld, seaSplash);
+  serpentNow(dt);
   if (mats.waters) mats.waters.spray.uniforms.uSky.value = rainO.sky.r !== undefined ? Math.max(0.05, (rainO.sky.r + rainO.sky.g + rainO.sky.b) / 3) : 1;
   else mats.terrain.userData.maps.value = 0;
   mats.grass.userData.time.value = t / 1000;
@@ -6802,6 +6827,24 @@ function smoothFrame(t, real) {
     if (plan.steps.next().done) { plan = null; whole = true; }
   } while (!between.ready || --parts > 0 && !whole);
   takeEye(liveEye); between.show(renderer, t); renderMirror(3);
+}
+/* The water serpent (serpent.js): it lies off the end of the nearest lake's wooden drive, and wakes when a car comes on to the planks. */
+let serpent = null, gaze = 0; const gazeAt = new THREE.Vector3(), gazeTurn = new THREE.Quaternion(), gazeM = new THREE.Matrix4();
+const serpentWorld = { night: 0, sky: 1, touch: (x, z, broad, power) => touch(x, z, broad, power), sound(k) {      // a great splash
+  const c = sound.ctx; if (!c || !sound.noiseBuf || sound.muted || state.paused || state.photo) return; const t = c.currentTime, src = c.createBufferSource(), low = c.createBiquadFilter(), g = c.createGain(); src.buffer = sound.noiseBuf; low.type = "lowpass"; low.frequency.setValueAtTime(1500, t); low.frequency.exponentialRampToValueAtTime(260, t + 2);
+  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.4 * k * carVol(), t + 0.09); g.gain.exponentialRampToValueAtTime(0.0001, t + 2.1); src.connect(low).connect(g).connect(c.destination); src.start(t); src.stop(t + 2.2); } };
+function serpentNow(dt) {
+  if (!serpent || state.paused) return; const p = lakes.length && !inspect.on ? lakeNear(lakes, besideZ(state.x, state.z), 420) : null, D = p && pierOf(p, roadSpot); if (!p) { gaze = 0; return serpent.tick(dt, null, false, serpentWorld); }
+  const q = D.at(state.x, state.z), on = q.l > 3 && onPier(p, roadSpot, state.x, state.z, 0.5), [x0, z0] = roadSpot(p.c, p.side * D.from), end = { c: p.c + "/" + D.len + "/" + (way ? way.valley ? 2 : 1 : 0), x: x0 + D.ux * D.len, z: z0 + D.uz * D.len, ux: D.ux, uz: D.uz, wl: p.own ? roadY(p.c) - 3 : landY(p.c) - 3, level: p.own ? null : (x, z) => landY(besideZ(x, z)) - 3 };
+  serpentWorld.night = TIMES[hourNow()]?.lights ? 1 : 0; serpentWorld.sky = mats.waters ? mats.waters.spray.uniforms.uSky.value : 1; serpent.tick(dt, end, on, serpentWorld);
+  // while the car stands or rolls slowly on the planks, the view follows the serpent; drive on, or look round yourself, and it is yours again
+  const want = on && serpent.out > 0 && !look.drag && Math.abs(state.speed) < 5 && !state.photo ? serpent.out : 0; gaze += clampBy(want - gaze, dt * 0.7); if (serpent.eye) { gazeAt.lerp(serpent.eye, Math.min(1, dt * 3)); if (gazeAt.distanceTo(serpent.eye) > 90) gazeAt.copy(serpent.eye); }
+}
+const clampBy = (v, most) => Math.min(most, Math.max(-most, v));
+/** Turns the camera behind the car towards the serpent, as far as `gaze` says; the car stays in the picture as long as it can. */
+function gazeUp() {
+  if (gaze < 0.002) return; const dx = gazeAt.x - camera.position.x, dy = gazeAt.y - camera.position.y, dz = gazeAt.z - camera.position.z, far = Math.hypot(dx, dz), up = Math.max(-0.12, Math.atan2(dy, far) - 0.16);
+  gazeM.lookAt(camera.position, camPos.clone().set(camera.position.x + dx, camera.position.y + Math.tan(Math.min(1.25, up)) * far, camera.position.z + dz), THREE.Object3D.DEFAULT_UP); gazeTurn.setFromRotationMatrix(gazeM); camera.quaternion.slerp(gazeTurn, gaze * gaze * (3 - 2 * gaze));
 }
 /** Sun and moon stand ahead over the road; once you turn in to a lake they glide over the water, into the gap between the mountains there. */
 function nearLake(dt) {
@@ -7043,7 +7086,7 @@ async function begin(step) {
 }
 
 // Testing aid: open the page with #debug to reach the game state from the browser console.
-if (location.hash === "#debug") window.__rfr = { startView, lakeSky, pierNow: () => { const p = lakeNear(lakes, state.z, 1600); return p && pierOf(p, roadSpot); }, packs: () => packs, get mountains() { return mountains; }, get stars() { return stars; }, get skyDome() { return skyDome; }, get farShade() { return farShade; }, get composer() { return composer; }, get wetRoad() { return wetRoad; }, get sun() { return sun; }, get crowd() { return crowd; }, get between() { return between; }, wild: () => wild, setPhoto, photoLens, look, fine, heard, checkCollisions, lakes: () => lakes, togetherTo, landName: (z) => BIOMES[biomeIndex(z)].name, lakeWhy: (z) => ({ tunnel: tunnelAt(z, 74), cov: way.covered(z, 84), ford: way.ford(z), span: way.onSpan(z, 130), rough: way.rough(z), bend: way.bends(z), wide: wide(z), canal: way.canalWithin(z, -1, LAKE_HALF + 16), hilly: way.hilly(z), lakeL: P(z, 'lakeL'), kept: way.kept(z) }), lakeGround, fetchGreen, traffic, sendOncoming, fordSpeed, startAt, fallOf, goTo, settings, across, ground, landAt, roadY, roadX, wx, critters, RAIL, get chunks() { return chunks; }, get laying() { return laying; }, get way() { return way; }, get lay() { return lay; }, CARS, setCamera, state, hours, applyTime, readHours, mixLight, get nowT() { return nowT; }, physics, keys, updateCrowd, updateReflections, updateChunks, updateTraffic, look, songs, harm, pace, damagePlayer, mend, settleWeather, updateWeather, packPreview, garage, get previews() { return previews; },  get rainFx() { return rainFx; }, get clouds() { return clouds; }, critters, updateCritters, landAt, roadX, roadY, RAIL, get journey() { return journey; }, get car() { return car; }, get composer() { return composer; }, get wild() { return wild; }, packs, BIOMES, renderer, menu, inspect, garage, wetRoad, get railOpen() { return railOpen; }, chooseCar, setCarColor, setCarFinish, startTrial, race, party, friends, startRace, setPhoto, perf, togglePart, updateParts, updateCritters, across, tunnelAt, checkRails, wreckTraffic, resetToRoad, updateChunks, physics, updateTraffic, checkCollisions, repairAll, wreckPlayer, foxes, critters, roadX, roadY, roadYaw, LANE, CARS, wx, WEATHERS, setRoute, setCar, settings, applyTime, applyQuality, mirror, drawCluster, box, lamps, updateHud, updateLamps, signal, fx, updateTyreEffects, physics, keys, state, pieces, resetToRoad, placeCar, placeCamera, updateChunks, updateTraffic, biomeIndex, traffic, chunks,
+if (location.hash === "#debug") window.__rfr = { get serpent() { return serpent; }, get gaze() { return gaze; }, camera, startView, lakeSky, pierNow: () => { const p = lakeNear(lakes, state.z, 1600); return p && pierOf(p, roadSpot); }, packs: () => packs, get mountains() { return mountains; }, get stars() { return stars; }, get skyDome() { return skyDome; }, get farShade() { return farShade; }, get composer() { return composer; }, get wetRoad() { return wetRoad; }, get sun() { return sun; }, get crowd() { return crowd; }, get between() { return between; }, wild: () => wild, setPhoto, photoLens, look, fine, heard, checkCollisions, lakes: () => lakes, togetherTo, landName: (z) => BIOMES[biomeIndex(z)].name, lakeWhy: (z) => ({ tunnel: tunnelAt(z, 74), cov: way.covered(z, 84), ford: way.ford(z), span: way.onSpan(z, 130), rough: way.rough(z), bend: way.bends(z), wide: wide(z), canal: way.canalWithin(z, -1, LAKE_HALF + 16), hilly: way.hilly(z), lakeL: P(z, 'lakeL'), kept: way.kept(z) }), lakeGround, fetchGreen, traffic, sendOncoming, fordSpeed, startAt, fallOf, goTo, settings, across, ground, landAt, roadY, roadX, wx, critters, RAIL, get chunks() { return chunks; }, get laying() { return laying; }, get way() { return way; }, get lay() { return lay; }, CARS, setCamera, state, hours, applyTime, readHours, mixLight, get nowT() { return nowT; }, physics, keys, updateCrowd, updateReflections, updateChunks, updateTraffic, look, songs, harm, pace, damagePlayer, mend, settleWeather, updateWeather, packPreview, garage, get previews() { return previews; },  get rainFx() { return rainFx; }, get clouds() { return clouds; }, critters, updateCritters, landAt, roadX, roadY, RAIL, get journey() { return journey; }, get car() { return car; }, get composer() { return composer; }, get wild() { return wild; }, packs, BIOMES, renderer, menu, inspect, garage, wetRoad, get railOpen() { return railOpen; }, chooseCar, setCarColor, setCarFinish, startTrial, race, party, friends, startRace, setPhoto, perf, togglePart, updateParts, updateCritters, across, tunnelAt, checkRails, wreckTraffic, resetToRoad, updateChunks, physics, updateTraffic, checkCollisions, repairAll, wreckPlayer, foxes, critters, roadX, roadY, roadYaw, LANE, CARS, wx, WEATHERS, setRoute, setCar, settings, applyTime, applyQuality, mirror, drawCluster, box, lamps, updateHud, updateLamps, signal, fx, updateTyreEffects, physics, keys, state, pieces, resetToRoad, placeCar, placeCamera, updateChunks, updateTraffic, biomeIndex, traffic, chunks,
   get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; } };
 
 applyHud();

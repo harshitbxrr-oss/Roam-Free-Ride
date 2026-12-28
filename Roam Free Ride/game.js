@@ -6963,7 +6963,27 @@ function ripplesNow(dt) {
 }
 let pausedFrames = 0;
 let drawn = 0;
+/* Pace: a browser lets three pictures wait in line for the graphics chip. On a device that needs long for each, what one steers was then only seen half a second later. So the next
+   picture is begun just early enough to be ready when the chip has finished the one before: never more than that one waits, and the chip never idles. Devices that make sixteen pictures a second or more are left alone. */
+const rhythm = { marks: [], wait: 0, held: false, room: 0.35, full: 0, step: 0, debt: 0, on: true };      // wait: how long after handing over one picture the next is begun (ms); it is learnt
+function paced() {
+  const gl = renderer.getContext(), M = rhythm.marks, now = performance.now(); if (!rhythm.on || document.hidden || gl.isContextLost()) { for (const m of M) gl.deleteSync(m.sync); M.length = 0; rhythm.wait = 0; return true; }
+  while (M.length && gl.getSyncParameter(M[0].sync, gl.SYNC_STATUS) === gl.SIGNALED) {
+    const m = M.shift(); gl.deleteSync(m.sync); const spare = M.length ? now - M[0].sent : -(now - m.sent - rhythm.wait > 0 ? 24 : 0);      // how long the next one had been waiting when this was done; none was there: the chip stood idle
+    rhythm.wait = Math.max(0, Math.min(500, rhythm.wait + (spare - rhythm.step * rhythm.room) * (spare < 16 ? 0.6 : 0.3)));
+  }
+  if (!rhythm.held) { rhythm.wait = 0; if (M.length > 1) { if (++rhythm.full > 5) rhythm.held = true; } else rhythm.full = 0; return true; }      // only where pictures really pile up is anything held back
+  if (rhythm.step < 48) { rhythm.held = false; rhythm.full = 0; return true; }
+  if (!M.length) return true; if (M.length > 1) return now - M[0].sent > 1200; return now >= M[0].sent + rhythm.wait;
+}
+function paceMark() { if (!rhythm.on || rhythm.step < 60 && !rhythm.held) return; const gl = renderer.getContext(); rhythm.marks.push({ sync: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0), sent: performance.now() }); gl.flush(); }
+/** How much time this picture carries the world on (ms): on a slow device evened out, so that one long picture between short ones isn't felt as a jerk. No time is lost. */
+function evened(gone) {
+  if (gone < 21 || gone > 1000) { const all = gone + rhythm.debt; rhythm.debt = 0; rhythm.step = gone; return all; }
+  rhythm.step += (gone - rhythm.step) * (rhythm.step ? 0.2 : 1); rhythm.debt = Math.min(260, rhythm.debt + gone); const use = Math.min(rhythm.debt, Math.max(gone * 0.4, rhythm.step + (rhythm.debt - rhythm.step) * 0.4)); rhythm.debt -= use; return use;
+}
 function frame(t) {
+  if (state.running && !paced()) { setTimeout(() => frame(performance.now()), 3); return; }      // (while the chip is busy the browser gives no pictures' signals: a clock is asked instead)
   if (viewWanted && !laying && state.running && !state.paused && viewWanted.map === (way ? way.valley ? 2 : 1 : 0)) arriveAtView();
   if (laying) { last = t; requestAnimationFrame(frame); return; }      // between two roads: the last picture stays, the menu goes on
   if (settings.fpsLimit && !state.paused && t - drawn < 1000 / settings.fpsLimit - 3) { requestAnimationFrame(frame); return; }
@@ -6974,7 +6994,7 @@ function frame(t) {
   countFrames(t);
   if (traffic.length < TRAFFIC_MODELS.length && !initTraffic.busy && t > (initTraffic.next || 0)) { initTraffic(traffic.length + 1, false); initTraffic.next = performance.now() + (perf.between ? 2500 : 400); }
   pollPad();
-  const real = Math.max(0, Math.min(0.25, (t - last) / 1000 || 0)), dt = Math.min(0.05, real);
+  const real = Math.max(0, Math.min(0.25, evened(t - last) / 1000 || 0)), dt = Math.min(0.05, real);
   const steps = Math.max(1, Math.ceil(real / 0.05 - 0.001)), step = real / steps;      // a slow picture must not slow the car: the time is driven in full, in small steps
   last = t;
   if (!state.paused && !state.photo) {
@@ -6982,7 +7002,7 @@ function frame(t) {
     for (let k = 0; k < steps; k++) { onRoad = physics(step); updateTraffic(step); checkCollisions(step); updateTrial(step); race.update(step); }
     const smooth = smoothNow(); if (!smooth) { const c = Math.floor(-state.z / CHUNK), here = chunks.has(c) && chunks.has(c + 1); updateChunks(99, here); }
     placeCar(real);
-    placeCamera(real, false); watchSwing(t, real); tellPlace(t);
+    placeCamera(real, false); watchSwing(t, real); tellPlace(t - rhythm.debt);
     updateWrecks(dt);
     if (!smooth) { updateLods(); updateTrafficDetail(); }
     updateTyreEffects(dt, onRoad, real);
@@ -7022,7 +7042,7 @@ function frame(t) {
   if (turn < 0 || turn === 2) updateReflections();
   if (t > (keepDrive.next || 0) && !state.paused) { keepDrive.next = t + 10000; keepDrive(); }
   if (car.userData.cluster && (["hood", "cockpit"].includes(state.cam) || state.photo && photo.inside)) drawCluster(car.userData.cluster);
-  requestAnimationFrame(frame);
+  paceMark(); requestAnimationFrame(frame);
 }
 
 function swayKind(kind, list = pieces[kind]) { if (SWAYS[kind] || PACKED) for (const piece of list || []) for (const part of piece.parts) if (part.mat !== GLOW) sway(part.mat, SWAYS[kind] || 0, mats.grass.userData.time, mats.grass.userData.gust); }
@@ -7182,7 +7202,7 @@ async function begin(step) {
 }
 
 // Testing aid: open the page with #debug to reach the game state from the browser console.
-if (location.hash === "#debug") window.__rfr = { film, toTalkies, raceTogether: raceAll, talkiesHere, get talkies() { return talkies; }, get lakesNow() { return lakes; }, get serpent() { return serpent; }, get gaze() { return gaze; }, camera, startView, lakeSky, pierNow: () => { const p = lakeNear(lakes, state.z, 1600); return p && pierOf(p, roadSpot); }, packs: () => packs, get mountains() { return mountains; }, get stars() { return stars; }, get skyDome() { return skyDome; }, get farShade() { return farShade; }, get composer() { return composer; }, get wetRoad() { return wetRoad; }, get sun() { return sun; }, get crowd() { return crowd; }, get between() { return between; }, wild: () => wild, setPhoto, photoLens, look, fine, heard, checkCollisions, lakes: () => lakes, togetherTo, landName: (z) => BIOMES[biomeIndex(z)].name, lakeWhy: (z) => ({ tunnel: tunnelAt(z, 74), cov: way.covered(z, 84), ford: way.ford(z), span: way.onSpan(z, 130), rough: way.rough(z), bend: way.bends(z), wide: wide(z), canal: way.canalWithin(z, -1, LAKE_HALF + 16), hilly: way.hilly(z), lakeL: P(z, 'lakeL'), kept: way.kept(z) }), lakeGround, fetchGreen, traffic, sendOncoming, fordSpeed, startAt, fallOf, goTo, settings, across, ground, landAt, roadY, roadX, wx, critters, RAIL, get chunks() { return chunks; }, get laying() { return laying; }, get way() { return way; }, get lay() { return lay; }, CARS, setCamera, state, hours, applyTime, readHours, mixLight, get nowT() { return nowT; }, physics, keys, updateCrowd, updateReflections, updateChunks, updateTraffic, look, songs, harm, pace, damagePlayer, mend, settleWeather, updateWeather, packPreview, garage, get previews() { return previews; },  get rainFx() { return rainFx; }, get clouds() { return clouds; }, critters, updateCritters, landAt, roadX, roadY, RAIL, get journey() { return journey; }, get car() { return car; }, get composer() { return composer; }, get wild() { return wild; }, packs, BIOMES, renderer, menu, inspect, garage, wetRoad, get railOpen() { return railOpen; }, chooseCar, setCarColor, setCarFinish, startTrial, race, party, friends, startRace, setPhoto, perf, togglePart, updateParts, updateCritters, across, tunnelAt, checkRails, wreckTraffic, resetToRoad, updateChunks, physics, updateTraffic, checkCollisions, repairAll, wreckPlayer, foxes, critters, roadX, roadY, roadYaw, LANE, CARS, wx, WEATHERS, setRoute, setCar, settings, applyTime, applyQuality, mirror, drawCluster, box, lamps, updateHud, updateLamps, signal, fx, updateTyreEffects, physics, keys, state, pieces, resetToRoad, placeCar, placeCamera, updateChunks, updateTraffic, biomeIndex, traffic, chunks,
+if (location.hash === "#debug") window.__rfr = { rhythm, get matsNow() { return mats; }, film, toTalkies, raceTogether: raceAll, talkiesHere, get talkies() { return talkies; }, get lakesNow() { return lakes; }, get serpent() { return serpent; }, get gaze() { return gaze; }, camera, startView, lakeSky, pierNow: () => { const p = lakeNear(lakes, state.z, 1600); return p && pierOf(p, roadSpot); }, packs: () => packs, get mountains() { return mountains; }, get stars() { return stars; }, get skyDome() { return skyDome; }, get farShade() { return farShade; }, get composer() { return composer; }, get wetRoad() { return wetRoad; }, get sun() { return sun; }, get crowd() { return crowd; }, get between() { return between; }, wild: () => wild, setPhoto, photoLens, look, fine, heard, checkCollisions, lakes: () => lakes, togetherTo, landName: (z) => BIOMES[biomeIndex(z)].name, lakeWhy: (z) => ({ tunnel: tunnelAt(z, 74), cov: way.covered(z, 84), ford: way.ford(z), span: way.onSpan(z, 130), rough: way.rough(z), bend: way.bends(z), wide: wide(z), canal: way.canalWithin(z, -1, LAKE_HALF + 16), hilly: way.hilly(z), lakeL: P(z, 'lakeL'), kept: way.kept(z) }), lakeGround, fetchGreen, traffic, sendOncoming, fordSpeed, startAt, fallOf, goTo, settings, across, ground, landAt, roadY, roadX, wx, critters, RAIL, get chunks() { return chunks; }, get laying() { return laying; }, get way() { return way; }, get lay() { return lay; }, CARS, setCamera, state, hours, applyTime, readHours, mixLight, get nowT() { return nowT; }, physics, keys, updateCrowd, updateReflections, updateChunks, updateTraffic, look, songs, harm, pace, damagePlayer, mend, settleWeather, updateWeather, packPreview, garage, get previews() { return previews; },  get rainFx() { return rainFx; }, get clouds() { return clouds; }, critters, updateCritters, landAt, roadX, roadY, RAIL, get journey() { return journey; }, get car() { return car; }, get composer() { return composer; }, get wild() { return wild; }, packs, BIOMES, renderer, menu, inspect, garage, wetRoad, get railOpen() { return railOpen; }, chooseCar, setCarColor, setCarFinish, startTrial, race, party, friends, startRace, setPhoto, perf, togglePart, updateParts, updateCritters, across, tunnelAt, checkRails, wreckTraffic, resetToRoad, updateChunks, physics, updateTraffic, checkCollisions, repairAll, wreckPlayer, foxes, critters, roadX, roadY, roadYaw, LANE, CARS, wx, WEATHERS, setRoute, setCar, settings, applyTime, applyQuality, mirror, drawCluster, box, lamps, updateHud, updateLamps, signal, fx, updateTyreEffects, physics, keys, state, pieces, resetToRoad, placeCar, placeCamera, updateChunks, updateTraffic, biomeIndex, traffic, chunks,
   get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; } };
 
 applyHud();

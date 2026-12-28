@@ -8,7 +8,7 @@ export const place = (n) => n + (n % 10 === 1 && n % 100 !== 11 ? "st" : n % 10 
 /** w: what the race needs of the game: { THREE, scene, state, traffic, friends, me, roadX, roadY, roadYaw, wide, across, lane(row), rail, inTunnel(z), grip(), top(t), pull(t), carName(t), show(small, big, line), hide(), finished(result) } */
 export function createRace(w) {
   let race = null, gates = null;
-  const clock = () => (race.friends ? (performance.now() - race.since) / 1000 : w.state.time) - race.go;
+  const clock = () => (race.friends ? (race.since === Infinity ? -99 : (performance.now() - race.since) / 1000) : w.state.time) - race.go;      // (friends: all wait until everyone stands on the grid)
 
   /* ---------- the line across the road, and the arch over it ---------- */
   function gate(z, text) {
@@ -86,7 +86,7 @@ export function createRace(w) {
   function start(o) {
     stop();
     const n = o.friends ? o.friends.length : o.rivals, slot = o.friends ? o.friends.indexOf(w.me()) : 0;
-    race = { ...o, since: performance.now(), go: 3.4 + (o.friends ? 1.5 : 0), grid: w.past(o.from, o.friends ? slot * GAP : 0), row: o.friends ? slot % 3 : 1, line: w.past(o.from, n * GAP), over: false };
+    race = { ...o, since: o.friends ? Infinity : performance.now(), go: 3.4 + (o.friends ? 1.5 : 0), grid: w.past(o.from, o.friends ? slot * GAP : 0), row: o.friends ? slot % 3 : 1, line: w.past(o.from, n * GAP), over: false };
     race.end = w.past(race.line, o.len); [race.x, race.z] = w.spot(race.grid, w.lane(race.row));
     if (!o.friends) {
       const picks = PICKS.slice(0, o.rivals);
@@ -99,6 +99,8 @@ export function createRace(w) {
     setGates(race.line, race.end);
     return race;
   }
+  /** The start for friends: `at`, in this device's time, is when the lights go out. */
+  function begin(at) { if (race?.friends && race.since === Infinity) race.since = at - race.go * 1000; }
   /** Who would stand on the grid with n rivals. Their cars are known once the road is loaded. */
   const lineup = (n) => PICKS.slice(0, n).map((i, k) => ({ name: NAMES[k], car: w.traffic[i] ? w.carName(w.traffic[i]) : "", color: w.traffic[i]?.color }));
   function stop() {
@@ -121,7 +123,7 @@ export function createRace(w) {
     for (const c of w.traffic) if (c.rival) { drive(c, dt, on); if (c.rival.time === undefined && c.z <= race.end) c.rival.time = t; }
     if (!on) {
       Object.assign(s, { speed: 0, z: race.z, x: race.x, yaw: w.roadYaw(race.grid), dist: 0 });
-      w.show("Road race", t > -3 ? String(Math.ceil(-t)) : "Ready", `${place(order().findIndex((o) => o.you) + 1)} on the grid`); return;
+      w.show("Road race", t > -3 ? String(Math.ceil(-t)) : "Ready", race.since === Infinity ? "Waiting until everyone is on the grid" : `${place(order().findIndex((o) => o.you) + 1)} on the grid`); return;
     }
     if (race.over) return;
     if (me >= end) { race.time = t; race.over = true; w.hide(); w.finished(t); return; }
@@ -130,5 +132,5 @@ export function createRace(w) {
   }
   /** How many of the other cars must be there for n rivals. */
   const needs = (n) => Math.max(0, ...PICKS.slice(0, n).map((i) => i + 1));
-  return { needs, duel, moveDuel, endDuel, start, stop, lineup, update, order, setGates, clearGates, on: () => !!race, now: () => race };
+  return { needs, duel, moveDuel, endDuel, start, begin, stop, lineup, update, order, setGates, clearGates, on: () => !!race, now: () => race };
 }

@@ -6,6 +6,7 @@ const $ = (id) => document.getElementById(id);
 const ICON_PATHS = {
   play: '<path d="M7 4.5v15l12-7.5z"/>',
   car: '<path d="M4 16v-4l2-5.5h12l2 5.500V16zM4 12h16M6 16v2.500M18 16v2.5"/><path d="M7 14h.01M17 14h.01"/>',
+  film: '<rect x="3" y="5" width="18" height="14" rx="1.500"/><path d="M7.500 5v14M16.500 5v14M3 9.500h4.500M3 14.500h4.500M16.500 9.500H21M16.500 14.500H21"/>',
   pin: '<path d="M12 21s-7-6.5-7-11.500a7 7 0 0 1 14 0C19 14.5 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
   route: '<circle cx="6" cy="19" r="2"/><circle cx="18" cy="5" r="2"/><path d="M8 19h7a3.5 3.5 0 0 0 0-7H9a3.5 3.5 0 0 1 0-7h7"/>',
   watch: '<circle cx="12" cy="13.5" r="7.5"/><path d="M12 9.500v4l2.5 2M9.5 2.500h5M12 2.500V6"/>',
@@ -285,7 +286,7 @@ export function createMenu(api) {
             `<ol class="e-list"><li class="you"><span class="m-label">${esc(E.myName())}</span><span class="e-car">${esc(CARS[api.chosen()]?.name || "")}</span><span class="m-value">${host ? "Host" : "You"}</span></li>${[...E.friends.values()].map((f) => `<li><span class="m-label">${esc(f.name)}</span><span class="e-car">${esc(f.carName || "")}</span><span class="m-value">${f.ready ? (f.id === 0 ? "Host" : "") : "Loading"}</span></li>`).join("")}</ol>` +
             (E.friends.size ? "" : `<p class="m-text">${host ? "Send the link or the code to up to three friends. They appear on your road as they join." : "Waiting for the others…"}</p>`) +
             goRow({ act: "mic", icon: "mic", label: "Microphone", value: E.voice.asking ? "Asking…" : E.voice.mic ? "On" : "Off", help: E.voice.why || "Talk while you drive. Key 8 does the same on the road." }) + goRow({ act: "voices", icon: "voices", label: "Friends' voices", value: E.voice.speaker ? "On" : "Off", help: "Key 9 does the same on the road." }) +
-            (host ? settingRow(defs[0]) + goRow({ act: "partyGo", icon: "road", label: "Free ride on this map", value: places[settings.partyLand]?.[1], help: "Everyone drives there with you." }) : `<p class="m-text">The host chooses the map.</p>`) +
+            (host ? settingRow(defs[0]) + goRow({ act: "partyGo", icon: "road", label: "Free ride on this map", value: places[settings.partyLand]?.[1], help: "Everyone drives there with you." }) + goRow({ act: "talkies", icon: "film", label: "Movie Talkies", value: "Goa", help: "An open-air cinema: everyone parks before the big screen and sees your film together. Add the film there." }) : `<p class="m-text">The host chooses the map.</p>` + (settings.route === "india" ? goRow({ act: "talkies", icon: "film", label: "Movie Talkies", value: "Goa", help: "Drive to the open-air cinema on this map." }) : "")) +
             (host && E.friends.size ? settingRow(defs[1]) + goRow({ act: "together", icon: "flag", label: "Start a race together", help: "Everyone is moved to the grid at the same moment." }) : "") +
             [...E.friends.values()].map((f) => goRow({ act: "gotoFriend", arg: f.id, icon: "pin", label: `Drive to ${f.name}`, value: km(f) == null ? "" : E.distText(km(f)) })).join("") + name +
             goRow({ act: "leaveParty", icon: "close", label: host ? "End the private drive" : "Leave the private drive", help: host ? "Your friends go on alone." : "" }),
@@ -404,7 +405,7 @@ export function createMenu(api) {
     savePlace: () => { api.savePlace(); refresh(); help.textContent = "Saved. Find it as Saved drive in the menu."; }, gotoSaved: () => api.gotoSaved(),
     oneLand: () => { api.setRoute(settings.route === "all" ? String(api.landHere()) : "all"); refresh(); }, land: (i) => api.startAt(Number(i)), scenicStart: (i) => api.startScenic(Number(i)), viewStart: (i) => api.startView(Number(i)), trial: () => api.startTrial(trialLen),
     race: () => api.events.startRace({ len: settings.raceLen, land: settings.raceLand }), endRace: () => api.events.endRace(), together: () => api.events.raceTogether(settings.raceLen, settings.partyLand), partyGo: () => api.events.togetherTo(settings.partyLand),
-    mic: () => api.events.voice.setMic(!api.events.voice.mic), voices: () => api.events.voice.setSpeaker(!api.events.voice.speaker), host: () => api.events.openParty(), leaveParty: () => { api.events.leaveParty(); joinCode = ""; draw(true); }, gotoFriend: (id) => api.events.gotoFriend(Number(id)),
+    talkies: () => api.events.toTalkies(), mic: () => api.events.voice.setMic(!api.events.voice.mic), voices: () => api.events.voice.setSpeaker(!api.events.voice.speaker), host: () => api.events.openParty(), leaveParty: () => { api.events.leaveParty(); joinCode = ""; draw(true); }, gotoFriend: (id) => api.events.gotoFriend(Number(id)),
     music: () => music(), songAdd: () => api.songs.choose(), song: (id) => api.songs.press(Number(id)), songOut: (id) => api.songs.remove(Number(id)), songToggle: () => api.songs.toggle(), songNext: () => api.songs.next(), songPrev: () => api.songs.before(),
     invite: async () => {
       const url = api.events.inviteLink(), coarse = matchMedia("(pointer: coarse)").matches;

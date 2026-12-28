@@ -4,6 +4,7 @@ import * as THREE from "three";
 import { waterSheet } from "./effects.js";
 import { HALF as ROAD } from "./road.js";
 import { leapOf, LAKE_BEASTS } from "./bridges.js";
+import { buildPlatform, levelled, lifted } from "./talkies.js";
 const smooth = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); }, mix = (a, b, t) => a + (b - a) * t;
 /** Half the length of the opening along the road; how far from the road's middle the car can go; where the ground meets the water; how far the lake lies below the road. */
 export const HALF = 31, OUT = 36, SHORE = 41, BELOW = 3;
@@ -17,16 +18,16 @@ export function pierOf(p, spot) {
   return (p.pier = { c: p.c, from, to, len, ux, uz, at: (x, z) => ({ l: (x - ax) * ux + (z - az) * uz, w: -(x - ax) * uz + (z - az) * ux }) });
 }
 /** Is this spot on it (room: that much beyond its edge counts too)? */
-export function onPier(p, spot, x, z, room = 0) { const P_ = pierOf(p, spot), { l, w } = P_.at(x, z); return l > -0.2 && l < P_.len + room && Math.abs(w) < (l > P_.len - PIER.endLong ? PIER.endHalf : PIER.half) + room; }
+export function onPier(p, spot, x, z, room = 0) { if (p.cinema) return false; const P_ = pierOf(p, spot), { l, w } = P_.at(x, z); return l > -0.2 && l < P_.len + room && Math.abs(w) < (l > P_.len - PIER.endLong ? PIER.endHalf : PIER.half) + room; }
 export function chooseLake(w) { for (const z of w.at) if (w.fine(z)) return { z, side: w.side, own: w.own, around: w.around, c: z }; return null; }
 /** The lake place a stretch of road belongs to (p.c: its middle, on this lap), or null when z is more than `reach` from it. */
 export function lakeNear(list, z, reach = 165) { for (const p of list) { const c = p.z + Math.round((z - p.z) / p.around) * p.around; if (Math.abs(z - c) < reach) { p.c = c; return p; } } return null; }
 
 /** Height of the ground where the car may drive, d metres from the road's middle. road(z): the road's height. */
-export const topAt = (p, z, d, road) => mix(road(z), road(p.c), smooth(14, 26, d)) - 0.02 - FALLS * smooth(15, 34, d);
+export const topAt = (p, z, d, road) => mix(road(z), road(p.c), smooth(14, 26, d)) - 0.02 + (p.cinema ? lifted(d) : -FALLS * smooth(15, 34, d));
 /** The land with room for the place: from the land's height h to the height with it. s, d: metres along the road from its middle, and out from the road. */
 export function shape(p, z, s, d, h, road, level) {
-  if (d < ROAD + 0.2 || d > (p.own ? 460 : 190)) return h; const a = Math.abs(s), wl = p.own ? road(p.c) - BELOW : level;
+  if (d < ROAD + 0.2 || d > (p.own ? 460 : 190)) return h; if (p.cinema) return levelled(s, d, h, topAt(p, z, d, road) - lifted(d)); const a = Math.abs(s), wl = p.own ? road(p.c) - BELOW : level;
   if (p.own) {                                                    // a lake in a hollow under the mountain
     const e = Math.hypot((d - 113) / 79, s / 108);
     const gap = 42 + 0.3 * Math.max(0, d - 150); if (d > 120) h = Math.min(h, wl + 1.2 + 0.085 * Math.max(0, d - 190) + 260 * smooth(gap, gap + 130, a) * smooth(120, 210, d) + 60 * (1 - smooth(120, 210, d)));      // across the water the hills open into a side valley: through it one sees the far mountains, and the sun or the moon between them
@@ -80,7 +81,7 @@ export function* buildLake(p, group, z0, z1, o) {
     if (a - b > 3) { const n = Math.max(1, Math.round((a - b) / 4)) * 4, wl = o.road(p.c) - BELOW, sheet = new THREE.Mesh(waterSheet(a, a - n, side, 34, 206, 0, (z) => { const [x0, za] = o.spot(z, 0), [x1, zb] = o.spot(z, side); return { x: x0, y: wl, nx: (x1 - x0) * side, nz: (zb - za) * side }; }, (x, z, y) => y - o.ground(x, z)), o.water); sheet.renderOrder = -0.5; group.add(sheet); yield; }
   }
   if (from - to < 0.5) return;
-  {                                                               // the gravel the cars stand on, with an uneven edge that sinks into the grass
+  if (p.cinema) yield* buildPlatform(p, group, z0, z1, o, (z, d) => topAt(p, z, d, o.road)); else {                                                               // the gravel the cars stand on, with an uneven edge that sinks into the grass
     const rows = Math.max(1, Math.ceil((from - to) / 2)), outs = [ROAD - 0.05, ROAD + 1.4, ROAD + 2.9, 12.8, 14.9, 17, 19, 21, 23, 25, 27, 29, 31, 33, 35, OUT + 0.8, OUT + 2.6], pos = [], uv = [], edge = [], idx = [], W = outs.length;
     for (let r = 0; r <= rows; r++) { const z = from + (to - from) * r / rows, s = Math.abs(z - p.c), end = smooth(HALF - 0.2, HALF - 2.5, s);
       for (let k = 0; k < W; k++) { const d = outs[k], [x, zz] = o.spot(z, side * d), low = k === W - 1 ? 0.75 : k === W - 2 ? 0.1 : 0; pos.push(x, topAt(p, z, d, o.road) + (k ? 0 : 0.01) - low - (1 - end) * 0.5 * smooth(ROAD + 0.6, ROAD + 2.6, d), zz); uv.push(d, p.c - z); edge.push(Math.max(smooth(HALF - 5, HALF, s), smooth(OUT - 4, OUT + 0.5, d))); } if (r % 12 === 11) yield; }
@@ -89,11 +90,13 @@ export function* buildLake(p, group, z0, z1, o) {
   }
   yield;
   const posts = [], beams = [], m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), S = new THREE.Vector3(), here = (z) => z <= z0 && z > z1;
+  const many = (geo, list) => { if (!list.length) return; const im = new THREE.InstancedMesh(geo, M.wood, list.length); list.forEach((x, i) => im.setMatrixAt(i, x)); im.computeBoundingSphere(); put(im); };
   const at = (s, d, up = 0) => { const z = p.c - s, [x, zz] = o.spot(z, side * d); return new THREE.Vector3(x, topAt(p, z, Math.min(d, OUT + 1), o.road) + up, zz); };
   const post = (a, tall, thick = 0.16) => posts.push(m4.compose(a, q.identity(), S.set(thick, tall, thick)).clone());
   const beam = (a, b, h, w) => { const d = v.subVectors(b, a), len = d.length(); q.setFromEuler(e.set(Math.asin(-d.y / len), Math.atan2(d.x, d.z), 0, "YXZ")); beams.push(m4.compose(a.clone().add(b).multiplyScalar(0.5), q, S.set(w, h, len + 0.05)).clone()); };
   const fence = (a, b, tall, rails) => { const n = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / 2.4)); let was = null; for (let k = 0; k <= n; k++) { const s = mix(a[0], b[0], k / n), d = mix(a[1], b[1], k / n), g = at(s, d, -0.3); if (here(p.c - s)) post(g, tall + 0.3); if (was && here(p.c - s)) for (const h of rails) beam(was.clone().setY(was.y + 0.3 + h), g.clone().setY(g.y + 0.3 + h), 0.12, 0.07); was = g; } };
-  fence([-HALF, ROAD + 1.2], [-HALF, OUT + 0.3], 0.95, [0.42, 0.8]); fence([HALF, ROAD + 1.2], [HALF, OUT + 0.3], 0.95, [0.42, 0.8]); fence([-HALF, OUT + 0.4], [-PIER.half - 0.3, OUT + 0.4], 0.5, [0.38]); fence([PIER.half + 0.3, OUT + 0.4], [HALF, OUT + 0.4], 0.5, [0.38]);      // low along the shore, so that nothing hides the water
+  fence([-HALF, ROAD + 1.2], [-HALF, OUT + 0.3], 0.95, [0.42, 0.8]); fence([HALF, ROAD + 1.2], [HALF, OUT + 0.3], 0.95, [0.42, 0.8]); if (p.cinema) { fence([-HALF, OUT + 0.4], [HALF, OUT + 0.4], 0.5, [0.38]); many(M.round, posts); many(M.box, beams); for (const s of [-HALF, HALF]) if (here(p.c - s)) { const [x, z] = o.spot(p.c - s, side * (ROAD + 1.1)); o.solid.push({ x, z, r: 0.22 }); } return; }
+  fence([-HALF, OUT + 0.4], [-PIER.half - 0.3, OUT + 0.4], 0.5, [0.38]); fence([PIER.half + 0.3, OUT + 0.4], [HALF, OUT + 0.4], 0.5, [0.38]);      // low along the shore, so that nothing hides the water
   if (here(p.c)) {                                                // the drive out over the water: planks, kerbs, a low rail, and piles down into the lake
     const D = pierOf(p, o.spot), y = topAt(p, p.c, OUT, o.road) + 0.05, [ax_, az_] = o.spot(p.c, p.side * D.from), Q_ = (s, d, h) => { const l = (d - D.from) / (D.to - D.from) * D.len; return new THREE.Vector3(ax_ + D.ux * l - D.uz * s, h, az_ + D.uz * l + D.ux * s); },      // (square to itself, however the road bends here)
        wide_ = D.to - PIER.endLong; let n = 0;
@@ -113,7 +116,6 @@ export function* buildLake(p, group, z0, z1, o) {
     const d = OUT + 1.7, up = -0.25; for (const k of [-0.75, 0.75]) { post(at(s + k, d + 0.12, up - 0.3), 0.78, 0.11); post(at(s + k, d - 0.22, up - 0.3), 1.2, 0.11); }
     for (const [dd, h] of [[0.2, 0.46], [0.04, 0.46], [-0.12, 0.46], [-0.27, 0.66], [-0.27, 0.84]]) beam(at(s - 1, d + dd, up + h), at(s + 1, d + dd, up + h), h > 0.5 ? 0.14 : 0.05, h > 0.5 ? 0.05 : 0.14);
   }
-  const many = (geo, list) => { if (!list.length) return; const im = new THREE.InstancedMesh(geo, M.wood, list.length); list.forEach((x, i) => im.setMatrixAt(i, x)); im.computeBoundingSphere(); put(im); };
   many(M.round, posts); many(M.box, beams); yield;
   for (const s of [-HALF, HALF]) if (here(p.c - s)) { const [x, z] = o.spot(p.c - s, side * (ROAD + 1.1)); o.solid.push({ x, z, r: 0.22 }); }
   if (here(p.c + HALF + 3)) {                                     // the sign, facing those who come

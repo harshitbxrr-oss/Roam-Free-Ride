@@ -215,7 +215,9 @@ export function makeSerpent() {
       const X_ = (G.s * c + G.c * a) * go, Z_ = (G.c * c - G.s * a) * go; jet.add(G.x + G.s * z + G.c * x - X_ * A, G.wl + y - b * go * A + 0.08, G.z + G.c * z - G.s * x - Z_ * A, X_, b * go, Z_, 1.3 + 0.9 * r_(), mist ? 1 : 0, A + (1 - k) * dt); }
     M0.copy(M1);
   }
-  function wake() { me.way = ways[me.turn]; me.turn = (me.turn + 1 + Math.floor(Math.random() * (WAYS.length - 1))) % WAYS.length; me.mode = "show"; me.t = 0; me.i = me.way.from; me.top = 0; me.shows++; }
+  /** A friend's device woke it: the same way, as far along. */
+  me.follow = (k, since) => { if (!me.place || !(since >= 0 && since < ALL - 3) || !ways[k]) return; if (me.mode === "show" && me.which === k && Math.abs(me.t - since) < 1.5) return; me.way = ways[k]; me.which = k; me.mode = "show"; me.lift = 0; me.t = since; me.i = me.way.from; while (me.i < me.way.n - 1 && me.way.T[me.i + 1] <= since) me.i++; me.s = me.i * STEP; me.top = 0; };
+  function wake() { me.way = ways[me.turn]; me.which = me.turn; me.turn = (me.turn + 1 + Math.floor(Math.random() * (WAYS.length - 1))) % WAYS.length; me.mode = "show"; me.t = 0; me.i = me.way.from; me.top = 0; me.shows++; }
   /** The car has gone: down into the deep, from wherever it is just now. */
   function dive() {
     const W = me.way, a = Math.max(0, Math.floor((me.s - LONG - 6) / STEP)), b = Math.min(W.n - 1, Math.floor(me.s / STEP)), was = []; for (let i = a; i <= b; i++) was.push([W.P[i * 3], W.P[i * 3 + 1], W.P[i * 3 + 2]]);
@@ -234,7 +236,7 @@ export function makeSerpent() {
     if (!p) { group.visible = false; me.place = null; me.out = 0; return; }
     if (me.place !== p.c) { me.place = p.c; Object.assign(G, { x: p.x, z: p.z, c: p.uz, s: p.ux, wl: p.wl, level: p.level }); group.position.set(p.x, p.wl, p.z); group.rotation.y = Math.atan2(p.ux, p.uz); me.way = bed; me.s = bed.end; me.lift = 0; me.mode = "rest"; me.rested = REST; me.still = false; me.t = 0; wet.fill(0); }
     group.visible = true; shared.uNight.value += (o.night - shared.uNight.value) * Math.min(1, dt * 2 + (me.still ? 0 : 1)); let v = 0, sway = 0;
-    if (me.mode === "rest") { me.rested += dt; if (on && me.rested > REST) wake(); else if (!on) me.rested = Math.max(me.rested, REST); }
+    if (me.mode === "rest") { me.rested += dt; if (on && me.rested > REST && !o.hold) wake(); else if (!on) me.rested = Math.max(me.rested, REST); }
     if (me.mode === "show") {
       me.t += dt; const W = me.way; while (me.i < W.n - 1 && W.T[me.i + 1] <= me.t) me.i++; const was = me.s; me.s = me.i >= W.n - 1 ? W.end : (me.i + clamp((me.t - W.T[me.i]) / (W.T[me.i + 1] - W.T[me.i]), 0, 1)) * STEP; v = (me.s - was) / Math.max(dt, 1e-3); sway = smooth(0, 3, me.t) * smooth(ALL, ALL - 4, me.t);
       if (me.t >= ALL) { me.mode = "rest"; me.rested = 0; me.still = false; } else if (!on && me.t > 1.5 && me.t < ALL - 9 && me.at && free()) dive();

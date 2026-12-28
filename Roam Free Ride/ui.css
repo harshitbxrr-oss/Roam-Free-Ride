@@ -415,3 +415,17 @@ html.input-touch .hud-places li{justify-content:flex-end}
 .dmg-aside .hud-damage{position:fixed;margin:0;right:max(var(--gut),env(safe-area-inset-right));top:max(17cqh,84px)}
 html.input-touch .stage .dmg-aside .hud-damage{right:calc(max(16px,env(safe-area-inset-right)) + clamp(72px,21cqh,160px) + 14px);top:max(22cqh,98px)}      /* beside the little map */
 html.input-touch .stage .dmg-aside .hud-places{display:none}      /* the damage stands there */
+
+/* Movie Talkies: the panel of the open-air cinema */
+.talkies{position:absolute;z-index:6;left:50%;bottom:max(2.4cqh,env(safe-area-inset-bottom));transform:translateX(-50%);width:min(560px,52cqw);padding:.7em 1em .8em;color:#fff;font-weight:600;font-size:clamp(12px,1.9cqh,16px);background:rgba(6,10,22,.62);border:1px solid rgba(255,255,255,.22);border-top:2px solid var(--amber);border-radius:4px;opacity:.94}
+.talkies[hidden],.talkies [hidden]{display:none}
+.tk-top{display:flex;gap:.9em;align-items:baseline}.tk-top b{color:var(--amber);white-space:nowrap}.tk-top span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.talkies p{margin:.35em 0 0;font-weight:500;color:var(--soft);line-height:1.35}.talkies p:empty{display:none}
+.tk-row{display:flex;flex-wrap:wrap;align-items:center;gap:.6em;margin-top:.55em}
+.talkies button{min-height:38px;padding:0 .9em;border:1px solid rgba(255,255,255,.4);border-radius:3px;background:rgba(6,10,22,.45);color:#fff;font:inherit;cursor:pointer}
+.talkies button:hover{border-color:var(--amber)}.talkies button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+#tkRun{width:42px;padding:8px}#tkRun svg{display:block;width:100%;height:100%}
+#tkSeek{flex:1;min-width:90px;accent-color:var(--amber)}#tkVol{width:92px;accent-color:var(--amber);vertical-align:middle}
+#tkTime{font-variant-numeric:tabular-nums}
+html.input-touch .talkies{bottom:auto;top:max(12px,env(safe-area-inset-top));width:min(440px,46cqw)}
+body.photo .talkies,body.no-hud .talkies{display:none}

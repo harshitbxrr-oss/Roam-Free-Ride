@@ -1,6 +1,7 @@
 // Private drive: up to four friends on the same road. One of them hosts; the others join with the code. The devices talk to each
 // other directly (WebRTC); PeerJS's free public service only introduces them. The library is fetched when a private drive is first opened.
 import { cleanSignal } from "./voice.js";
+import { cleanFilm, cleanFilmSignal } from "./film.js";
 const LIB = "https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js", PREFIX = "roam-free-ride-";
 const LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789", SEATS = 4;
 export const cleanCode = (s) => String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 6);
@@ -13,15 +14,18 @@ const roads = (v) => (/^(all|india|valley|[0-9])$/.test(v) ? v : "all");        
 /** What arrives comes from another person's device: only these messages, with only these values, are let through. */
 const READ = {
   hi: (m) => ({ t: "hi", name: cleanName(m.name) || "Friend", car: text(m.car, 90), carName: text(m.carName, 40), color: /^#[0-9a-f]{6}$/i.test(m.color) ? m.color : null, finish: text(m.finish, 12), mic: m.mic === true, ready: m.ready !== false }),
-  sig: cleanSignal,
-  at: (m) => (Array.isArray(m.p) && m.p.length === 9 && m.p.every((v) => num(v, -1e7, 1e7)) && Math.abs(m.p[4]) < 7 && Math.abs(m.p[5]) < 200 ? { t: "at", p: m.p } : null),
-  sky: (m) => ({ t: "sky", time: text(m.time, 12), weather: text(m.weather, 12), route: roads(m.route) }),
-  map: (m) => (num(m.z, -1e7, 1e7) ? { t: "map", route: roads(m.route), z: m.z } : null),
+  sig: cleanSignal, fsig: cleanFilmSignal, film: cleanFilm,
+  ask: (m) => ({ t: "ask", run: m.run === true, seek: num(m.seek, 0, 86400) ? m.seek : null }),
+  snake: (m) => (Number.isInteger(m.k) && num(m.k, 0, 9) && num(m.at, 0, 1e12) ? { t: "snake", k: m.k, at: m.at } : null),
+  set: () => ({ t: "set" }), begin: (m) => (num(m.at, 0, 1e12) ? { t: "begin", at: m.at } : null),
+  at: (m) => (Array.isArray(m.p) && (m.p.length === 9 || m.p.length === 10) && m.p.every((v) => num(v, -1e7, 1e7)) && Math.abs(m.p[4]) < 7 && Math.abs(m.p[5]) < 200 ? { t: "at", p: m.p } : null),
+  sky: (m) => ({ t: "sky", time: text(m.time, 12), weather: text(m.weather, 12), route: roads(m.route), at: num(m.at, 0, 1e6) ? m.at : -1 }),
+  map: (m) => (num(m.z, -1e7, 1e7) ? { t: "map", route: roads(m.route), z: m.z, park: m.park === true } : null),
   race: (m) => ([3000, 5000, 10000].includes(m.len) && num(m.land, 0, 22) && Array.isArray(m.grid) && m.grid.length <= SEATS && m.grid.every((v) => num(v, 0, 99)) ? { t: "race", len: m.len, land: Math.floor(m.land), grid: m.grid } : null),
   fin: (m) => (num(m.time, 1, 7200) ? { t: "fin", time: m.time } : null),
   best: (m) => ([3000, 5000, 10000].includes(m.len) && num(m.time, 1, 7200) ? { t: "best", len: m.len, time: m.time } : null),
 };
-const HOST_ONLY = new Set(["sky", "race", "map"]);
+const HOST_ONLY = new Set(["sky", "race", "map", "begin"]);
 const read = (m) => (m && typeof m === "object" && Object.hasOwn(READ, m.t) ? READ[m.t](m) : null);
 
 const WHY = {
@@ -40,7 +44,7 @@ const loadLib = () => (lib ||= new Promise((ok, no) => {
 
 /** on: { change(), message(id, m), joined(id), left(id), closed(why) } */
 export function createNet(on) {
-  const net = { role: null, status: "off", code: "", why: "", id: 0 };
+  const net = { role: null, status: "off", code: "", why: "", id: 0, ahead: 0 };      // ahead: how far the host's clock is ahead of this device's (ms)
   let peer = null, links = new Map(), next = 1, run = 0, timer = 0, beat = 0;                // links: host: id -> connection; guest: 0 -> the host
   const set = (o) => { Object.assign(net, o); on.change(); };
   function shut(now) {
@@ -48,10 +52,19 @@ export function createNet(on) {
     if (net.role === "host") for (const c of links.values()) post(c, { bye: 1 });
     links.clear(); if (p) now === true ? p.destroy() : setTimeout(() => p.destroy(), 250);                 // long enough for the goodbye to leave
   }
+  /* Beside the line that brings everything in order there is a fast one: where the cars are. A place that got lost is not sent again, so a lost one never holds up those after it. */
+  function quick(c, got) {
+    try { const f = c.peerConnection.createDataChannel("fast", { negotiated: true, id: 101, ordered: false, maxRetransmits: 0 }); f.onmessage = (e) => { if (typeof e.data !== "string" || e.data.length > 600) return; let d; try { d = JSON.parse(e.data); } catch { return; } got(d); }; c.fast = f; } catch {}
+  }
+  const dash = (c, m) => { if (c?.fast?.readyState === "open" && c.fast.bufferedAmount < 4000) try { c.fast.send(JSON.stringify(m)); return; } catch {} if (c?.fast?.readyState !== "open") post(c, m); };
+  /* One clock for all: the guests ask the host for the time, and the answers that came back quickest count. */
+  let answers = [];
+  const askTime = () => dash(links.get(0), { ck: performance.now() });
+  function toldTime(d) { const now = performance.now(), took = now - d.ck; if (!(took >= 0 && took < 5000) || !num(d.b, 0, 1e12)) return; answers.push({ took, ahead: d.b + took / 2 - now }); if (answers.length > 12) answers.shift(); const best = [...answers].sort((a, b) => a.took - b.took).slice(0, 3); net.ahead = best.reduce((a, b) => a + b.ahead, 0) / best.length; }
   /** Every four seconds a sign of life goes to the other side; one that has been silent for half a minute is gone, whatever its connection says. */
   function watch(gone) {
     clearInterval(beat);
-    beat = setInterval(() => { for (const [id, c] of [...links]) { post(c, { k: 1 }); if ((c.quiet = (c.quiet || 0) + 1) > 7) gone(id, c); } }, 4000);
+    beat = setInterval(() => { if (net.role === "guest") askTime(); for (const [id, c] of [...links]) { post(c, { k: 1 }); if ((c.quiet = (c.quiet || 0) + 1) > 7) gone(id, c); } }, 4000);
   }
   /** The service can forget a host whose own side still looks connected, and then nobody could join any more. So the host writes to itself now and then; with no answer it signs in again. The drive goes on meanwhile. */
   function stayKnown(o) {
@@ -70,6 +83,8 @@ export function createNet(on) {
   const post = (c, m) => { if (c?.open) try { c.send(m); } catch {} };
   /** Sends a message to everyone else. */
   function send(m) { if (net.status !== "on") return; for (const c of links.values()) post(c, net.role === "host" ? { f: 0, m } : m); }
+  /** The same by the fast line: for what is out of date a moment later. */
+  function sendFast(m) { if (net.status !== "on") return; for (const c of links.values()) dash(c, net.role === "host" ? { f: 0, m } : m); }
 
   /** Signs in at the service; it sometimes takes the call and then says nothing, so after eight seconds it is called afresh. wire(o) listens to the new line. */
   async function open(id, wire) {
@@ -97,16 +112,17 @@ export function createNet(on) {
         c.lost = gone;
         c.on("open", () => {
           if (links.size >= SEATS - 1) { post(c, { full: 1 }); setTimeout(() => c.close(), 500); return; }
-          id = next++; links.set(id, c); post(c, { you: id }); on.joined(id); on.change();
+          id = next++; links.set(id, c); quick(c, got); post(c, { you: id }); on.joined(id); on.change();
         });
-        c.on("data", (d) => {
-          c.quiet = 0; if (d?.k) return;
-          const now = performance.now(); if (now - tick > 1000) { tick = now; count = 0; } if (++count > 90 || !id) return;
+        const got = (d) => {
+          c.quiet = 0; if (d?.k) return; if (num(d?.ck, 0, 1e12)) return dash(c, { ck: d.ck, b: performance.now() });
+          const now = performance.now(); if (now - tick > 1000) { tick = now; count = 0; } if (++count > 120 || !id) return;
           const m = read(d); if (!m || HOST_ONLY.has(m.t)) return;
-          if (m.t === "sig") { if (!m.to) on.message(id, m); else if (m.to !== id) post(links.get(m.to), { f: id, m }); return; }      // for one device only
-          for (const [k, other] of links) if (k !== id) post(other, { f: id, m });
+          if (m.t === "sig" || m.t === "fsig") { if (!m.to) on.message(id, m); else if (m.to !== id) post(links.get(m.to), { f: id, m }); return; }      // for one device only
+          for (const [k, other] of links) if (k !== id) (m.t === "at" ? dash : post)(other, { f: id, m });
           on.message(id, m);
-        });
+        };
+        c.on("data", got);
         c.on("close", gone); c.on("error", gone);
       });
     });
@@ -134,16 +150,18 @@ export function createNet(on) {
           if (--left > 0) return;
           clearInterval(look); links.clear(); c.close(); if (++tries < 4) call(); else fail(answered ? BLOCKED : WHY["peer-unavailable"]);
         }, 250);
-        c.on("data", (d) => {
+        c.on("open", () => quick(c, got));
+        const got = (d) => {
           if (!o.live() || !d || typeof d !== "object") return;
-          c.quiet = 0; if (d.k) return;
+          c.quiet = 0; if (d.k) return; if (num(d.ck, 0, 1e12)) return toldTime(d);
           if (d.bye) return fail("The host ended the private drive.");
           if (d.full) return fail("That drive is full: four drivers is the most.");
-          if (num(d.you, 1, 999)) { clearTimeout(timer); set({ status: "on", id: d.you }); on.joined(d.you, true); watch(lost); return; }
+          if (num(d.you, 1, 999)) { clearTimeout(timer); set({ status: "on", id: d.you }); answers = []; for (const w of [0, 150, 400, 800, 1500]) setTimeout(askTime, w); on.joined(d.you, true); watch(lost); return; }
           if (!num(d.f, 0, 999) || d.f === net.id) return;
           if (d.gone) return on.left(d.f);
           const m = read(d.m); if (m && (d.f === 0 || !HOST_ONLY.has(m.t))) on.message(d.f, m);
-        });
+        };
+        c.on("data", got);
         c.on("close", () => { if (o.live() && links.get(0) === c) { if (net.status === "on") lost(); else fail(BLOCKED); } });
         c.on("error", () => { if (o.live() && links.get(0) === c) { if (net.status === "on") lost(); else fail(BLOCKED); } });
       }
@@ -151,8 +169,8 @@ export function createNet(on) {
   }
   /** The way to the host broke without a goodbye: joined again with the same code. */
   function lost() { const code = net.code; on.closed("Connection lost · joining again"); join(code); }
-  function leave() { shut(); set({ role: null, status: "off", why: "", code: "", id: 0 }); }
+  function leave() { shut(); set({ role: null, status: "off", why: "", code: "", id: 0, ahead: 0 }); }
   addEventListener("pagehide", () => shut(true));
-  return { net, host, join, leave, send, /** To one of the others: a guest's message goes by way of the host. */
+  return { net, host, join, leave, send, sendFast, /** The time all of them share (ms). */ now: () => performance.now() + (net.role === "guest" ? net.ahead : 0), /** To one of the others: a guest's message goes by way of the host. */
     sendTo(id, m) { if (net.role === "host") post(links.get(id), { f: 0, m }); else post(links.get(0), m); } };
 }

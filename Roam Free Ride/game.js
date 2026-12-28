@@ -83,6 +83,8 @@ import { HOMES, HOMES_OF, Wild, WILD } from "./wild.js";
 import { HALF as ROAD_HALF } from "./road.js";
 import { bankNet } from "./canals.js";
 import { makeSerpent } from "./serpent.js";
+import { createFilm } from "./film.js";
+import { FAR as TK_FAR, FOOT as TK_FOOT, HIGH as TK_HIGH, NAME as TK_NAME, makeTalkies, talkiesAt, talkiesPanel } from "./talkies.js";
 import { lakeGravel, HALF as LAKE_HALF, OUT as LAKE_OUT, buildLake, chooseLake, onPier, pierOf, PIER, lakeNear, shape as lakeShape, stockLake, swimLake, topAt } from "./lakeside.js";
 import { BEDS, GREEN, plantAll, setOut } from "./plants.js";
 import { RISE, FLOWER_SET, LANDS, Lands, MORE, PLACES, dress, layOut, live, makeWay } from "./lands.js";
@@ -200,13 +202,20 @@ function takeRoute(v) {
   ROUTE = MAPS[v] || (v === "all" || !(Number(v) >= 0 && Number(v) < TEN) ? BIOMES.slice(0, TEN).map((_, i) => i) : [Number(v)]);
   way = MAPS[v] ? (ways[v] ||= makeWay(v, ROUTE.length, BIOME_LEN, BIOME_OFFSET, P, { vnoise, ridged }, { half: ROAD_W / 2, rail: RAIL, tunnel: (z) => tunnelAt(z, 92) })) : null;
   findLakes();
-  lay = way && lands.ready ? (way.lay ||= layOut(way, BIOME_LEN, BIOME_OFFSET, lands.info, LANDS.map((l) => (l.seaR ? 1 : l.lakeL || l.seaL ? -1 : 0)), (z) => tunnelAt(z, 34) || !!lakeNear(lakes, z, 126))) : null;
+  lay = way && lands.ready ? (way[lakes.some((p) => p.cinema) ? "layT" : "lay"] ||= layOut(way, BIOME_LEN, BIOME_OFFSET, lands.info, LANDS.map((l) => (l.seaR ? 1 : l.lakeL || l.seaL ? -1 : 0)), (z) => tunnelAt(z, 34) || !!lakeNear(lakes, z, 126))) : null;
   LAND_W = way ? 880 : 760; LAND_NX = way ? 132 : 114;
 }
 
 /* The lake places (lakeside.js): one in every Lakeside stretch, one on the Ganga's plain in India, one in the Valley of Flowers. */
-let lakes = [];
-function findLakes() {
+let lakes = [], cinemaOpen = false;      // cinemaOpen: in a private drive Movie Talkies stands in Goa
+function findLakes() { findWaters(); if (!cinemaOpen || !way || way.valley) return; if (way.talkies === undefined) way.talkies = findTalkies(); if (way.talkies) lakes = [...lakes, way.talkies]; }
+/** Movie Talkies: a level, straight stretch on the land side of the road in Goa. */
+function findTalkies() {
+  const from = BIOME_OFFSET - ROUTE.findIndex((l) => BIOMES[l].name === "Goa & Konkan") * BIOME_LEN, at = []; for (let k = 0; k <= 134; k++) at.push(from - 750 + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 10);
+  const steps = []; for (let q = -60; q <= 60; q += 10) steps.push(q); const free = (z, most) => steps.every((q) => !tunnelAt(z + q, 14) && !way.covered(z + q, 24) && Math.abs(way.ford(z + q)) > 120 && !way.onSpan(z + q, 40) && way.rough(z + q) < 0.02 && way.bends(z + q) < most && wide(z + q) < 1.1 && Math.abs(roadY(z + q) - roadY(z)) < 100 * most) && !way.canalWithin(z, -1, LAKE_HALF + 12);
+  for (const most of [0.02, 0.05]) { const p = talkiesAt({ around: way.around, side: -1, at, fine: (z) => free(z, most) }); if (p) return p; } return null;
+}
+function findWaters() {
   if (way?.lakes) { lakes = way.lakes; return; } lakes = []; const run = (from, to, by) => { const out = []; for (let v = from; by > 0 ? v <= to : v >= to; v += by) out.push(v); return out; };
   if (!way) { ROUTE.forEach((l, k) => { if (l !== 1) return; const p = chooseLake({ around: ROUTE.length * BIOME_LEN, side: -1, own: false, at: [640, 620, 600, 660, 580, 680, 560].map((d) => BIOME_OFFSET - k * BIOME_LEN - d), fine: (z) => !tunnelAt(z, LAKE_HALF + 24) }); if (p) lakes.push(p); }); return; }
   const span = run(-60, 60, 10), dry = (z, side) => span.every((q) => !tunnelAt(z + q, 14) && !way.covered(z + q, 24) && Math.abs(way.ford(z + q)) > 170 && !way.onSpan(z + q, 70) && way.rough(z + q) === 0 && way.bends(z + q) < 0.02 && wide(z + q) < 1.06) && !way.canalWithin(z, side, LAKE_HALF + 16);
@@ -220,7 +229,7 @@ const lakeTop = (p, x, z) => topAt(p, besideZ(x, z), across(x, z) * p.side, road
 /** The ground a car stands on away from the tarmac: the gravel of a lake place, else the land. */
 const footAt = (x, z, land = landAt) => { const p = lakeGround(x, z, 0.5); return p ? lakeTop(p, x, z) : land(x, z); };
 /** In a lake's water, or on its open ground: nothing else belongs there. */
-function lakeKept(x, z) { if (!lakes.length) return false; const zr = besideZ(x, z), p = lakeNear(lakes, zr, 130); if (!p) return false; const d = across(x, z) * p.side, s = Math.abs(zr - p.c); return d > 0 && (s < LAKE_HALF + 4 && d < 64 || p.own && Math.hypot((d - 113) / 82, s / 112) < 1.06); }
+function lakeKept(x, z) { if (!lakes.length) return false; const zr = besideZ(x, z), p = lakeNear(lakes, zr, 130); if (!p) return false; const d = across(x, z) * p.side, s = Math.abs(zr - p.c); return d > 0 && (s < LAKE_HALF + 4 && d < (p.cinema ? 76 : 64) || p.own && Math.hypot((d - 113) / 82, s / 112) < 1.06); }
 const globalGround = (x, z) => ground(x, z);
 const lakeWorld = { spot: (z, a) => roadSpot(z, a), road: (z) => roadY(z), level: (z) => landY(z) - 3 };
 
@@ -3033,7 +3042,7 @@ function* buildChunk(i) {
   group.add(new THREE.Mesh(mergeGeometries(lines), mats.line), new THREE.Mesh(mergeGeometries(dashes), mats.dash));
   yield; buildRails(group, z0, z1); yield;
   if (tunnelIn(i)) { buildTunnel(group, zMid); yield; }
-  { const p = lakes.length ? lakeNear(lakes, zMid, CHUNK / 2 + 126) : null; if (p) { yield* buildLake(p, group, z0, z1, { ...lakeWorld, ground: (x, z) => globalGround(x, z), drawn, water: mats.water, gravel: mats.gravel, solid, yaw: roadYaw }); const own = { ...p }; if (p.c <= z0 && p.c > z1) whenGreen(group, () => stockLake(lands, own, group, rng(i * 7 + 3))); } }
+  { const p = lakes.length ? lakeNear(lakes, zMid, CHUNK / 2 + 126) : null; if (p) { yield* buildLake(p, group, z0, z1, { ...lakeWorld, ground: (x, z) => globalGround(x, z), drawn, water: mats.water, gravel: mats.gravel, solid, yaw: roadYaw }); const own = { ...p }; if (!p.cinema && p.c <= z0 && p.c > z1) whenGreen(group, () => stockLake(lands, own, group, rng(i * 7 + 3))); } }
 
   // Lake (left) and sea (right)
   const addWater = (side, far, lift) => {
@@ -3529,8 +3538,8 @@ function solidContacts(px, pz, pr, hit) {
 function lakeHold(side, d, half, rel, ry) {
   const p = lakes.length ? lakeNear(lakes, besideZ(state.x, state.z), LAKE_HALF + 14) : null; if (!p || p.side !== side || d + half < RAIL - 0.05) return false;
   const s = (besideZ(state.x, state.z) - p.c) * wide(p.c), long = car.userData.width / 2 * Math.abs(Math.sin(rel)) + car.userData.length / 2 * Math.abs(Math.cos(rel)), out = d > RAIL + 0.4; if (!out) return Math.abs(s) < LAKE_HALF;      // on its way in or out: the posts at both ends are solid
-  const push = (nx, nz, over) => { const by = Math.min(over, 0.3), [vx, vz] = velocityOf(state), into = -(vx * nx + vz * nz); state.x += nx * by; state.z += nz * by; if (into <= 0.02) return; hitWall(state, nx, nz, 0.12, 0.35); if (into > 3 && !state.wrecked && bumpCooldown <= 0) { damagePlayer(Math.min(0.18, 0.02 + into / 70), -nx, -nz); flashWarn("LAKE'S EDGE", 1300); bumpCooldown = 1; } };
-  {                                                               // the wooden drive: through the gap in the fence, out over the water and back
+  const push = (nx, nz, over) => { const by = Math.min(over, 0.3), [vx, vz] = velocityOf(state), into = -(vx * nx + vz * nz); state.x += nx * by; state.z += nz * by; if (into <= 0.02) return; hitWall(state, nx, nz, 0.12, 0.35); if (into > 3 && !state.wrecked && bumpCooldown <= 0) { damagePlayer(Math.min(0.18, 0.02 + into / 70), -nx, -nz); flashWarn(p.cinema ? "PARK BEHIND THE FENCE" : "LAKE'S EDGE", 1300); bumpCooldown = 1; } };
+  if (!p.cinema) {                                                // the wooden drive: through the gap in the fence, out over the water and back
     const D = pierOf(p, roadSpot), { l, w } = D.at(state.x, state.z), turn = Math.atan2(-Math.sin(state.yaw) * D.ux - Math.cos(state.yaw) * D.uz, -Math.sin(state.yaw) * -D.uz - Math.cos(state.yaw) * D.ux), cw = car.userData.width / 2, cl = car.userData.length / 2, side_ = cw * Math.abs(Math.sin(turn)) + cl * Math.abs(Math.cos(turn)), ahead = cw * Math.abs(Math.cos(turn)) + cl * Math.abs(Math.sin(turn)), wide_ = D.len - PIER.endLong;
     const shove = (a, b, over) => { if (over > 0) push(a * D.ux - b * D.uz, a * D.uz + b * D.ux, over); };      // a: along it, b: sideways
     if (l + ahead > 1.1 && (l > 1.6 || Math.abs(w) + side_ < PIER.half + 0.5)) {
@@ -4733,7 +4742,7 @@ function lakeCamera(dt) {
   const fov = Math.min(84, Math.atan(open) * 360 / Math.PI); W.fov = first ? fov : W.fov + (fov - W.fov) * (1 - Math.exp(-dt * (fov > W.fov ? 5 : 1.2))); camera.fov = W.fov; camera.updateProjectionMatrix(); cine.until = 0;
 }
 function cinematicCamera(dt) {
-  if (lakes.length && !state.wrecked && lakeGround(state.x, state.z, 1)) return lakeCamera(dt);
+  { const p = lakes.length && !state.wrecked ? lakeGround(state.x, state.z, 1) : null; if (p) return p.cinema ? talkiesCamera(p) : lakeCamera(dt); }
   const fwd = new THREE.Vector3(-Math.sin(state.yaw), 0, -Math.cos(state.yaw));
   const far = camera.position.distanceTo(car.position);
   if (state.time > cine.until || (cine.kind === 0 && far > 75)) {
@@ -5908,7 +5917,7 @@ function updateSound() {
   if (sound.rain) sound.rain.gain.setTargetAtTime(quiet ? 0 : wx.rain * 0.05 * carVol(), t, 0.4);
   const skid = onRoad && sp > 3 && !state.air && (Math.abs(state.slide) > 0.16 || state.skid > 0.15 || state.wheelspin > 0.25 || (keys.has("Space") && sp > 6) || (state.braking && sp > 18));
   sound.squeal.gain.setTargetAtTime(quiet || !skid ? 0 : 0.05 * carVol(), t, 0.06);
-  if (sound.horn) sound.horn.gain.setTargetAtTime(quiet || !keys.has("KeyG") ? 0 : 0.07, t, 0.02);
+  if (sound.horn) { let blow = keys.has("KeyG") ? 1 : 0; for (const f of friends.values()) if (f.horn && f.mesh) blow = Math.max(blow, Math.max(0, 1 - Math.hypot(f.x - state.x, f.z - state.z) / 180) ** 2); sound.horn.gain.setTargetAtTime(quiet ? 0 : 0.07 * blow, t, 0.02); }
   // indicator relay: a soft click on every flash on and off
   const on = blinkOn();
   if (on !== sound.lastBlink) { sound.lastBlink = on; if (lamps.blink && !quiet) click(on ? 1900 : 1400); }
@@ -5937,7 +5946,7 @@ function placesAhead() {
   }
   if (way) for (const q of way.fords) add("water", "Water crossing", q + Math.floor((state.z - q) / way.around) * way.around);
   if (way) for (const b of way.spans) { const q = b.z + b.hb; add("view", b.name, q + Math.floor((state.z - q) / way.around) * way.around); }
-  { const p = lakes.length ? lakeNear(lakes, state.z - 700, 800) : null; if (p) add("view", "Lake view parking", p.c); }
+  { const p = lakes.length ? lakeNear(lakes, state.z - 700, 800) : null; if (p) add("view", p.cinema ? TK_NAME : "Lake view parking", p.c); }
   for (const c of chunks.values()) for (const o of c.userData.wonders || []) if (o.type === "waterfall" || o.type === "fountain") add("water", o.type === "fountain" ? "Fountain" : "Waterfall", o.z, o.x);
   const r = race.now(); if (r) add("flag", "Finish", r.end); else if (trial) add("flag", "Finish", -trial.len);
   return out.sort((a, b) => a.d - b.d);
@@ -6186,7 +6195,7 @@ function raceFrom(o, from) {
   stopTrial(); race.stop(); repairAll(); mend();
   for (const f of friends.values()) f.time = undefined;
   state.dist = 0; state.time = 0; goTo(from);
-  race.start({ level: settings.raceLevel, rivals: settings.raceRivals, ...o, from });
+  race.start({ level: settings.raceLevel, rivals: settings.raceRivals, ...o, from }); if (o.friends) { party.set = true; party.send({ t: "set" }); party.waitTill = performance.now() + 25000; tryBegin(); }
   for (const t of traffic) if (!t.rival) rest(t);
   setPaused(false);
 }
@@ -6197,12 +6206,13 @@ const friends = new Map();
 const heard = {
   change: () => { menu.refresh(); showVoice(); },
   joined(id, me) {
-    if (me) { if (id) party.sky = { time: settings.time, weather: "clear" }; sayHi(); party.near = !!id; if (state.running) enterParty(); menu.refresh(); return; }
+    if (me) { openCinema(true); if (id) party.sky = { time: settings.time, weather: "clear" }; sayHi(); party.near = !!id; if (state.running) enterParty(); menu.refresh(); return; }
     party.sendTo(id, hello()); party.sendTo(id, { ...skyNow(), at: hours.at });
   },
   message(id, m) {
     let f = friends.get(id);
-    if (m.t === "sig") return voice.signal(id, m);
+    if (m.t === "sig") return voice.signal(id, m); if (m.t === "fsig" || m.t === "film" || m.t === "ask") return film.heard(id, m);
+    if (m.t === "snake") { serpent?.follow(m.k, (party.now() - m.at) / 1000); return; } if (m.t === "set") { f && (f.set = true); return tryBegin(); } if (m.t === "begin") { race.begin(performance.now() + m.at - party.now()); return; }
     if (m.t === "hi") {
       const fresh = !f; if (!f) friends.set(id, f = { id, z: 0, x: 0, speed: 0, seen: [] });
       Object.assign(f, { name: m.name, color: m.color, finish: isFinish(m.finish) ? m.finish : "", mic: m.mic, ready: m.ready });
@@ -6210,20 +6220,68 @@ const heard = {
       if (fresh) { flashWarn(f.name + " joined", 2500); if (party.net.role === "guest") sayHi(); voice.meet(id); }
       if (state.running) dressFriend(f); menu.refresh(); showVoice(); return;
     }
-    if (m.t === "sky") { if (m.time === "auto" && m.at >= 0) { hours.at = Number(m.at) % hours.all; readHours(); } party.sky = { time: m.time === "auto" || TIMES[m.time] ? m.time : "golden", weather: Object.hasOwn(WEATHERS, m.weather) || Object.hasOwn(MONSOONS, m.weather) ? m.weather : "clear" }; if (party.route !== m.route) { party.route = m.route; if (state.running && !race.on()) followHost(); else if (MAPS[m.route]) fetchLands().catch(() => {}); } if (state.running) applyTime(); return; }
-    if (m.t === "map") { party.route = m.route; if (!state.running) return; race.stop(); ontoRoute(m.route, () => { party.near = false; layRoad(m.route, m.z + 14, () => { goTo(m.z + 14); setPaused(false); flashWarn("The host chose " + BIOMES[biomeIndex(m.z)].name, 3000); }); }, m.z + 14); return; }
-    if (m.t === "race") { if (state.running && m.grid.includes(party.net.id)) startRace({ len: m.len, land: m.land, friends: m.grid }); return; }      // someone still loading joins the next one
+    if (m.t === "sky") { if (m.time === "auto" && m.at >= 0) { const at = m.at % hours.all, off = Math.abs(at - hours.at); if (off > 1.5 && hours.all - off > 1.5) { hours.at = at; readHours(); } } party.sky = { time: m.time === "auto" || TIMES[m.time] ? m.time : "golden", weather: Object.hasOwn(WEATHERS, m.weather) || Object.hasOwn(MONSOONS, m.weather) ? m.weather : "clear" }; if (party.route !== m.route) { party.route = m.route; if (state.running && !race.on()) followHost(); else if (MAPS[m.route]) fetchLands().catch(() => {}); } if (state.running) applyTime(); return; }
+    if (m.t === "map") { party.route = m.route; if (!state.running) return; race.stop(); ontoRoute(m.route, () => { party.near = false; const at = m.z + 14 * seat(); layRoad(m.route, at, () => { goTo(at); if (m.park) parkAtTalkies(); setPaused(false); flashWarn(m.park ? "Welcome to " + TK_NAME : "The host chose " + BIOMES[biomeIndex(m.z)].name, 3000); }); }, m.z + 14); return; }
+    if (m.t === "race") { if (state.running && m.grid.includes(party.net.id)) { for (const o of friends.values()) o.set = false; startRace({ len: m.len, land: m.land, friends: m.grid }); } return; }      // someone still loading joins the next one
     if (!f) return;
-    if (m.t === "at") { f.seen.push({ at: performance.now(), p: m.p }); if (f.seen.length > 12) f.seen.shift(); if (party.near && id === 0 && state.running && settings.route === (party.route || "all")) { party.near = false; goTo(m.p[2] + 14); } }
+    if (m.t === "at") { sawFriend(f, m.p); if (party.near && id === 0 && state.running && settings.route === (party.route || "all")) { party.near = false; goTo(m.p[2] + 14 * seat()); } }
     if (m.t === "fin") { f.time = m.time; if (menu.screen() === "results") menu.refresh(); else flashWarn(f.name + " finished: " + trialTime(m.time), 2500); }
     if (m.t === "best") flashWarn(`${f.name}: ${m.len / 1000} km in ${trialTime(m.time)}`, 4000);
   },
-  left(id) { voice.left(id); const f = friends.get(id); if (!f) return; dropFriend(f); flashWarn(f.name + " left", 2500); menu.refresh(); showVoice(); },
+  left(id) { voice.left(id); film.left(id); setTimeout(tryBegin, 0); const f = friends.get(id); if (!f) return; dropFriend(f); flashWarn(f.name + " left", 2500); menu.refresh(); showVoice(); },
   closed(why) { endParty(); flashWarn(why, 4000); },
 };
 const party = Object.assign(createNet(heard), { sky: null, near: false, route: null });
 /** A guest goes where the host is: onto the same map, and beside them. */
 function followHost() { if (party.net.role !== "guest" || !party.route) return; ontoRoute(party.route, () => { party.near = true; }); }
+/** A race of all the friends who are on the road. */
+function raceAll(len, land) { const grid = [0, ...[...friends.values()].filter((f) => f.ready).map((f) => f.id)].sort((a, b) => a - b); for (const f of friends.values()) f.set = false; party.send({ t: "race", len, land, grid }); startRace({ len, land, friends: grid }); }
+/** Which place in the row of friends is this device's: 0 for the host. */
+const seat = () => [party.net.id, ...friends.keys()].sort((a, b) => a - b).indexOf(party.net.id);
+/** The host gives the start once everyone stands on the grid (or after 25 s): on every device the lights go out at the same moment. */
+function tryBegin() {
+  const r = race.now(); if (party.net.role !== "host" || !r?.friends || r.since !== Infinity) return;
+  if (performance.now() < party.waitTill && r.friends.some((id) => id !== 0 && friends.has(id) && !friends.get(id).set)) { clearTimeout(party.wait); party.wait = setTimeout(tryBegin, 500); return; }
+  const at = Math.round(party.now() + 4200); party.send({ t: "begin", at }); race.begin(performance.now() + 4200);
+}
+/* ---------- Movie Talkies (talkies.js, film.js) ---------- */
+const film = createFilm({ send: (m) => party.send(m), sendTo: (id, m) => party.sendTo(id, m), me: () => party.net.id, friends: () => [...friends.values()].filter((f) => f.ready).map((f) => f.id), change: () => tkPanel?.draw(), say: (t) => { if (state.running) flashWarn(t, 2600); } });
+let talkies = null, tkPanel = null, tkView = 0, tkNear = 0, tkDim = "";
+/** In a private drive the cinema stands there; before and after, the land is as it was. */
+function openCinema(yes) {
+  if (cinemaOpen === yes) return; cinemaOpen = yes; if (!yes) { tkView = 0; tkPanel?.show(false); if (talkies) talkies.group.visible = false; if (state.cam === "cinema") setCamera("chase"); }
+  if (!way || way.valley) return; const was = way.talkies, z = state.z; findLakes(); const p = way.talkies || was;
+  if (state.running && p && Math.abs(z - (p.z + Math.round((z - p.z) / p.around) * p.around)) < 2600) { tookRoute = null; layRoad(settings.route, z, () => { goTo(z); }); } else { const v = tookRoute; if (v) takeRoute(v); }
+}
+const talkiesHere = (reach) => { const p = cinemaOpen && lakes.find((o) => o.cinema); return p ? lakeNear([p], besideZ(state.x, state.z), reach) : null; };
+/** Everyone parks side by side, facing the screen. */
+function parkAtTalkies() {
+  const p = talkiesHere(400); if (!p) return; const s = [-5, 5, -15, 15][seat() % 4], z = p.c - s / wide(p.c), [x, zz] = roadSpot(z, p.side * 23), [fx, fz] = roadSpot(z, p.side * 40);
+  Object.assign(state, { x, z: zz, yaw: Math.atan2(x - fx, zz - fz), speed: 0, slide: 0, y: lakeTop(p, x, zz) }); placeCar(0); placeCamera(0, true);
+}
+/** Host: all go there together. Guest: this device goes there, if it is on that map already. */
+function toTalkies() {
+  if (party.net.status !== "on") return; const go = () => { const p = lakes.find((o) => o.cinema); if (!p) return flashWarn("No room for the cinema on this road", 2500); const z = p.z + 30; if (party.net.role === "host") party.send({ t: "map", route: "india", z, park: true }); layRoad("india", z, () => { state.dist = 0; state.time = 0; goTo(z); parkAtTalkies(); setPaused(false); flashWarn("Welcome to " + TK_NAME, 2600); }); };
+  if (party.net.role !== "host" && settings.route !== "india") return flashWarn("The host chooses the map: ask them to take you there", 3000);
+  $("menuHelp").textContent = "Loading the map…"; stopTrial(); race.stop(); party.route = "india"; ontoRoute("india", go, BIOME_OFFSET - PLACES.findIndex((_, i) => BIOMES[TEN + i].name === "Goa & Konkan") * BIOME_LEN - 1350);
+}
+/** The view from behind the cars: the whole screen, and the cars before it. Or the screen alone. */
+function talkiesCamera(p) {
+  const [x, z] = roadSpot(p.c, p.side * 7.5), [sx, sz] = roadSpot(p.c, p.side * TK_FAR), y0 = topAt(p, p.c, 50, roadY), only = tkView === 2, t = performance.now() / 1000, X = x + Math.cos(t * 0.11) * (only ? 0 : 0.5), aspect = camera.aspect;
+  camera.position.set(X, y0 + (only ? TK_FOOT + TK_HIGH / 2 - 2 : 5.6), z); const far = Math.hypot(sx - X, sz - z), tall = only ? TK_HIGH * 1.03 : 39, broad = only ? 33 : 43, open = Math.max(tall / 2, broad / 2 / aspect) / far;
+  camera.fov = Math.min(80, Math.atan(open) * 360 / Math.PI); camera.updateProjectionMatrix(); camera.lookAt(sx, y0 + (only ? TK_FOOT + TK_HIGH / 2 : 8), sz); cine.until = 0;
+}
+function talkiesNow(dt) {
+  const p = talkiesHere(900); if (!p) { if (talkies) talkies.group.visible = false; tkNear = 0; tkPanel?.show(false); return; }
+  if (!talkies) { talkies = makeTalkies(film); scene.add(talkies.group); talkies.group.traverse((o) => { o.frustumCulled = o.isInstancedMesh ? false : o.frustumCulled; }); }
+  const [x, z] = roadSpot(p.c, p.side * TK_FAR), [rx, rz] = roadSpot(p.c, 0), g = talkies.group; g.visible = !inspect.on; g.position.set(x, topAt(p, p.c, 50, roadY), z); g.rotation.y = Math.atan2(rx - x, rz - z); talkies.tick(dt, TIMES[hourNow()]?.lights ? 1 : 0, renderer.toneMappingExposure);
+  const d = Math.hypot(state.x - x, state.z - z), in_ = !!lakeGround(state.x, state.z, 1); tkNear = Math.max(0, Math.min(1, 1 - (d - 62) / 110)); tkPanel ||= talkiesPanel($("talkies"), { film, who: (id) => friends.get(id)?.name || "a friend", view: () => (state.cam === "cinema" ? Math.max(1, tkView) : 0), look() { const v = state.cam === "cinema" ? Math.max(1, tkView) : 0; tkView = (v + 1) % 3; if (tkView === 0) setCamera("chase"); else if (state.cam !== "cinema") setCamera("cinema"); }, vol(v) { if (v !== undefined) { settings.filmVol = v; saveSettings(); filmLoud(); } return settings.filmVol ?? 0.9; } });
+  tkPanel.show(in_ && !inspect.on); if (!in_ && tkView) tkView = 0;
+  if (in_ && film.on && Math.abs(state.speed) < 0.5 && !tkDim) { tkDim = lamps.on ? "lit" : "dark"; if (lamps.on) { lamps.on = false; flashWarn("Headlights off for the film", 2000); } } else if (!in_ && tkDim) { if (tkDim === "lit" && !state.wrecked) lamps.on = true; tkDim = ""; }      // as at every open-air cinema
+}
+/** How loud the film is: full in the car park, softer with every metre away from it, and it makes room for a voice. */
+function filmLoud() { film.loud(sound.muted || !film.on ? 0 : (settings.filmVol ?? 0.9) * tkNear * tkNear * (voice.talking ? 0.45 : 1)); }
+setInterval(() => { if (film.on || film.el.volume > 0) filmLoud(); }, 200);
 /** The host takes everyone to a map, for a free ride. */
 function togetherTo(i, at) {
   const p = placeOf(i), z = at ?? p.z; $("menuHelp").textContent = "Loading the map…";
@@ -6235,7 +6293,7 @@ const myName = () => cleanName(settings.driver) || "Driver" + (party.net.id ? " 
 const hello = () => { const c = CARS[state.carIdx] || CARS[0]; return { t: "hi", name: myName(), mic: voice.mic, ready: state.running, car: c.model, carName: c.name, color: state.color, finish: state.finish }; };
 const sayHi = () => party.send(hello());
 const skyNow = () => ({ t: "sky", time: settings.time, weather: wx.monsoon || wx.kind, route: settings.route });
-function endParty() { voice.stop(); const r = race.now(); if (r?.friends) race.stop(); for (const f of friends.values()) dropFriend(f); party.sky = null; party.near = false; party.route = null; if (state.running) { wx.kind = weatherWanted(); applyTime(); startTraffic(); } showVoice(); }
+function endParty() { voice.stop(); film.stop(); openCinema(false); const r = race.now(); if (r?.friends) race.stop(); for (const f of friends.values()) dropFriend(f); party.sky = null; party.near = false; party.route = null; if (state.running) { wx.kind = weatherWanted(); applyTime(); startTraffic(); } showVoice(); }
 function dropFriend(f) {
   friends.delete(f.id); if (f.mesh) scene.remove(f.mesh); f.tag?.material.map.dispose(); f.tag?.material.dispose();
   if (f.model && f.model !== CARS[state.carIdx].model && f.model !== CARS[wantCar]?.model) freeTemplate(f.model);
@@ -6274,33 +6332,51 @@ function nameTag(name) {
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, fog: false, toneMapped: false })); s.renderOrder = 5; s.userData.lamp = true; return s;
 }
 const turn = (a, b, k) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k;
-function updateFriends(dt) {
-  const when = performance.now() - 150;
+/* Where a friend's car is: each place comes with the moment it was true on the friend's own clock. It is shown a little later than that (f.wait, as much as the
+   line needs just now), so that there is a place before and one after it, and the car runs along a smooth curve through them, however unevenly they arrive. */
+function sawFriend(f, p) {
+  const now = performance.now(), S = f.seen; let t = p.length > 9 ? p[9] : now; if (p.length > 9 && S.length) { const last = S.at(-1).t; t += Math.round((last - t) / 1e6) * 1e6; if (t <= last) { if (last - t < 3000) return; S.length = 0; f.off = undefined; } }      // (the clock is sent modulo 1000 s; one that comes too late is out of date)
+  const off = now - t; if (f.off === undefined || Math.abs(off - f.off) > 4000) { f.off = off; f.jit = 0; f.wait = 140; f.play = undefined; }
+  f.off = off < f.off ? off : f.off + (off - f.off) * 0.004; f.jit = Math.max(off - f.off, f.jit * 0.985); const gap = S.length ? Math.min(400, t - S.at(-1).t) : 60; f.gap = Math.max(gap, (f.gap || 60) * 0.97); f.wait += (Math.min(420, Math.max(70, f.gap * 1.15 + f.jit + 12)) - f.wait) * 0.08;
+  S.push({ t, p }); if (S.length > 40) S.shift();
+}
+const bow = (a, b, c, d, i, u) => { const h = c.t - b.t, m1 = a === b ? (c.p[i] - b.p[i]) : (c.p[i] - a.p[i]) / (c.t - a.t) * h, m2 = d === c ? (c.p[i] - b.p[i]) : (d.p[i] - b.p[i]) / (d.t - b.t) * h, u2 = u * u, u3 = u2 * u; return (2 * u3 - 3 * u2 + 1) * b.p[i] + (u3 - 2 * u2 + u) * m1 + (3 * u2 - 2 * u3) * c.p[i] + (u3 - u2) * m2; };
+function updateFriends() {
+  const now = performance.now(), dt = Math.min(1, Math.max(0, (now - (updateFriends.at || now)) / 1000)); updateFriends.at = now;      // the time that has really gone by, however long the last picture took
   for (const f of friends.values()) {
     if (!f.mesh || !f.seen.length) continue;
-    const S = f.seen; while (S.length > 2 && S[1].at <= when) S.shift();
-    const a = S[0], b = S[1] || a, k = b === a ? 0 : Math.max(0, (when - a.at) / (b.at - a.at)), q = Math.min(k, 1), late = Math.min(0.3, Math.max(0, (when - b.at) / 1000)), P = (i) => a.p[i] + (b.p[i] - a.p[i]) * q;
-    const yaw = turn(a.p[3], b.p[3], q), sp = P(5); f.speed = sp;
-    f.x = P(0) - Math.sin(yaw) * sp * late; f.z = P(2) - Math.cos(yaw) * sp * late;
-    const g = f.mesh, u = g.userData; g.visible = true;
-    g.position.set(f.x, P(1) + 0.034, f.z); g.rotation.set(P(4), yaw + P(7), 0, "YXZ");
-    for (const w of u.wheels) { w.spin.rotation.x += (sp * dt) / u.wheelR; if (w.steer.userData.front) w.steer.rotation.y = P(6) * 0.45; }
-    for (const m of u.brakeMats || []) m.emissiveIntensity = b.p[8] & 1 ? 6 : lamps.night ? 0.9 : 0;
-    const d = camera.position.distanceTo(g.position), s = Math.min(9, 2.2 * Math.max(1, d / 16)); f.tag.scale.set(s, s * 0.1875, 1); f.tag.visible = d > 5 && d < 700;
+    const S = f.seen, want = now - f.off - f.wait; if (f.play === undefined || Math.abs(want - f.play) > 600) f.play = want; else { f.play += dt * 1000; f.play += Math.max(-dt * 120, Math.min(dt * 120, want - f.play)); }      // it runs at most an eighth faster or slower than real time, never by jumps
+    const T = f.play; while (S.length > 3 && S[2].t <= T) S.shift(); let k = 0; while (k < S.length - 2 && S[k + 1].t <= T) k++;
+    const b = S[k], c = S[k + 1] || b, a = S[k - 1] || b, d = S[k + 2] || c, h = c.t - b.t, far = Math.hypot(c.p[0] - b.p[0], c.p[2] - b.p[2]), cut = far > 25 + Math.abs(c.p[5]) * h / 1000 * 2.5; let u = h > 0 ? Math.max(0, (T - b.t) / h) : 0; const late = u > 1 ? Math.min(0.35, (T - c.t) / 1000) : 0; if (u > 1) u = 1; if (cut) u = 1;
+    const P = (i) => b.p[i] + (c.p[i] - b.p[i]) * u, yaw = turn(b.p[3], c.p[3], u), sp = P(5); f.speed = sp; let x, z;
+    if (cut || h <= 0) { x = c.p[0]; z = c.p[2]; } else { x = bow(a, b, c, d, 0, u); z = bow(a, b, c, d, 2, u); if (late > 0) { const g = late - late * late / 0.9; x += (c.p[0] - b.p[0]) / h * 1000 * g; z += (c.p[2] - b.p[2]) / h * 1000 * g; } }
+    if (f.err === undefined || cut) f.err = [0, 0]; else if (f.was) { const ex = f.was[0] + f.was[2] * dt - x, ez = f.was[1] + f.was[3] * dt - z, off = Math.hypot(ex, ez); if (off > 0.25 && off < 9) f.err = [ex, ez]; else if (off >= 9) f.err = [0, 0]; }      // news that changes the course is taken up gently
+    const soft = Math.exp(-dt * 7); f.err[0] *= soft; f.err[1] *= soft; const nx = x + f.err[0], nz = z + f.err[1]; f.was = dt > 0 && !cut && f.x !== undefined && f.shown ? [nx, nz, (nx - f.x) / dt, (nz - f.z) / dt] : null; f.x = nx; f.z = nz; f.shown = true;
+    const g = f.mesh, U = g.userData, flags = c.p[8] | 0; g.visible = true;
+    g.position.set(f.x, P(1) + 0.034, f.z); g.rotation.set(P(4), yaw + P(7), 0, "YXZ"); f.wrecked = !!(flags & 32); f.horn = !!(flags & 4);
+    for (const w of U.wheels) { w.spin.rotation.x += (sp * dt) / U.wheelR; if (w.steer.userData.front) w.steer.rotation.y = P(6) * 0.45; }
+    for (const m of U.brakeMats || []) m.emissiveIntensity = flags & 1 ? 6 : lamps.night && flags & 2 ? 0.9 : 0;
+    if (f.lampsOn !== !!(flags & 2)) { f.lampsOn = !!(flags & 2); g.traverse((o) => { if (o.userData.glow) o.visible = f.lampsOn; }); }
+    const away = camera.position.distanceTo(g.position), s = Math.min(9, 2.2 * Math.max(1, away / 16)); f.tag.scale.set(s, s * 0.1875, 1); f.tag.visible = away > 5 && away < 700;
   }
 }
-let skySent = "", hiSent = "";
+/** Tells the others where this car is: after each picture, up to twenty times a second, with the moment it was true. */
+function tellPlace(t) {
+  if (party.net.status !== "on" || !state.running || !car || t - (tellPlace.at || 0) < 48) return; tellPlace.at = t; const r = (v, n = 1000) => Math.round(v * n) / n;
+  party.sendFast({ t: "at", p: [r(state.x), r(state.y), r(state.z), r(Math.atan2(Math.sin(state.yaw), Math.cos(state.yaw)), 1e4), r(car.rotation.x, 1e4), r(state.paused ? 0 : state.speed), r(state.steer), r(state.slide), (state.braking ? 1 : 0) | (lamps.head ? 2 : 0) | (keys.has("KeyG") && !state.paused ? 4 : 0) | (state.wrecked ? 32 : 0), Math.round(t * 10 % 1e7) / 10] });
+}
+let skySent = "", hiSent = "", skyTold = 0;
 setInterval(() => {
   if (party.net.status !== "on" || !state.running || !car) return;
-  const r = (v, n = 1000) => Math.round(v * n) / n, h = JSON.stringify(hello());
-  party.send({ t: "at", p: [r(state.x), r(state.y), r(state.z), r(Math.atan2(Math.sin(state.yaw), Math.cos(state.yaw)), 1e4), r(car.rotation.x, 1e4), r(state.paused ? 0 : state.speed), r(state.steer), r(state.slide), (state.braking ? 1 : 0)] });
+  const h = JSON.stringify(hello());
+  const t = performance.now(); if (t - (tellPlace.at || 0) > 400) tellPlace(t);      // no pictures are being made (another window lies in front): the others still hear from it
   if (h !== hiSent) { hiSent = h; party.send(JSON.parse(h)); }
-  if (party.net.role === "host") { const s = JSON.stringify(skyNow()); if (s !== skySent) { skySent = s; party.send({ ...JSON.parse(s), at: hours.at }); } }
+  if (party.net.role === "host") { const s = JSON.stringify(skyNow()); if (s !== skySent || performance.now() - skyTold > 6000) { skySent = s; skyTold = performance.now(); party.send({ ...JSON.parse(s), at: hours.at }); } }
 }, 80);
 let partyNext = false;
 /* Talking: the microphone, the friends' voices and who is speaking, on the screen from the first moment of loading to the end of the drive. */
 const voice = createVoice({ send: (to, m) => party.sendTo(to, m), me: () => party.net.id, change(light) { if (!light) { sayHi(); menu.refresh(); } showVoice(); } });
-const carVol = () => settings.carVol * (voice.talking ? 0.3 : 1), musicVol = () => settings.musicVol * (voice.talking ? 0.35 : 1);      // the car makes room for a voice
+const carVol = () => settings.carVol * (voice.talking ? 0.3 : 1), musicVol = () => settings.musicVol * (voice.talking ? 0.35 : 1) * (film.on && !film.paused() ? 1 - tkNear : 1);      // the car makes room for a voice
 function showVoice() {
   const n = party.net, on = n.status === "on", box = $("voice"); box.hidden = n.status === "off" && !(partyNext && n.why);
   document.body.classList.toggle("in-party", !box.hidden); if (box.hidden) return;
@@ -6389,7 +6465,7 @@ const menu = createMenu({
   running: () => state.running, distance: () => distText(state.dist), placeName: () => (state.biome >= 0 ? BIOMES[state.biome].name : ""), landHere: () => (state.running && !way ? biomeIndex(state.z) : 0),
   isCarLocked: (m) => !!(state.running && journey?.isCarLocked(m)), isColorLocked: (h) => !!(state.running && journey?.isColorLocked(h)),
   events: { race, party, friends, trialTime, distText, startRace, openParty, inviteLink, cleanCode, cleanName, leaveParty, voice, myName, raceBest: (len, level) => (stored("rfr-races-2") || {})[len + "-" + level],
-    everyPlace, togetherTo, raceTogether(len, land) { const grid = [0, ...[...friends.values()].filter((f) => f.ready).map((f) => f.id)].sort((a, b) => a - b); party.send({ t: "race", len, land, grid }); startRace({ len, land, friends: grid }); },
+    everyPlace, togetherTo, toTalkies, film, raceTogether: raceAll,
     gotoFriend(id) { const f = friends.get(id); if (!f) return; race.stop(); const z = f.z + 14; layRoad(settings.route, z, () => { goTo(z); setPaused(false); }); }, endRace() { race.stop(); startTraffic(); setPaused(false); } },
   leave() { if (race.now()?.over) { race.stop(); startTraffic(); }
     if (state.running) { setPaused(false); fullScreen.enter(); } else { menu.close(); playBtn.focus({ preventScroll: true }); } },
@@ -6748,9 +6824,9 @@ function setScene(t, dt) {
   if (lakes.length || waterU.uHills.value) { const p = lakes.length ? lakeNear(lakes, state.z, 1000) : null, to = p && (p.own || !way) ? 1 - Math.min(1, Math.max(0, (Math.abs(state.z - p.c) - 750) / 250)) : 0; waterU.uHills.value += (to - waterU.uHills.value) * Math.min(1, dt * 2); }
   if (mats.water) mats.water.normalMap.offset.set(t * 0.00002, t * 0.000035);   // drifting ripples
   if (mats.fall) { mats.fall.map.offset.y = (t * 0.0009) % 1; mats.fallSheet.map.offset.y = (t * 0.0012) % 1; mats.river.map.offset.y = -(t * 0.0004) % 1; } flowTunnels(t);   // falling and flowing water
-  if (way) { const c = Math.floor(-state.z / CHUNK), w = P3(state.z, "water"); mats.terrain.userData.maps.value = 1; lands.tick(t / 1000 % 10000, TIMES[hourNow()]?.lights ? 1 : 0, wx.settle); wetRoad.tone.value.set(...w); if (!state.paused) for (let k = c - 1; k <= c + 2; k++) if (chunks.has(k)) live(way, chunks.get(k), dt, t / 1000, state.z, 0, seaSplash); if (!state.paused) for (const [k, g] of chunks) if (g.userData.sea && k >= c - 3 && k <= c + 5) sail(g.userData.sea, t / 1000 % 10000, seaSplash, camera.position); if (seaFx && !state.paused) seaFx.tick(dt, mats.waters.spray.uniforms.uSky.value); } else if (mats.waters) { lands.tick(t / 1000 % 10000, 0, wx.settle); wetRoad.tone.value.set(...P3(state.z, "water")); if (seaFx && !state.paused && lakes.length) seaFx.tick(dt, mats.waters.spray.uniforms.uSky.value); }
-  if (lakes.length && !state.paused) for (const g of chunks.values()) if (g.userData.lakes) swimLake(g, dt, t / 1000 % 10000, state.z, lakeWorld, seaSplash);
-  serpentNow(dt);
+  if (way) { const c = Math.floor(-state.z / CHUNK), w = P3(state.z, "water"); mats.terrain.userData.maps.value = 1; lands.tick(t / 1000 % 10000, TIMES[hourNow()]?.lights ? 1 : 0, wx.settle); wetRoad.tone.value.set(...w); if (!state.paused) for (let k = c - 1; k <= c + 2; k++) if (chunks.has(k)) live(way, chunks.get(k), dt, party.net.status === "on" ? worldTime(t) : t / 1000, state.z, 0, seaSplash); if (!state.paused) for (const [k, g] of chunks) if (g.userData.sea && k >= c - 3 && k <= c + 5) sail(g.userData.sea, worldTime(t), seaSplash, camera.position); if (seaFx && !state.paused) seaFx.tick(dt, mats.waters.spray.uniforms.uSky.value); } else if (mats.waters) { lands.tick(t / 1000 % 10000, 0, wx.settle); wetRoad.tone.value.set(...P3(state.z, "water")); if (seaFx && !state.paused && lakes.length) seaFx.tick(dt, mats.waters.spray.uniforms.uSky.value); }
+  if (lakes.length && !state.paused) for (const g of chunks.values()) if (g.userData.lakes) swimLake(g, dt, worldTime(t), state.z, lakeWorld, seaSplash);
+  serpentNow(dt); talkiesNow(dt);
   if (mats.waters) mats.waters.spray.uniforms.uSky.value = rainO.sky.r !== undefined ? Math.max(0.05, (rainO.sky.r + rainO.sky.g + rainO.sky.b) / 3) : 1;
   else mats.terrain.userData.maps.value = 0;
   mats.grass.userData.time.value = t / 1000;
@@ -6845,17 +6921,20 @@ function smoothFrame(t, real) {
   } while (!between.ready || --parts > 0 && !whole);
   takeEye(liveEye); between.show(renderer, t); renderMirror(3);
 }
+/** The time by which fish and ships move: in a private drive the same on every device. */
+const worldTime = (t) => (party.net.status === "on" ? party.now() : t) / 1000 % 10000;
 /* The water serpent (serpent.js): it lies off the end of the nearest lake's wooden drive, and wakes when a car comes on to the planks. */
 let serpent = null, gaze = 0; const gazeAt = new THREE.Vector3(), gazeTurn = new THREE.Quaternion(), gazeM = new THREE.Matrix4();
 const serpentWorld = { night: 0, sky: 1, touch: (x, z, broad, power) => touch(x, z, broad, power), sound(k) {      // a great splash
   const c = sound.ctx; if (!c || !sound.noiseBuf || sound.muted || state.paused || state.photo) return; const t = c.currentTime, src = c.createBufferSource(), low = c.createBiquadFilter(), g = c.createGain(); src.buffer = sound.noiseBuf; low.type = "lowpass"; low.frequency.setValueAtTime(1500, t); low.frequency.exponentialRampToValueAtTime(260, t + 2);
   g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.4 * k * carVol(), t + 0.09); g.gain.exponentialRampToValueAtTime(0.0001, t + 2.1); src.connect(low).connect(g).connect(c.destination); src.start(t); src.stop(t + 2.2); } };
 function serpentNow(dt) {
-  if (!serpent || state.paused) return; const p = lakes.length && !inspect.on ? lakeNear(lakes, besideZ(state.x, state.z), 420) : null, D = p && pierOf(p, roadSpot); if (!p) { gaze = 0; return serpent.tick(dt, null, false, serpentWorld); }
-  const on = onPier(p, roadSpot, state.x, state.z, 0.5), [x0, z0] = roadSpot(p.c, p.side * D.from), end = { c: p.c + "/" + D.len + "/" + (way ? way.valley ? 2 : 1 : 0), x: x0 + D.ux * D.len, z: z0 + D.uz * D.len, ux: D.ux, uz: D.uz, wl: p.own ? roadY(p.c) - 3 : landY(p.c) - 3, level: p.own ? null : (x, z) => landY(besideZ(x, z)) - 3 };
-  serpentWorld.night = TIMES[hourNow()]?.lights ? 1 : 0; serpentWorld.sky = mats.waters ? mats.waters.spray.uniforms.uSky.value : 1; serpent.tick(dt, end, on, serpentWorld);
+  if (!serpent || state.paused) return; const near_ = lakes.length && !inspect.on ? lakeNear(lakes, besideZ(state.x, state.z), 420) : null, p = near_?.cinema ? null : near_, D = p && pierOf(p, roadSpot); if (!p) { gaze = 0; return serpent.tick(dt, null, false, serpentWorld); }
+  const own = onPier(p, roadSpot, state.x, state.z, 0.5), far_ = party.net.status === "on" ? [...friends.values()].filter((f) => f.mesh?.visible && onPier(p, roadSpot, f.x, f.z, 0.5)) : [], on = own || far_.length > 0, [x0, z0] = roadSpot(p.c, p.side * D.from), end = { c: p.c + "/" + D.len + "/" + (way ? way.valley ? 2 : 1 : 0), x: x0 + D.ux * D.len, z: z0 + D.uz * D.len, ux: D.ux, uz: D.uz, wl: p.own ? roadY(p.c) - 3 : landY(p.c) - 3, level: p.own ? null : (x, z) => landY(besideZ(x, z)) - 3 };
+  serpentWorld.night = TIMES[hourNow()]?.lights ? 1 : 0; serpentWorld.sky = mats.waters ? mats.waters.spray.uniforms.uSky.value : 1; serpentWorld.hold = party.net.status === "on" && !(own && far_.every((f) => f.id > party.net.id));      // among friends the first of those on the planks wakes it for all
+  const had = serpent.shows; serpent.tick(dt, end, on, serpentWorld); if (serpent.shows !== had && party.net.status === "on" && !serpentWorld.hold) party.send({ t: "snake", k: serpent.which, at: Math.round(party.now()) });
   // while the car stands or rolls slowly on the planks, the view follows the serpent; drive on, or look round yourself, and it is yours again
-  const want = on && serpent.out > 0 && !look.drag && Math.abs(state.speed) < 5 && !state.photo ? serpent.out : 0; gaze += clampBy(want - gaze, dt * 0.7); if (serpent.eye) { gazeAt.lerp(serpent.eye, Math.min(1, dt * 3)); if (gazeAt.distanceTo(serpent.eye) > 90) gazeAt.copy(serpent.eye); }
+  const want = own && serpent.out > 0 && !look.drag && Math.abs(state.speed) < 5 && !state.photo ? serpent.out : 0; gaze += clampBy(want - gaze, dt * 0.7); if (serpent.eye) { gazeAt.lerp(serpent.eye, Math.min(1, dt * 3)); if (gazeAt.distanceTo(serpent.eye) > 90) gazeAt.copy(serpent.eye); }
 }
 const clampBy = (v, most) => Math.min(most, Math.max(-most, v));
 /** Turns the camera behind the car towards the serpent, as far as `gaze` says; the car stays in the picture as long as it can. */
@@ -6865,7 +6944,7 @@ function gazeUp() {
 }
 /** Sun and moon stand ahead over the road; once you turn in to a lake they glide over the water, into the gap between the mountains there. */
 function nearLake(dt) {
-  const p = lakes.length ? lakeNear(lakes, besideZ(state.x, state.z), 620) : null, D = p && pierOf(p, roadSpot), there = !!p && across(state.x, state.z) * p.side > RAIL + 0.5 && !!lakeGround(state.x, state.z, 1), L = lakeSky;
+  const near_ = lakes.length ? lakeNear(lakes, besideZ(state.x, state.z), 620) : null, p = near_?.cinema ? null : near_, D = p && pierOf(p, roadSpot), there = !!p && across(state.x, state.z) * p.side > RAIL + 0.5 && !!lakeGround(state.x, state.z, 1), L = lakeSky;
   if (D) { L.out = { x: D.ux, z: D.uz }; L.least = p.own ? 13 : 0; }      // (trees stand on the far shore of the valley's lake)
   L.near = p ? Math.min(1, Math.max(0, L.near + (there ? 1 : -1) * dt / 4)) : 0;
   const near = inspect.on ? 0 : L.near; L.k = near * near * (3 - 2 * near); L.tall = (way ? 0.22 + 0.78 * way.hilly(state.z) : 1) * (1 - 0.28 * L.k);
@@ -6903,7 +6982,7 @@ function frame(t) {
     for (let k = 0; k < steps; k++) { onRoad = physics(step); updateTraffic(step); checkCollisions(step); updateTrial(step); race.update(step); }
     const smooth = smoothNow(); if (!smooth) { const c = Math.floor(-state.z / CHUNK), here = chunks.has(c) && chunks.has(c + 1); updateChunks(99, here); }
     placeCar(real);
-    placeCamera(real, false); watchSwing(t, real);
+    placeCamera(real, false); watchSwing(t, real); tellPlace(t);
     updateWrecks(dt);
     if (!smooth) { updateLods(); updateTrafficDetail(); }
     updateTyreEffects(dt, onRoad, real);
@@ -7103,7 +7182,7 @@ async function begin(step) {
 }
 
 // Testing aid: open the page with #debug to reach the game state from the browser console.
-if (location.hash === "#debug") window.__rfr = { get serpent() { return serpent; }, get gaze() { return gaze; }, camera, startView, lakeSky, pierNow: () => { const p = lakeNear(lakes, state.z, 1600); return p && pierOf(p, roadSpot); }, packs: () => packs, get mountains() { return mountains; }, get stars() { return stars; }, get skyDome() { return skyDome; }, get farShade() { return farShade; }, get composer() { return composer; }, get wetRoad() { return wetRoad; }, get sun() { return sun; }, get crowd() { return crowd; }, get between() { return between; }, wild: () => wild, setPhoto, photoLens, look, fine, heard, checkCollisions, lakes: () => lakes, togetherTo, landName: (z) => BIOMES[biomeIndex(z)].name, lakeWhy: (z) => ({ tunnel: tunnelAt(z, 74), cov: way.covered(z, 84), ford: way.ford(z), span: way.onSpan(z, 130), rough: way.rough(z), bend: way.bends(z), wide: wide(z), canal: way.canalWithin(z, -1, LAKE_HALF + 16), hilly: way.hilly(z), lakeL: P(z, 'lakeL'), kept: way.kept(z) }), lakeGround, fetchGreen, traffic, sendOncoming, fordSpeed, startAt, fallOf, goTo, settings, across, ground, landAt, roadY, roadX, wx, critters, RAIL, get chunks() { return chunks; }, get laying() { return laying; }, get way() { return way; }, get lay() { return lay; }, CARS, setCamera, state, hours, applyTime, readHours, mixLight, get nowT() { return nowT; }, physics, keys, updateCrowd, updateReflections, updateChunks, updateTraffic, look, songs, harm, pace, damagePlayer, mend, settleWeather, updateWeather, packPreview, garage, get previews() { return previews; },  get rainFx() { return rainFx; }, get clouds() { return clouds; }, critters, updateCritters, landAt, roadX, roadY, RAIL, get journey() { return journey; }, get car() { return car; }, get composer() { return composer; }, get wild() { return wild; }, packs, BIOMES, renderer, menu, inspect, garage, wetRoad, get railOpen() { return railOpen; }, chooseCar, setCarColor, setCarFinish, startTrial, race, party, friends, startRace, setPhoto, perf, togglePart, updateParts, updateCritters, across, tunnelAt, checkRails, wreckTraffic, resetToRoad, updateChunks, physics, updateTraffic, checkCollisions, repairAll, wreckPlayer, foxes, critters, roadX, roadY, roadYaw, LANE, CARS, wx, WEATHERS, setRoute, setCar, settings, applyTime, applyQuality, mirror, drawCluster, box, lamps, updateHud, updateLamps, signal, fx, updateTyreEffects, physics, keys, state, pieces, resetToRoad, placeCar, placeCamera, updateChunks, updateTraffic, biomeIndex, traffic, chunks,
+if (location.hash === "#debug") window.__rfr = { film, toTalkies, raceTogether: raceAll, talkiesHere, get talkies() { return talkies; }, get lakesNow() { return lakes; }, get serpent() { return serpent; }, get gaze() { return gaze; }, camera, startView, lakeSky, pierNow: () => { const p = lakeNear(lakes, state.z, 1600); return p && pierOf(p, roadSpot); }, packs: () => packs, get mountains() { return mountains; }, get stars() { return stars; }, get skyDome() { return skyDome; }, get farShade() { return farShade; }, get composer() { return composer; }, get wetRoad() { return wetRoad; }, get sun() { return sun; }, get crowd() { return crowd; }, get between() { return between; }, wild: () => wild, setPhoto, photoLens, look, fine, heard, checkCollisions, lakes: () => lakes, togetherTo, landName: (z) => BIOMES[biomeIndex(z)].name, lakeWhy: (z) => ({ tunnel: tunnelAt(z, 74), cov: way.covered(z, 84), ford: way.ford(z), span: way.onSpan(z, 130), rough: way.rough(z), bend: way.bends(z), wide: wide(z), canal: way.canalWithin(z, -1, LAKE_HALF + 16), hilly: way.hilly(z), lakeL: P(z, 'lakeL'), kept: way.kept(z) }), lakeGround, fetchGreen, traffic, sendOncoming, fordSpeed, startAt, fallOf, goTo, settings, across, ground, landAt, roadY, roadX, wx, critters, RAIL, get chunks() { return chunks; }, get laying() { return laying; }, get way() { return way; }, get lay() { return lay; }, CARS, setCamera, state, hours, applyTime, readHours, mixLight, get nowT() { return nowT; }, physics, keys, updateCrowd, updateReflections, updateChunks, updateTraffic, look, songs, harm, pace, damagePlayer, mend, settleWeather, updateWeather, packPreview, garage, get previews() { return previews; },  get rainFx() { return rainFx; }, get clouds() { return clouds; }, critters, updateCritters, landAt, roadX, roadY, RAIL, get journey() { return journey; }, get car() { return car; }, get composer() { return composer; }, get wild() { return wild; }, packs, BIOMES, renderer, menu, inspect, garage, wetRoad, get railOpen() { return railOpen; }, chooseCar, setCarColor, setCarFinish, startTrial, race, party, friends, startRace, setPhoto, perf, togglePart, updateParts, updateCritters, across, tunnelAt, checkRails, wreckTraffic, resetToRoad, updateChunks, physics, updateTraffic, checkCollisions, repairAll, wreckPlayer, foxes, critters, roadX, roadY, roadYaw, LANE, CARS, wx, WEATHERS, setRoute, setCar, settings, applyTime, applyQuality, mirror, drawCluster, box, lamps, updateHud, updateLamps, signal, fx, updateTyreEffects, physics, keys, state, pieces, resetToRoad, placeCar, placeCamera, updateChunks, updateTraffic, biomeIndex, traffic, chunks,
   get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; } };
 
 applyHud();
@@ -7207,6 +7286,6 @@ playBtn.addEventListener("click", () => {
 });
 if (sessionStorage.getItem("rfr-goon")) { sessionStorage.removeItem("rfr-goon"); playBtn.click(); }      // it was loading when the graphics gave up: no second press of Play
 // The game starts after loading, not on the click itself, so the browser may hold the sound back: let it play at the first key or touch.
-const wakeSound = () => { voice.wake(); if (sound.ctx && sound.ctx.state === "suspended") sound.ctx.resume(); };
+const wakeSound = () => { voice.wake(); film.wake(); if (sound.ctx && sound.ctx.state === "suspended") sound.ctx.resume(); };
 addEventListener("keydown", wakeSound, true); addEventListener("pointerdown", wakeSound, true);
 { const code = cleanCode(new URLSearchParams(location.search).get("join")); if (code.length === 6) { openParty(code); addEventListener("pointerup", () => fullScreen.enter(), { once: true }); } }      // opened from a friend's link: joined at once, while everything loads

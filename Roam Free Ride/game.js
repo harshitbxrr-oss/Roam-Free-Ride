@@ -4716,7 +4716,24 @@ function initMountains() { mountains = makeMountains({ vnoise, ridged, smooth, s
 
 /* Cinematic camera: roadside shots the car drives past, and slow drone circles, cutting between them. */
 const cine = { at: new THREE.Vector3(), until: 0, kind: 0, a: 0 };
+/** By a lake: a wide picture that always holds the car, the serpent and the moon (by day the sun). The camera swings slowly behind the car, over the water, and goes farther back when the serpent flies wide or behind the car. */
+const wideP = Array.from({ length: 6 }, () => new THREE.Vector3()), wideV = new THREE.Vector3(), wideAt = new THREE.Vector3();
+function lakeCamera(dt) {
+  const D = pierOf(lakeNear(lakes, besideZ(state.x, state.z), 620), roadSpot), star = nowT.moon > 0.2 ? moon : SUN_DIR, C = car.position, W = cine.wide ||= {}, first = W.car !== car || state.time - W.last > 0.5 || W.last > state.time, az = Math.atan2(star.x, star.z);
+  if (first) { W.t = 0; W.d = 0; } W.car = car; W.last = state.time; W.t += dt; const l0 = D.at(C.x, C.z).l, most = Math.max(20, Math.min(112, l0 + 20)), swing = az + 0.42 * Math.sin(W.t * 0.16 + 0.6), P_ = wideP, aspect = camera.aspect;
+  P_[0].copy(C).y += 0.6; const S = serpent?.group.visible ? serpent.sights() : null; for (let i = 0; i < 4; i++) P_[i + 1].copy(S ? S[i] : P_[0]);
+  const place = (d) => { const a = swing - (swing - az) * smooth(30, 90, d) * 0.55; wideAt.set(C.x - Math.sin(a) * d, C.y + 2 + d * 0.15 + 0.5 * Math.sin(W.t * 0.23), C.z - Math.cos(a) * d); wideAt.y = Math.max(wideAt.y, ground(wideAt.x, wideAt.z) + 2); return wideAt; };
+  /** How the picture must lie to hold them all, seen from there: x to the side, y up, and how wide each way (rad). */
+  const frame = (at) => { let x0 = 9, x1 = -9, y0 = 9, y1 = -9, close = 1e9; for (let i = 0; i < 6; i++) { const v = i === 5 ? wideV.copy(star) : wideV.copy(P_[i]).sub(at), h = Math.hypot(v.x, v.z), x = Math.atan2(Math.sin(Math.atan2(v.x, v.z) - az), Math.cos(Math.atan2(v.x, v.z) - az)), y = Math.atan2(v.y, h), r = i ? 0.05 : Math.min(0.2, 2.6 / v.length()); if (i && i < 5) close = Math.min(close, v.length()); x0 = Math.min(x0, x - r); x1 = Math.max(x1, x + r); y0 = Math.min(y0, y - r); y1 = Math.max(y1, y + r); } return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, w: x1 - x0, h: y1 - y0, close }; };
+  let want = most; for (let d = 11; d < most; d += 4) { const f = frame(place(d)); if (f.w < Math.min(1.75, 1.05 * aspect) && f.h < 1.08 && f.close > 13) { want = d; break; } }
+  W.d = first ? want : W.d + (want - W.d) * (1 - Math.exp(-dt * (want > W.d ? 1.3 : 0.45)));
+  camera.position.copy(place(W.d)); const f = frame(camera.position), k = first ? 1 : 1 - Math.exp(-dt * 3.2); W.x = first ? f.x : W.x + (f.x - W.x) * k; W.y = first ? f.y : W.y + (f.y - W.y) * k;
+  camera.lookAt(camera.position.x + Math.sin(az + W.x) * Math.cos(W.y), camera.position.y + Math.sin(W.y), camera.position.z + Math.cos(az + W.x) * Math.cos(W.y)); camera.updateMatrixWorld();
+  let open = Math.tan(0.36); for (let i = 0; i < 6; i++) { if (i === 5) wideV.copy(star).multiplyScalar(1000).add(camera.position); else wideV.copy(P_[i]); wideV.applyMatrix4(camera.matrixWorldInverse.copy(camera.matrixWorld).invert()); if (wideV.z > -1) continue; open = Math.max(open, Math.abs(wideV.y / wideV.z) * 1.2, Math.abs(wideV.x / wideV.z) / aspect * 1.16); }
+  const fov = Math.min(84, Math.atan(open) * 360 / Math.PI); W.fov = first ? fov : W.fov + (fov - W.fov) * (1 - Math.exp(-dt * (fov > W.fov ? 5 : 1.2))); camera.fov = W.fov; camera.updateProjectionMatrix(); cine.until = 0;
+}
 function cinematicCamera(dt) {
+  if (lakes.length && !state.wrecked && lakeGround(state.x, state.z, 1)) return lakeCamera(dt);
   const fwd = new THREE.Vector3(-Math.sin(state.yaw), 0, -Math.cos(state.yaw));
   const far = camera.position.distanceTo(car.position);
   if (state.time > cine.until || (cine.kind === 0 && far > 75)) {
@@ -6854,7 +6871,7 @@ function nearLake(dt) {
   const near = inspect.on ? 0 : L.near; L.k = near * near * (3 - 2 * near); L.tall = (way ? 0.22 + 0.78 * way.hilly(state.z) : 1) * (1 - 0.28 * L.k);
 }
 function placeHeavens() {
-  const L = lakeSky, near = inspect.on ? 0 : L.near, S = skyDome.material.uniforms; overLake(MOON, mountains, L.out, near, L.tall, moon, L.least); const turned = overLake(L.sun, mountains, L.out, near, L.tall, SUN_DIR, L.least), lit = Math.atan2(L.sun.x, -L.sun.z); S.uTurn.value.set(...L.glow.map((g) => turned + (lit - Math.atan2(g.x, -g.z)) * L.k)); S.uSunAt.value.copy(SUN_DIR);      // (the sky's own bright spot goes with it)
+  const L = lakeSky, near = inspect.on ? 0 : L.near, S = skyDome.material.uniforms; overLake(MOON, mountains, L.out, near, L.tall, moon, L.least, 5); const turned = overLake(L.sun, mountains, L.out, near, L.tall, SUN_DIR, L.least), lit = Math.atan2(L.sun.x, -L.sun.z); S.uTurn.value.set(...L.glow.map((g) => turned + (lit - Math.atan2(g.x, -g.z)) * L.k)); S.uSunAt.value.copy(SUN_DIR);      // (the sky's own bright spot goes with it)
   S.uCalm.value = 0.55 * L.k * Math.min(1, nowT.disc || 0); clouds.material.uniforms.uGap.value = L.k;
   if (near === 0 || near === 1) L.clouds.copy(SUN_DIR);      // (the clouds are lit anew only once it stands still)
 }

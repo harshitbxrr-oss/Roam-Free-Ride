@@ -224,6 +224,9 @@ export function makeSerpent() {
     for (let i = 0; i < n; i++) { P.set(was[i], i * 3); N.set(W.N.subarray((a + i) * 3, (a + i) * 3 + 3), i * 3); } P.set(tail.P, n * 3); N.set(tail.N, n * 3);
     me.way = { P, N, n: n + tail.n, end: (n + tail.n - 1) * STEP }; me.s = n * STEP; me.mode = "dive";
   }
+  /** Places to keep in the picture: its head now and where that will be a little later, and the front of its body. */
+  const seen = Array.from({ length: 4 }, () => new THREE.Vector3());
+  me.sights = () => { const live = me.mode === "show"; [0, 16, 34].forEach((ahead, i) => { pick(me.way.P, Math.min(me.way.end, me.s + (live ? ahead : 0)), T); T.y = Math.max(0, T.y + me.lift) + rise[0]; world(T, seen[i]); }); T.fromArray(mid, 9 * 48); T.y = Math.max(0, T.y); world(T, seen[3]); return seen; };
   /** May it turn down here? Beside the drive or beyond its end, never above it, nor among the fish. */
   const free = () => { const [x, , z] = me.at; return z > 8 || (z > -12 && Math.abs(x) > 16); };
   /** p: { c: the lake's own number, x, z: the end of the drive, ux, uz: which way it runs, wl: the water's height there, level(x, z): its height elsewhere, if it isn't the same }; on: is the car on the planks? o: { night, sky, touch(x, z, broad, power), sound(k) } */

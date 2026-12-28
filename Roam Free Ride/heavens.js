@@ -5,7 +5,7 @@ import * as THREE from "three";
 /** A way to look: degrees to the right of straight ahead, and up. */
 const way = (right, up) => { const a = right * Math.PI / 180, e = up * Math.PI / 180; return new THREE.Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)); };
 /* Where they stand: ahead of you, in the gap between the mountains (the peaks beside it reach up to 25 degrees), so that they are really seen. */
-export const MOON = way(-12, 18.5), NOON = way(-10, 21), LOW = way(-12, 15);
+export const MOON = way(-12, 20.5), NOON = way(-10, 21), LOW = way(-12, 15);
 /** Where the moon stands just now. By a lake it hangs over the water, just risen behind the mountains there. */
 export const moon = MOON.clone();
 let sky = null;      // how high the mountains reach (as a slope), for every 3 degrees round the horizon
@@ -16,12 +16,12 @@ function skyline(mountains) {
 }
 const TURN = 180 / Math.PI, azimuth = (v) => Math.atan2(v.x, -v.z);
 /** Where the sun or the moon, which stands at `from` over the road, is seen from a lake: low in the gap between two peaks across the water. out: { x, z } the way out over the lake;
-    near: 0 on the road, 1 at the lake; tall: how high the mountains stand just now. Gives how far (rad) it has been carried round. */
-export function overLake(from, mountains, out, near, tall, to, least = 0) {
+    near: 0 on the road, 1 at the lake; tall: how high the mountains stand just now. lift: so many degrees higher still. Gives how far (rad) it has been carried round. */
+export function overLake(from, mountains, out, near, tall, to, least = 0, lift = 0) {
   if (!out || near <= 0) { to.copy(from); return 0; }
   sky ||= skyline(mountains); const az = azimuth(out) * TURN, at = (d) => Math.atan(sky[Math.round((az + d) / 3 + 120) % 120] * tall) * TURN; let best = 0, low = 99;
   for (let d = -15; d <= 15; d += 3) { const h = at(d) + Math.abs(d) * 0.25; if (h < low) { low = h; best = d; } }
-  const a0 = azimuth(from), a1 = (az + best) / TURN, e0 = Math.asin(from.y), e1 = Math.min(26, Math.max(least, Math.max(at(best - 3), at(best), at(best + 3)) + 1.9)) / TURN, k = near * near * (3 - 2 * near), turned = Math.atan2(Math.sin(a1 - a0), Math.cos(a1 - a0)) * k, a = a0 + turned, e = e0 + (e1 - e0) * k + 0.12 * Math.sin(Math.PI * k);
+  const a0 = azimuth(from), a1 = (az + best) / TURN, e0 = Math.asin(from.y), e1 = Math.min(28, Math.max(least, Math.max(at(best - 3), at(best), at(best + 3)) + 1.9) + lift) / TURN, k = near * near * (3 - 2 * near), turned = Math.atan2(Math.sin(a1 - a0), Math.cos(a1 - a0)) * k, a = a0 + turned, e = e0 + (e1 - e0) * k + 0.12 * Math.sin(Math.PI * k);
   to.set(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)); return turned;
 }
 /** The face of the moon, worked out once on the ball itself, so that all of it draws together towards the rim: seas where they lie in life, highlands full of craters, bright rays.
@@ -63,7 +63,7 @@ export const HEAVEN = `
       if (uSunTone.r > 0.0 && dot(d, uSunAt) > 0.9) { float a_ = length(cross(d, uSunAt)); gl_FragColor.rgb += uSunTone * clear_ * (smoothstep(0.0250, 0.0225, a_) * 9.0 + 0.3 * exp(-a_ * 46.0) + 0.05 * exp(-a_ * 10.0)); }
       float dot_ = length(fwidth(d));
       if (uMoonOn > 0.0 && dot(d, uMoonAt) > 0.86) {
-        const float BIG = 0.0350; vec3 side_ = normalize(cross(vec3(0.0, 1.0, 0.0), uMoonAt)), up_ = cross(uMoonAt, side_); vec2 q_ = vec2(-dot(d, side_), dot(d, up_)) / BIG; float r_ = length(q_), on_ = uMoonOn * clear_, px_ = dot_ / BIG;
+        const float BIG = 0.0275; vec3 side_ = normalize(cross(vec3(0.0, 1.0, 0.0), uMoonAt)), up_ = cross(uMoonAt, side_); vec2 q_ = vec2(-dot(d, side_), dot(d, up_)) / BIG; float r_ = length(q_), on_ = uMoonOn * clear_, px_ = dot_ / BIG;
         float low_ = 1.0 - smoothstep(0.1, 0.5, uMoonAt.y); vec3 air_ = mix(vec3(0.97, 0.985, 1.03), vec3(1.07, 0.97, 0.83), low_);      // low over the horizon it is a little golden
         float in_ = 1.0 - smoothstep(1.0 - 0.75 * px_, 1.0 + 0.75 * px_, r_);
         if (in_ > 0.0) {

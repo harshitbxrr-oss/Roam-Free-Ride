@@ -3455,7 +3455,7 @@ function newLooks(g) {
 function updateChunks(most = 99, calm = false) {
   const cur = Math.floor(-state.z / CHUNK), shared = SHARED();
   for (let k = calm ? 4 : showing.length; k > 0 && showing.length; k--) showing.shift().visible = true;
-  if (calm) { if (!showing.length) for (const i of [cur, cur + 1, cur + 2, cur - 1, cur + 3, cur + 4, cur + 5, cur + 6]) if (!chunks.has(i)) { makeOn(i, i > cur + 3 ? 3 : i > cur + 2 ? 8 : 25); break; } }
+  if (calm) { if (!showing.length) for (const i of [cur, cur + 1, cur + 2, cur - 1, cur + 3, cur + 4, cur + 5, cur + 6]) if (!chunks.has(i)) { makeOn(i, i > cur + 3 ? 2 : i > cur + 2 ? 5 : 12); break; } }
   else
   for (const i of [cur, cur + 1, cur + 2, cur - 1, cur + 3, cur + 4, cur + 5, cur + 6]) {      // nearest first; no more than `most` in one go
     if (!chunks.has(i) && most-- > 0) { const g = atOnce(making?.i === i && making.way === way && making.route === settings.route ? making.steps : buildChunk(i)); making = null; finishChunk(i, g); }
@@ -6901,7 +6901,7 @@ const stoneDepth = () => (perf.tight && !inspect.on && !state.photo ? Math.min(1
 const smoothNow = () => false && perf.between && !swing.hard && settings.between !== false && state.running && !state.paused && !state.photo && !inspect.on && !photo.pass?.enabled && !composer.world.samples;
 /** One full picture, a part of it for each turn of the screen. */
 function* fullPicture(t, dt, pose, cars) {
-  { const c = Math.floor(-state.z / CHUNK), here = chunks.has(c) && chunks.has(c + 1); updateChunks(99, here); }
+  { const c = Math.floor(-state.z / CHUNK), here = chunks.has(c) && chunks.has(c + 1); updateChunks(99, true); }
   updateLods(); updateTrafficDetail(); setScene(t, dt); lightInCar();
   const turn = [0, 3, 1, 0, 3, 2][frame.n = ((frame.n || 0) + 1) % 6];
   camera.updateMatrixWorld(); scene.updateMatrixWorld(); wetRoad.u.uPom.value = settings.quality === "high" || settings.quality === "ultra" ? stoneDepth() : 0;

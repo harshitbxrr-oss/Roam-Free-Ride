@@ -3455,7 +3455,7 @@ function newLooks(g) {
 function updateChunks(most = 99, calm = false) {
   const cur = Math.floor(-state.z / CHUNK), shared = SHARED();
   for (let k = calm ? 4 : showing.length; k > 0 && showing.length; k--) showing.shift().visible = true;
-  if (calm) { if (!showing.length) for (const i of [cur, cur + 1, cur + 2, cur - 1, cur + 3, cur + 4, cur + 5, cur + 6]) if (!chunks.has(i)) { makeOn(i, i > cur + 3 ? 2 : i > cur + 2 ? 5 : 12); break; } }
+  if (calm) { if (!showing.length) for (const i of [cur, cur + 1, cur + 2, cur - 1, cur + 3, cur + 4, cur + 5, cur + 6]) if (!chunks.has(i)) { makeOn(i, i > cur + 3 ? 1 : i > cur + 2 ? 2 : 3); break; } }
   else
   for (const i of [cur, cur + 1, cur + 2, cur - 1, cur + 3, cur + 4, cur + 5, cur + 6]) {      // nearest first; no more than `most` in one go
     if (!chunks.has(i) && most-- > 0) { const g = atOnce(making?.i === i && making.way === way && making.route === settings.route ? making.steps : buildChunk(i)); making = null; finishChunk(i, g); }

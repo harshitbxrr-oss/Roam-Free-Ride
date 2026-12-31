@@ -4830,6 +4830,8 @@ state.color = CAR_COLORS.includes(settings.paint) ? settings.paint : null; state
 const saveSettings = () => localStorage.setItem("rfr-settings", JSON.stringify(settings));
 settings.between = false;      // every picture is a real one, drawn in full: none is worked out from another
 if (!localStorage.getItem("rfr-full")) { settings.autoRes = false; if (!TOUCH) settings.quality = "ultra"; saveSettings(); localStorage.setItem("rfr-full", "1"); }      // once, for everybody: the picture always at the screen's full size and finest; "Adaptive resolution" in the settings stays for those who want it
+// Enable adaptive resolution once on existing installs too: otherwise low-powered phones stay at full resolution and stutter.
+if (!localStorage.getItem("rfr-auto-res-v2")) { settings.autoRes = true; saveSettings(); localStorage.setItem("rfr-auto-res-v2", "1"); }
 const speedIn = (ms) => Math.round(Math.abs(ms) * (settings.units === "mph" ? 2.23694 : 3.6));
 const unitLabel = () => (settings.units === "mph" ? "MPH" : "KM/H");
 

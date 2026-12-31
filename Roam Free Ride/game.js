@@ -4887,7 +4887,7 @@ function applyQuality() {
   k = Math.max(least, k * PACES[n]); if (k > 0.97) k = 1; if (inspect.on) k = Math.max(1, Math.min(1.6, Math.sqrt((LOW_MEM ? 2.1e6 : 3.3e6) / dots)));      // the Garage: finer than the screen, so that thin lines never break up
   if (renderer.getPixelRatio() !== full) renderer.setPixelRatio(full);
   renderer.setSize(viewW(), viewH());
-  composer.smooth(!inspect.on && (LOW_MEM || perf.scale < 0.9 && settings.autoRes && !state.photo || ["medium", "low", "verylow"].includes(settings.quality) || perf.between && settings.between !== false) ? 0 : 4);      // smooth edges always: drawn four times over in High and Ultra, worked out from the finished picture where speed is wanted (Smooth motion needs that, too)
+  composer.smooth(TOUCH || !inspect.on && (LOW_MEM || perf.scale < 0.9 && settings.autoRes && !state.photo || ["medium", "low", "verylow"].includes(settings.quality) || perf.between && settings.between !== false) ? 0 : 4);      // smooth edges always: drawn four times over in High and Ultra, worked out from the finished picture where speed is wanted (Smooth motion needs that, too)
   if (sun?.shadow && (!FULL_DETAIL || TOUCH) && (!LOW_MEM || TOUCH)) {                       // touch devices use a smaller shadow target to reduce GPU work
     const slow = perf.scale < 0.9 && !inspect.on, half = slow ? 36 : 45, c = sun.shadow.camera;
     if (c.right !== half) { Object.assign(c, { left: -half, right: half, top: half, bottom: -half }); c.updateProjectionMatrix(); sun.shadow.mapSize.setScalar(TOUCH ? 1024 : slow ? 1640 : 2048); sun.shadow.map?.dispose(); sun.shadow.map = null; }

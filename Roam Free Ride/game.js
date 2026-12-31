@@ -450,6 +450,10 @@ function updateRotation() {
 }
 updateRotation();
 addEventListener("resize", updateRotation);
+// Mobile browsers can resize the visual viewport without firing a normal window resize
+// (address-bar collapse, orientation changes and split-screen resizing).
+window.visualViewport?.addEventListener("resize", updateRotation, { passive: true });
+addEventListener("orientationchange", updateRotation, { passive: true });
 /** Full screen by itself, on every device. Browsers allow it only from a tap, click or key, so it happens on the first one. */
 const fullScreen = {
   can: !!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen),
@@ -1944,12 +1948,16 @@ function initScene() {
   scene.add(hemi);
 
   initLens();
-  addEventListener("resize", () => {
+  const resizeView = () => {
     updateRotation();
     applyQuality();
     camera.aspect = viewW() / viewH();
     camera.updateProjectionMatrix();
-  });
+  };
+  addEventListener("resize", resizeView, { passive: true });
+  addEventListener("orientationchange", resizeView, { passive: true });
+  // iOS Safari and some Android browsers report viewport changes separately.
+  window.visualViewport?.addEventListener("resize", resizeView, { passive: true });
 }
 
 /** The sky, drawn straight from its picture and last of all, so only where nothing stands in front of it. (Handing the picture to

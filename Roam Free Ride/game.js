@@ -1938,7 +1938,7 @@ function initScene() {
   // The low sun casts real shadows in a 140 m square that follows the car.
   sun = new THREE.DirectionalLight("#ffc89a", 3.2);
   sun.castShadow = true;
-  const sh = FULL_DETAIL ? 4096 : LOW_MEM ? 1024 : 2048;
+  const sh = FULL_DETAIL && !TOUCH ? 4096 : (LOW_MEM || TOUCH) ? 1024 : 2048;
   sun.shadow.mapSize.set(sh, sh);
   Object.assign(sun.shadow.camera, { left: -45, right: 45, top: 45, bottom: -45, near: 1, far: 400 });   // a tighter square: crisper shadows
   sun.shadow.bias = -0.0004;
@@ -4888,9 +4888,9 @@ function applyQuality() {
   if (renderer.getPixelRatio() !== full) renderer.setPixelRatio(full);
   renderer.setSize(viewW(), viewH());
   composer.smooth(!inspect.on && (LOW_MEM || perf.scale < 0.9 && settings.autoRes && !state.photo || ["medium", "low", "verylow"].includes(settings.quality) || perf.between && settings.between !== false) ? 0 : 4);      // smooth edges always: drawn four times over in High and Ultra, worked out from the finished picture where speed is wanted (Smooth motion needs that, too)
-  if (sun?.shadow && !FULL_DETAIL && !LOW_MEM) {                       // a modest device: a smaller shadow square, just as fine
+  if (sun?.shadow && (!FULL_DETAIL || TOUCH) && (!LOW_MEM || TOUCH)) {                       // touch devices use a smaller shadow target to reduce GPU work
     const slow = perf.scale < 0.9 && !inspect.on, half = slow ? 36 : 45, c = sun.shadow.camera;
-    if (c.right !== half) { Object.assign(c, { left: -half, right: half, top: half, bottom: -half }); c.updateProjectionMatrix(); sun.shadow.mapSize.setScalar(slow ? 1640 : 2048); sun.shadow.map?.dispose(); sun.shadow.map = null; }
+    if (c.right !== half) { Object.assign(c, { left: -half, right: half, top: half, bottom: -half }); c.updateProjectionMatrix(); sun.shadow.mapSize.setScalar(TOUCH ? 1024 : slow ? 1640 : 2048); sun.shadow.map?.dispose(); sun.shadow.map = null; }
   }
   composer.scale = k; composer._pixelRatio = full * k;
   composer.setSize(viewW(), viewH());
@@ -6755,18 +6755,19 @@ function initTouchTilt() {
 function initTouchWheel() {
   const el = document.getElementById("touchWheel"), rim = el.querySelector("svg");
   let last = 0, id = null;
-  const angleAt = (e) => { const r = el.getBoundingClientRect(); return Math.atan2(e.clientY - (r.top + r.height / 2), e.clientX - (r.left + r.width / 2)) * 180 / Math.PI; };
+  let rect = null;
+  const angleAt = (e, r) => Math.atan2(e.clientY - (r.top + r.height / 2), e.clientX - (r.left + r.width / 2)) * 180 / Math.PI;
   const show = () => { rim.style.transform = "rotate(" + wheel.angle + "deg)"; }, lock = () => WHEEL_LOCK[settings.touchTravel] || 140;
   el.addEventListener("pointerdown", (e) => {
     e.preventDefault();
     if (id !== null) return;
-    id = e.pointerId; wheel.held = true; last = angleAt(e);
+    id = e.pointerId; wheel.held = true; rect = el.getBoundingClientRect(); last = angleAt(e, rect);
     el.classList.add("on"); rim.style.transition = "none";
     try { el.setPointerCapture(e.pointerId); } catch {}
   });
   el.addEventListener("pointermove", (e) => {
     if (e.pointerId !== id) return;
-    const now = angleAt(e), d = ((now - last + 540) % 360) - 180, L = lock();      // the shortest way round, so crossing the left side doesn't jump
+    const now = angleAt(e, rect), d = ((now - last + 540) % 360) - 180, L = lock();      // the shortest way round, so crossing the left side doesn't jump
     last = now;
     wheel.angle = Math.max(-L, Math.min(L, wheel.angle + d));                       // at full lock: hold there
     wheel.steer = -wheel.angle / L;                  // clockwise (right) steers right
@@ -6774,7 +6775,7 @@ function initTouchWheel() {
   });
   const release = (e) => {
     if (e.pointerId !== id) return;
-    id = null; wheel.held = false; wheel.angle = 0; wheel.steer = 0;
+    id = null; rect = null; wheel.held = false; wheel.angle = 0; wheel.steer = 0;
     el.classList.remove("on");
     rim.style.transition = "transform .35s cubic-bezier(.3,1.4,.5,1)";    // springs back to centre
     show();
@@ -7045,7 +7046,7 @@ function frame(t) {
   if (state.photo && !document.hidden && finePhoto(t)) { requestAnimationFrame(frame); return; }
   setScene(t, dt); setLife(t, dt); shakeView(dt);
   // Each of the extra views (the wet road's mirror image, the mirrors, what the paint reflects) draws the world again: a modest device does one at a time, with a picture free of them between
-  const turn = perf.between && swing.hard && !inspect.on && !state.photo && !state.paused ? 3 : (perf.scale < 1 || perf.tight) && !inspect.on && !state.photo ? [0, 1, 0, 2][frame.n = ((frame.n || 0) + 1) % 4] : -1;      // (what they show is the same, only made anew a little less often)
+  const turn = perf.between && swing.hard && !inspect.on && !state.photo && !state.paused ? 3 : (TOUCH || perf.scale < 1 || perf.tight) && !inspect.on && !state.photo ? [0, 1, 0, 2][frame.n = ((frame.n || 0) + 1) % 4] : -1;      // (what they show is the same, only made anew a little less often)
   wetRoad.u.uPom.value = settings.quality === "high" || settings.quality === "ultra" ? stoneDepth() : 0;
   ripplesNow(Math.min(real, 0.2));
   if (turn < 1) updateWetRoad(); else if (turn > 0) camera.updateMatrixWorld();

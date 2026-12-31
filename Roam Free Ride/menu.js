@@ -369,7 +369,7 @@ export function createMenu(api) {
     help.dataset.base = s.help || "";
     $("menuBack").querySelector("b").textContent = stack.length > 1 || !api.running() ? "Back" : name === "start" ? "Drive" : "Resume";
     status();
-    if (focus) { body.scrollTop = 0; const f = body.querySelector(s.first || "[data-nav]"); f?.focus({ preventScroll: true }); f?.scrollIntoView({ block: "nearest" }); }
+    if (focus) { body.scrollTop = 0; const f = body.querySelector(s.first || "[data-nav]"); f?.focus({ preventScroll: true }); }
     else { body.scrollTop = keep; const l = body.querySelector(".g-list"); if (l && listTop) l.scrollTop = listTop; }
     showHelp();
   }

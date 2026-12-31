@@ -7022,7 +7022,7 @@ function frame(t) {
   if (!state.paused && !state.photo) {
     let onRoad = true;
     for (let k = 0; k < steps; k++) { onRoad = physics(step); updateTraffic(step); checkCollisions(step); updateTrial(step); race.update(step); }
-    const smooth = smoothNow(); if (!smooth) { const c = Math.floor(-state.z / CHUNK), here = chunks.has(c) && chunks.has(c + 1); updateChunks(99, here); }
+    const smooth = smoothNow(); if (!smooth) { const c = Math.floor(-state.z / CHUNK), here = chunks.has(c) && chunks.has(c + 1); updateChunks(99, true); }
     placeCar(real);
     placeCamera(real, false); watchSwing(t, real); tellPlace(t - rhythm.debt);
     updateWrecks(dt);

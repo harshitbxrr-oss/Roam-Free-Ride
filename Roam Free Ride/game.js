@@ -6990,6 +6990,17 @@ function evened(gone) {
   if (gone < 21 || gone > 1000) { const all = gone + rhythm.debt; rhythm.debt = 0; rhythm.step = gone; return all; }
   rhythm.step += (gone - rhythm.step) * (rhythm.step ? 0.2 : 1); rhythm.debt = Math.min(260, rhythm.debt + gone); const use = Math.min(rhythm.debt, Math.max(gone * 0.4, rhythm.step + (rhythm.debt - rhythm.step) * 0.4)); rhythm.debt -= use; return use;
 }
+// A tab or app switch can leave a large gap between animation frames. Reset the clock on return
+// so physics never tries to catch up in one burst on mobile Safari or backgrounded laptops.
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) {
+    last = performance.now();
+    rhythm.debt = 0;
+    rhythm.step = 0;
+    perf.slow = perf.fast = 0;
+  }
+});
+
 function frame(t) {
   if (state.running && !paced()) { setTimeout(() => frame(performance.now()), 3); return; }      // (while the chip is busy the browser gives no pictures' signals: a clock is asked instead)
   if (viewWanted && !laying && state.running && !state.paused && viewWanted.map === (way ? way.valley ? 2 : 1 : 0)) arriveAtView();
